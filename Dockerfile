@@ -1,0 +1,38 @@
+# OMEGA image build — same steps as the Render build command, nothing else.
+# Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit b90e7cf0e2d3c6146db034229ae283452375b70c — version 3.4.910.
+# No secrets: every key is read from Render's environment at runtime.
+FROM --platform=linux/amd64 python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# 1. the base application
+RUN curl -fsSL "https://gitlab.com/mrb282020/omega-ai/-/raw/12af93a9/1-omega_ai_v15.zip" -o /tmp/app.zip \
+ && python -m zipfile -e /tmp/app.zip . \
+ && rm -f /tmp/app.zip
+
+# 2. dependencies (same set the Render build installs)
+RUN python -m pip install --quiet . uharfbuzz fonttools
+
+# 3. the overlays, pinned to the 3.4.910 commit
+RUN set -eux; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/"; \
+    curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
+    curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
+    curl -fsSL "$B/assets/Cairo-Bold.ttf" -o omega/Cairo-Bold.ttf; \
+    curl -fsSL "$B/omega_kb.jsonl"        -o omega_kb.jsonl; \
+    python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
+    grep -c "3.4.910" omega/api.py
+
+ENV PORT=10000
+EXPOSE 10000
+
+CMD ["sh", "-c", "uvicorn omega.api:app --host 0.0.0.0 --port ${PORT}"]

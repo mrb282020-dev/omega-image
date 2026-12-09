@@ -24,7 +24,7 @@ RUN python -m pip install --quiet . uharfbuzz fonttools
 
 # 3. the overlays, pinned to the 3.4.910 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/b90e7cf0e2d3c6146db034229ae283452375b70c"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/assets/Cairo-Bold.ttf" -o omega/Cairo-Bold.ttf; \

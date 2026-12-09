@@ -1,4 +1,4 @@
-# OMEGA image build — same steps as the Render build command, nothing else.
+# OMEGA image build (retry) — same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
 # Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 72a8d63ac91137dc4c63d63cea3fac3fe336ef35 — version 3.4.949.
 # No secrets: every key is read from Render's environment at runtime.

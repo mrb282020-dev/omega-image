@@ -1,6 +1,6 @@
 # OMEGA image build (retry) — same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit a9be6c2bea933f26477bdc06d420cbfbb035c421 — version 3.4.971.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 6449f705b6cf6eadb0331fac8597d673076f4aa6 — version 3.4.972.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -22,13 +22,13 @@ RUN curl -fsSL "https://gitlab.com/mrb282020/omega-ai/-/raw/12af93a9/1-omega_ai_
 # 2. dependencies (same set the Render build installs)
 RUN python -m pip install --quiet . uharfbuzz fonttools
 
-# 2b. the media tool's own dependencies (3.4.971): OpenCV headless, scene cuts, OCR glue
+# 2b. the media tool's own dependencies (3.4.972): OpenCV headless, scene cuts, OCR glue
 RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
  && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
 
-# 3. the overlays, pinned to the 3.4.971 commit
+# 3. the overlays, pinned to the 3.4.972 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/a9be6c2bea933f26477bdc06d420cbfbb035c421"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/6449f705b6cf6eadb0331fac8597d673076f4aa6"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/media_probe.py"       -o omega/media_probe.py; \
@@ -39,7 +39,7 @@ RUN set -eux; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
     python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
-    grep -c "3.4.971" omega/api.py
+    grep -c "3.4.972" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

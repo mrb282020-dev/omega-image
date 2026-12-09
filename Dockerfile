@@ -1,6 +1,6 @@
 # OMEGA image build (retry) — same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit c63b4e140ece7b99205cb1683cfaa6f7c8e20eb0 — version 3.4.958.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit b1fe1cf5a2b2c1ce0010daf3ba9cf14de0ba2ed0 — version 3.4.959.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -22,9 +22,9 @@ RUN curl -fsSL "https://gitlab.com/mrb282020/omega-ai/-/raw/12af93a9/1-omega_ai_
 # 2. dependencies (same set the Render build installs)
 RUN python -m pip install --quiet . uharfbuzz fonttools
 
-# 3. the overlays, pinned to the 3.4.958 commit
+# 3. the overlays, pinned to the 3.4.959 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/c63b4e140ece7b99205cb1683cfaa6f7c8e20eb0"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/b1fe1cf5a2b2c1ce0010daf3ba9cf14de0ba2ed0"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/assets/Cairo-Bold.ttf" -o omega/Cairo-Bold.ttf; \
@@ -33,7 +33,7 @@ RUN set -eux; \
     for f in detectors.py safe.py leakwatch.py omega_api.py; do curl -fsSL "$B/lw/$f" -o "omega/lw/$f"; done; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
-    grep -c "3.4.958" omega/api.py
+    grep -c "3.4.959" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

@@ -1,6 +1,6 @@
 # OMEGA image build (retry) — same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 122f2b1c63ea8a4476a990992636d5d768206efd — version 3.4.964.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 44eda8a1df2a7b49764cbf8763f8d14e540a43a4 — version 3.4.965.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates \
+ && apt-get install -y --no-install-recommends curl ca-certificates ffmpeg tesseract-ocr tesseract-ocr-ara libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 
 # 1. the base application
@@ -22,18 +22,24 @@ RUN curl -fsSL "https://gitlab.com/mrb282020/omega-ai/-/raw/12af93a9/1-omega_ai_
 # 2. dependencies (same set the Render build installs)
 RUN python -m pip install --quiet . uharfbuzz fonttools
 
-# 3. the overlays, pinned to the 3.4.964 commit
+# 2b. the media tool's own dependencies (3.4.965): OpenCV headless, scene cuts, OCR glue
+RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
+ && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
+
+# 3. the overlays, pinned to the 3.4.965 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/122f2b1c63ea8a4476a990992636d5d768206efd"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/44eda8a1df2a7b49764cbf8763f8d14e540a43a4"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
+    curl -fsSL "$B/media_probe.py"       -o omega/media_probe.py; \
     curl -fsSL "$B/assets/Cairo-Bold.ttf" -o omega/Cairo-Bold.ttf; \
     curl -fsSL "$B/omega_kb.jsonl"        -o omega_kb.jsonl; \
     mkdir -p omega/lw; \
     for f in detectors.py safe.py leakwatch.py omega_api.py; do curl -fsSL "$B/lw/$f" -o "omega/lw/$f"; done; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
-    grep -c "3.4.964" omega/api.py
+    python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
+    grep -c "3.4.965" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

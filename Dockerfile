@@ -1,6 +1,6 @@
 # OMEGA image build (retry) — same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit dacecbad2b3e3d7124a5f774e60e45c85a0ae644 — version 3.5.008.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 961c1673eae5a4cc545d1e06a54fc828458b82bb — version 3.5.008.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -28,7 +28,7 @@ RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract
 
 # 3. the overlays, pinned to the 3.5.008 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/dacecbad2b3e3d7124a5f774e60e45c85a0ae644"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/961c1673eae5a4cc545d1e06a54fc828458b82bb"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/media_probe.py"       -o omega/media_probe.py; \

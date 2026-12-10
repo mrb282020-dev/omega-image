@@ -1,6 +1,6 @@
 # OMEGA image build (retry) ÃÂ¢ÃÂÃÂ same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 1a3cdb9f50d3e69671beae3fb7957c1df092d213 ÃÂ¢ÃÂÃÂ version 3.5.068.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 45a441afcde1e996a36c1291d0b9395fea65922c ÃÂ¢ÃÂÃÂ version 3.5.070.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -26,13 +26,15 @@ RUN python -m pip install --quiet . uharfbuzz fonttools
 RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
  && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
 
-# 3. the overlays, pinned to the 3.5.068 commit
+# 3. the overlays, pinned to the 3.5.070 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/1a3cdb9f50d3e69671beae3fb7957c1df092d213"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/45a441afcde1e996a36c1291d0b9395fea65922c"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/media_probe.py"       -o omega/media_probe.py; \
     curl -fsSL "$B/overlay_company.py"   -o omega/overlay_company.py; \
+    curl -fsSL "$B/overlay_suite.py"     -o omega/overlay_suite.py; \
+    python -c "import ast; ast.parse(open('omega/overlay_suite.py',encoding='utf-8').read()); print('suite module parses')"; \
     python -c "import ast; ast.parse(open('omega/overlay_company.py',encoding='utf-8').read()); print('company module parses')"; \
     curl -fsSL "$B/assets/Cairo-Bold.ttf" -o omega/Cairo-Bold.ttf; \
     curl -fsSL "$B/omega_kb.jsonl"        -o omega_kb.jsonl; \
@@ -41,7 +43,7 @@ RUN set -eux; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
     python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
-    grep -c "3.5.068" omega/api.py
+    grep -c "3.5.070" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

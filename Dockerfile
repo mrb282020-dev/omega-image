@@ -1,6 +1,6 @@
 # OMEGA image build (retry) ÃÂ¢ÃÂÃÂ same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit d34018bb35e8cfd1420f1a1639d33ba734ee4d5f ÃÂ¢ÃÂÃÂ version 3.5.116.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 64afee263da16d8b2733e4c8b0f38db9c5e1cfc2 ÃÂ¢ÃÂÃÂ version 3.5.117.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -26,9 +26,9 @@ RUN python -m pip install --quiet . uharfbuzz fonttools
 RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
  && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
 
-# 3. the overlays, pinned to the 3.5.116 commit
+# 3. the overlays, pinned to the 3.5.117 commit
 RUN set -eux; \
-    B="https://gitlab.com/mrb282020/omega-brain/-/raw/d34018bb35e8cfd1420f1a1639d33ba734ee4d5f"; \
+    B="https://gitlab.com/mrb282020/omega-brain/-/raw/64afee263da16d8b2733e4c8b0f38db9c5e1cfc2"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \
     curl -fsSL "$B/overlay_api.py"       -o omega/api.py; \
     curl -fsSL "$B/media_probe.py"       -o omega/media_probe.py; \
@@ -43,7 +43,7 @@ RUN set -eux; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
     python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
-    grep -c "3.5.116" omega/api.py
+    grep -c "3.5.117" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

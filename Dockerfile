@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 2dfc40094e5077c1d869ce2e98138991063d676c - version 3.5.229.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit acb77fe53bb2a82ac6c2ee2bf044a82745395430 - version 3.5.230.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -26,11 +26,11 @@ RUN python -m pip install --quiet . uharfbuzz fonttools edge-tts
 RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
  && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
 
-# 3. the overlays, one archive request (3.5.229). Eleven separate raw fetches meant eleven
+# 3. the overlays, one archive request (3.5.230). Eleven separate raw fetches meant eleven
 # chances to fail, and gitlab answered 404 to the runner on all of them three times today while
 # the same files opened elsewhere. One tarball, retried, is the same dependency with one door.
 RUN set -eux; \
-    A="https://gitlab.com/mrb282020/omega-brain/-/archive/2dfc40094e5077c1d869ce2e98138991063d676c/omega-brain-2dfc40094e5077c1d869ce2e98138991063d676c.tar.gz"; \
+    A="https://gitlab.com/mrb282020/omega-brain/-/archive/acb77fe53bb2a82ac6c2ee2bf044a82745395430/omega-brain-acb77fe53bb2a82ac6c2ee2bf044a82745395430.tar.gz"; \
     curl -fsSL --retry 6 --retry-all-errors --retry-delay 4 "$A" -o /tmp/brain.tgz; \
     mkdir -p /tmp/brain; \
     tar -xzf /tmp/brain.tgz -C /tmp/brain; \
@@ -49,7 +49,7 @@ RUN set -eux; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
     python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
-    grep -c "3.5.229" omega/api.py
+    grep -c "3.5.230" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

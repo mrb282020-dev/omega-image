@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit a87a7c9ac5b825743b7ea838d8594bca3046a06a - version 3.5.224.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit f09ca0fafa45ffcbdf157028392887ba2b9189c1 - version 3.5.224.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -30,7 +30,7 @@ RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract
 # chances to fail, and gitlab answered 404 to the runner on all of them three times today while
 # the same files opened elsewhere. One tarball, retried, is the same dependency with one door.
 RUN set -eux; \
-    A="https://gitlab.com/mrb282020/omega-brain/-/archive/a87a7c9ac5b825743b7ea838d8594bca3046a06a/omega-brain-a87a7c9ac5b825743b7ea838d8594bca3046a06a.tar.gz"; \
+    A="https://gitlab.com/mrb282020/omega-brain/-/archive/f09ca0fafa45ffcbdf157028392887ba2b9189c1/omega-brain-f09ca0fafa45ffcbdf157028392887ba2b9189c1.tar.gz"; \
     curl -fsSL --retry 6 --retry-all-errors --retry-delay 4 "$A" -o /tmp/brain.tgz; \
     mkdir -p /tmp/brain; \
     tar -xzf /tmp/brain.tgz -C /tmp/brain; \

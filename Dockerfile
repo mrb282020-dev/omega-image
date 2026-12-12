@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 6c9d4d667cffb39d9e195d4dc752a482f41bdd3c - version 3.5.253.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit b15415799b393e2fa55f4a0243bedaab7d8c41f0 - version 3.5.254.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -30,7 +30,7 @@ RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract
 # chances to fail, and gitlab answered 404 to the runner on all of them three times today while
 # the same files opened elsewhere. One tarball, retried, is the same dependency with one door.
 RUN set -eux; \
-    A="https://gitlab.com/mrb282020/omega-brain/-/archive/6c9d4d667cffb39d9e195d4dc752a482f41bdd3c/omega-brain-6c9d4d667cffb39d9e195d4dc752a482f41bdd3c.tar.gz"; \
+    A="https://gitlab.com/mrb282020/omega-brain/-/archive/b15415799b393e2fa55f4a0243bedaab7d8c41f0/omega-brain-b15415799b393e2fa55f4a0243bedaab7d8c41f0.tar.gz"; \
     curl -fsSL --retry 6 --retry-all-errors --retry-delay 4 "$A" -o /tmp/brain.tgz; \
     mkdir -p /tmp/brain; \
     tar -xzf /tmp/brain.tgz -C /tmp/brain; \
@@ -49,7 +49,7 @@ RUN set -eux; \
     python -c "import ast; ast.parse(open('omega/lw/omega_api.py',encoding='utf-8').read()); print('leakwatch module parses')"; \
     python -c "import ast,sys; ast.parse(open('omega/api.py',encoding='utf-8').read()); print('overlay_api.py parses')"; \
     python -c "import ast; ast.parse(open('omega/media_probe.py',encoding='utf-8').read()); print('media_probe parses')"; \
-    grep -c "3.5.253" omega/api.py
+    grep -c "3.5.254" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

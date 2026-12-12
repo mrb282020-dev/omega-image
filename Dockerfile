@@ -26,7 +26,7 @@ RUN python -m pip install --quiet . uharfbuzz fonttools edge-tts
 RUN python -m pip install --quiet opencv-python-headless scenedetect pytesseract \
  && python -c "import cv2, scenedetect, pytesseract; print('media deps ok', cv2.__version__)"
 
-# 3. the overlays, pinned to the 3.5.214 commit
+# 3. the overlays, pinned to the 3.5.214 commit (retry)
 RUN set -eux; \
     B="https://gitlab.com/mrb282020/omega-brain/-/raw/dc5490e17b4edf12b8479ee7eccb54b56b7db03f"; \
     curl -fsSL "$B/overlay_providers.py" -o omega/providers.py; \

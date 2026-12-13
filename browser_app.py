@@ -64,8 +64,10 @@ async def _host_blocked(host):
     h = (host or "").strip().lower().rstrip(".")
     if not h or h in BLOCK_HOSTS or h.endswith(".localhost") or h.endswith(".internal"):
         return True
-    if _ip_blocked(h):
-        return True
+    try:
+        return _ip_blocked(ipaddress.ip_address(h))
+    except ValueError:
+        pass
     try:
         infos = await asyncio.get_event_loop().getaddrinfo(h, None)
     except Exception:
@@ -211,7 +213,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.3.0",
+    return {"ok": True, "service": "omega-browser", "version": "1.3.1",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 

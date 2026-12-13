@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.287.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.288.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -265,6 +265,13 @@ RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04Jy
  && cd /app && python /tmp/news_date_patch.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
  && grep -c "3.5.287" omega/api.py
+
+# 3z. 3.5.288 (measured 13 Dec): a news block that named 12 December as its newest item went on to
+# list a July headline. An item more than two days older than the newest is dropped.
+RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04JykucmVhZCgpCgpvbGQgPSAnJycgICAgb3V0LnNvcnQoa2V5PWxhbWJkYSByOiBzdHIoci5nZXQoInB1Ymxpc2hlZCIpIG9yICIiKSwgcmV2ZXJzZT1UcnVlKQogICAgbG9nLmluZm8oIm5ld3MgcnNzOiAlZCBpdGVtcyBmb3IgJXIiLCBsZW4ob3V0KSwgcSknJycKbmV3ID0gJycnICAgIG91dC5zb3J0KGtleT1sYW1iZGEgcjogc3RyKHIuZ2V0KCJwdWJsaXNoZWQiKSBvciAiIiksIHJldmVyc2U9VHJ1ZSkKICAgICMgMy41LjI4OCAobWVhc3VyZWQgMTMgRGVjKTogYSBibG9jayB0aGF0IHNhaWQgwqvYotiu2LEg2KfZhNmE2Yog2LnZhtiv2Yog2YXZhiAxMiDYr9mK2LPZhdio2LHCuyB3ZW50IG9uIHRvIGxpc3QgYQogICAgIyBoZWFkbGluZSBmcm9tIEp1bHkuIE5ld2VzdCBmaXJzdCBpcyBub3QgZW5vdWdoIC0gYW4gaXRlbSBtb3JlIHRoYW4gdHdvIGRheXMgb2xkZXIgdGhhbiB0aGUKICAgICMgbmV3ZXN0IG9uZSBpcyBub3QgInRoZSBsYXN0IG5ld3MiLCBzbyBpdCBpcyBkcm9wcGVkIGFuZCB0aGUgYmxvY2sgc3RheXMgb25lIHN0b3J5LgogICAgdHJ5OgogICAgICAgIF9kYXRlZCA9IFtyIGZvciByIGluIG91dCBpZiBzdHIoci5nZXQoInB1Ymxpc2hlZCIpIG9yICIiKVs6MTBdXQogICAgICAgIGlmIF9kYXRlZDoKICAgICAgICAgICAgX25ld2VzdCA9IF9kdC5kYXRlLmZyb21pc29mb3JtYXQoc3RyKF9kYXRlZFswXVsicHVibGlzaGVkIl0pWzoxMF0pCiAgICAgICAgICAgIG91dCA9IFtyIGZvciByIGluIG91dAogICAgICAgICAgICAgICAgICAgaWYgbm90IHN0cihyLmdldCgicHVibGlzaGVkIikgb3IgIiIpWzoxMF0KICAgICAgICAgICAgICAgICAgIG9yIChfbmV3ZXN0IC0gX2R0LmRhdGUuZnJvbWlzb2Zvcm1hdChzdHIoclsicHVibGlzaGVkIl0pWzoxMF0pKS5kYXlzIDw9IDJdCiAgICBleGNlcHQgRXhjZXB0aW9uOiAgIyBub3FhOiBCTEUwMDEgLSBhIGJhZCBkYXRlIG5ldmVyIGRyb3BzIHRoZSBuZXdzCiAgICAgICAgcGFzcwogICAgbG9nLmluZm8oIm5ld3MgcnNzOiAlZCBpdGVtcyBmb3IgJXIiLCBsZW4ob3V0KSwgcSknJycKYXNzZXJ0IHMuY291bnQob2xkKSA9PSAxLCAnYW5jaG9yIG5ld3Mgc29ydCcKcyA9IHMucmVwbGFjZShvbGQsIG5ldywgMSkKCm4gPSBzLmNvdW50KCczLjUuMjg3JykKaWYgbjoKICAgIHMgPSBzLnJlcGxhY2UoJzMuNS4yODcnLCAnMy41LjI4OCcpCmVsc2U6CiAgICByYWlzZSBTeXN0ZW1FeGl0KCd2ZXJzaW9uIHN0cmluZyBub3QgZm91bmQnKQpvcGVuKHAsICd3JywgZW5jb2Rpbmc9J3V0Zi04Jykud3JpdGUocykKcHJpbnQoJ3N0YWxlIGl0ZW1zIGRyb3BwZWQsIHZlcnNpb24gYnVtcGVkOicsIG4pCg==" | base64 -d > /tmp/news_stale_patch.py \
+ && cd /app && python /tmp/news_stale_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "3.5.288" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

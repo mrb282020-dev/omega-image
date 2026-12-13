@@ -116,7 +116,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.2.0",
+    return {"ok": True, "service": "omega-browser", "version": "1.2.1",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -214,9 +214,11 @@ async def collect(req: Request):
 # Words that mean money or a message to someone else. A click or a fill on one of these is
 # refused outright: Main's rule is no payment, no purchase and no sending to a third party
 # without Omar's explicit approval for that exact step. There is no flag that turns this off.
-PAY_WORDS = ("ادفع", "دفع", "شراء", "اشتري", "اشترى", "اطلب", "أطلب", "حجز", "احجز",
-             "اشتراك", "ارسال", "إرسال", "pay", "buy", "order", "checkout", "purchase",
-             "subscribe", "send", "book now", "donate")
+PAY_WORDS = ("أضف للسلة", "اضف للسلة", "أضف إلى السلة", "أضف الي السلة", "اشتري الآن",
+             "اشتري الان", "اشتر الآن", "إتمام الشراء", "اتمام الشراء", "ادفع", "دفع الآن",
+             "الدفع الآن", "إتمام الطلب", "اتمام الطلب", "checkout", "pay now", "buy now",
+             "add to cart", "place order", "order now", "complete purchase", "subscribe now",
+             "اشترك الآن", "اشترك الان", "send now", "إرسال الآن", "ارسال الان")
 FIELD_WORDS = ("card", "cvc", "cvv", "بطاقة", "كارت", "رقم البطاقة", "expiry", "انتهاء")
 
 

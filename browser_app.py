@@ -9,6 +9,7 @@ CAPTCHA or a WAF. There is no code here that submits a form or clicks a payment 
 that blocks us is reported as blocked, not worked around.
 """
 import asyncio
+import base64
 import datetime as dt
 import os
 import re
@@ -42,6 +43,11 @@ def _mem_mb():
         except Exception:
             continue
     return None
+
+
+def _hdr(text, n=160):
+    """A title as a header value: base64, because Arabic in a raw header is an illegal value."""
+    return base64.b64encode((text or "").encode("utf-8")[:n]).decode()
 
 
 def _today():
@@ -89,7 +95,7 @@ EXTRACT_JS = """
     let sel = spec, attr = null;
     if (spec && typeof spec === 'object') { sel = spec.sel; attr = spec.attr || null; }
     if (!sel) return null;
-    const el = root.querySelector(sel);
+    const el = (root.nodeType === 1 && root.matches(sel)) ? root : root.querySelector(sel);
     if (!el) return null;
     let v = attr ? el.getAttribute(attr) : (el.innerText || el.textContent || '');
     if (v) v = v.replace(/\\s+/g, ' ').trim();
@@ -109,7 +115,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.1.0",
+    return {"ok": True, "service": "omega-browser", "version": "1.1.1",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -161,16 +167,24 @@ async def collect(req: Request):
                 "--disable-gpu", "--no-zygote",
             ])
             try:
+                page = await browser.new_page(user_agent=UA, locale="ar-EG",
+                                              viewport={"width": 1280, "height": 900})
+                if body.get("light", 1):
+                    await page.route("**/*", _light)
                 for url in urls:
                     left = budget - (time.time() - t0)
                     if left < 8:
                         pages.append({"url": url, "error": "skipped: time budget", "rows": 0})
                         continue
                     p0 = time.time()
-                    page = None
                     try:
-                        page = await asyncio.wait_for(
-                            _open(browser, url, light=bool(body.get("light", 1))), timeout=left)
+                        await asyncio.wait_for(
+                            page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS),
+                            timeout=left)
+                        try:
+                            await page.wait_for_load_state("load", timeout=3000)
+                        except Exception:
+                            pass
                         got = await asyncio.wait_for(
                             page.evaluate(EXTRACT_JS, {"items": items, "fields": fields,
                                                        "maxRows": max_rows}), timeout=20)
@@ -189,12 +203,6 @@ async def collect(req: Request):
                     except Exception as exc:  # noqa: BLE001 - one dead page does not kill the table
                         pages.append({"url": url, "error": repr(exc)[:200], "rows": 0,
                                       "ms": int((time.time() - p0) * 1000)})
-                    finally:
-                        if page is not None:
-                            try:
-                                await page.close()
-                            except Exception:
-                                pass
             finally:
                 await browser.close()
         cols = ["source", "date"] + ([k for k in fields] if fields else [])
@@ -223,7 +231,7 @@ async def pdf(url: str):
                     title = await page.title()
                     safe = re.sub(r"[^A-Za-z0-9._-]+", "-", (title or "page"))[:60] or "page"
                     return Response(content=data, media_type="application/pdf",
-                                    headers={"x-page-title": (title or "")[:120].encode("ascii", "ignore").decode(),
+                                    headers={"x-title-b64": _hdr(title),
                                              "x-ms": str(int((time.time() - t0) * 1000)),
                                              "x-kb": str(len(data) // 1024),
                                              "content-disposition": f'inline; filename="{safe}.pdf"'})
@@ -251,7 +259,7 @@ async def shot(url: str, full: int = 0, width: int = 1280):
                     png = await page.screenshot(full_page=bool(full))
                     title = await page.title()
                     return Response(content=png, media_type="image/png",
-                                    headers={"x-page-title": (title or "")[:120].encode("ascii", "ignore").decode(),
+                                    headers={"x-title-b64": _hdr(title),
                                              "x-ms": str(int((time.time() - t0) * 1000)),
                                              "x-kb": str(len(png) // 1024)})
                 finally:

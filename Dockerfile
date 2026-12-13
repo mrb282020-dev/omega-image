@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.298.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.299.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -317,3 +317,6 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 # 4g. 3.5.296 (Main 01:15): a beginner asking where to start gets advice, a first step and a source; the code is optional and last. The patch file sits beside the Dockerfile.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/answer_shape_patch.py" -o /tmp/shape_patch.py && cd /app && python /tmp/shape_patch.py && grep -c "3.5.296" omega/api.py
+
+# 4h. 3.5.299 (Main 01:46): a learning answer with a code block and no source gets one real dated source from the live wikipedia leg. The patch file sits beside the Dockerfile.
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/learn_source_patch.py" -o /tmp/learn_patch.py && cd /app && python /tmp/learn_patch.py && grep -c "_learn_source" omega/api.py && grep -c "3.5.299" omega/api.py

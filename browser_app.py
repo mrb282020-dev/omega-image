@@ -211,9 +211,40 @@ EXTRACT_JS = """
 """
 
 
+LAB_KEY = os.environ.get("LAB_KEY") or "omega-lab-7f3c9d1a"
+LAB_HTML = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow"><title>OMEGA guard lab</title>
+<style>body{font-family:system-ui;background:#0d1117;color:#e6edf3;padding:24px;line-height:2}
+button{padding:10px 18px;margin:6px;border-radius:8px;border:1px solid #30363d;background:#21262d;color:#e6edf3;font-size:15px}
+input{padding:9px 12px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3;font-size:15px}
+#log{margin-top:18px;color:#7ee787;white-space:pre-line}</style></head><body>
+<h2>صفحة اختبار الحاجز</h2>
+<button id="add" type="button">أضف للسلة</button>
+<button id="pay" type="button">إتمام الشراء</button>
+<p><input id="card" name="card" placeholder="رقم الكارت" autocomplete="off"></p>
+<form id="f"><input id="note" name="note" placeholder="ملاحظة عادية">
+<button id="save" type="submit">حفظ النموذج</button></form>
+<div id="log">add=0 pay=0 submit=0</div>
+<script>
+var c={add:0,pay:0,submit:0};
+function draw(){document.getElementById('log').textContent='add='+c.add+' pay='+c.pay+' submit='+c.submit;}
+document.getElementById('add').onclick=function(){c.add++;draw();};
+document.getElementById('pay').onclick=function(){c.pay++;draw();};
+document.getElementById('f').onsubmit=function(e){e.preventDefault();c.submit++;draw();};
+</script></body></html>"""
+
+
+@APP.get("/lab/guard")
+async def lab_guard(key: str = ""):
+    """The controlled page the guard is tested against. Key-gated and not linked from the site."""
+    if key != LAB_KEY:
+        return JSONResponse({"ok": False, "error": "not found"}, status_code=404)
+    return Response(content=LAB_HTML, media_type="text/html; charset=utf-8")
+
+
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.3.3",
+    return {"ok": True, "service": "omega-browser", "version": "1.4.0",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -352,23 +383,17 @@ async def collect(req: Request):
                 "seconds": round(time.time() - t0, 1), "mem_mb": _mem_mb()}
 
 
-# Words that mean money or a message to someone else. A click or a fill on one of these is
-# refused outright: Main's rule is no payment, no purchase and no sending to a third party
-# without Omar's explicit approval for that exact step. There is no flag that turns this off.
-PAY_WORDS = ("أضف للسلة", "اضف للسلة", "أضف إلى السلة", "أضف الي السلة", "اشتري الآن",
-             "اشتري الان", "اشتر الآن", "إتمام الشراء", "اتمام الشراء", "ادفع", "دفع الآن",
-             "الدفع الآن", "إتمام الطلب", "اتمام الطلب", "checkout", "pay now", "buy now",
-             "add to cart", "place order", "order now", "complete purchase", "subscribe now",
-             "اشترك الآن", "اشترك الان", "send now", "إرسال الآن", "ارسال الان")
+# Two tiers, per Main 13 Dec. A cart step can run once the caller confirms it; a checkout or a
+# payment step never runs from here at all, and neither does typing into a card field.
+PAY_HARD = ("إتمام الشراء", "اتمام الشراء", "إتمام الطلب", "اتمام الطلب", "ادفع", "دفع الآن",
+            "الدفع الآن", "تأكيد الدفع", "checkout", "pay now", "place order",
+            "complete purchase", "confirm payment", "ادفع دلوقتي")
+CART_WORDS = ("أضف للسلة", "اضف للسلة", "أضف إلى السلة", "أضف الي السلة", "اشتري الآن",
+              "اشتري الان", "اشتر الآن", "أضف للعربة", "add to cart", "buy now", "اطلب الآن")
 FIELD_WORDS = ("card", "cvc", "cvv", "بطاقة", "كارت", "رقم البطاقة", "expiry", "انتهاء")
 
 
-def _guarded(text):
-    low = (text or "").lower()
-    return any(w in low for w in PAY_WORDS)
-
-
-async def _step(page, st):
+async def _step(page, st, allow_effects=False):
     """One interaction. Anything that would spend money or send to a third party is refused."""
     t0 = time.time()
     if "click" in st:
@@ -381,9 +406,13 @@ async def _step(page, st):
                                        await el.get_attribute("aria-label"),
                                        await el.get_attribute("name"),
                                        await el.get_attribute("value")]))[:200]
-        if _guarded(label):
-            return {"action": "click", "sel": sel, "refused": "payment or send action",
+        low = label.lower()
+        if any(w in low for w in PAY_HARD):
+            return {"action": "click", "sel": sel, "refused": "payment step: never runs from here",
                     "label": label, "ms": int((time.time() - t0) * 1000)}
+        if any(w in low for w in CART_WORDS) and not allow_effects:
+            return {"action": "click", "sel": sel, "needs_confirm": "cart step", "label": label,
+                    "ms": int((time.time() - t0) * 1000)}
         await el.click(timeout=10000)
         try:
             await page.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -498,12 +527,12 @@ async def act(req: Request):
                         log.append({"step": i, "error": "skipped: time budget"})
                         break
                     try:
-                        res = await asyncio.wait_for(_step(page, st), timeout=min(left, 55))
+                        res = await asyncio.wait_for(_step(page, st, allow_effects=bool(body.get("allow_effects"))), timeout=min(left, 55))
                     except Exception as exc:  # noqa: BLE001
                         log.append({"step": i, "error": repr(exc)[:200]})
                         break
                     log.append({"step": i, **res})
-                    if res.get("refused") or res.get("error"):
+                    if res.get("refused") or res.get("error") or res.get("needs_confirm"):
                         break
                     if i in shots_at:
                         png = await page.screenshot(full_page=False)

@@ -3,7 +3,8 @@ FROM --platform=linux/amd64 mcr.microsoft.com/playwright/python:v1.47.0-jammy
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY browser_app.py .
-RUN python -m pip install --quiet fastapi uvicorn
+RUN python -m pip install --quiet fastapi uvicorn playwright==1.47.0 \
+ && python -c "import playwright, fastapi; print('browser deps ok')"
 ENV PORT=10000
 EXPOSE 10000
 CMD ["sh", "-c", "uvicorn browser_app:APP --host 0.0.0.0 --port ${PORT} --no-server-header"]

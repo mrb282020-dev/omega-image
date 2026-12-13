@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.292.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.293.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -308,3 +308,6 @@ ENV PORT=10000
 EXPOSE 10000
 
 CMD ["sh", "-c", "uvicorn omega.api:app --host 0.0.0.0 --port ${PORT} --no-server-header --no-server-header --no-server-header --no-server-header --no-server-header"]
+
+# 4e. 3.5.293 (measured 23:09): the same page gate on the second wiki leg - when the phrase leg dropped every hit, the fallback fetched the same page ungated, so the answer was unchanged on the client path.
+RUN cd /app && python -c "s=open('omega/api.py',encoding='utf-8').read();a='    for title, fallback_url in list(zip(titles, urls))[:limit]:';assert s.count(a)==1,'anchor wiki_one';s=s.replace(a,a+chr(10)+'        if not _om_page_matches(q, title):'+chr(10)+'            continue',1);n=s.count('3.5.292');assert n;open('omega/api.py','w',encoding='utf-8').write(s.replace('3.5.292','3.5.293'))" && grep -c "_om_page_matches(q, title)" omega/api.py && grep -c "3.5.293" omega/api.py

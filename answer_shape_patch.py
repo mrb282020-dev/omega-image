@@ -13,10 +13,19 @@ new = '''    "- لو الطلب ناقص (لغة ايه؟) اسأل سؤال و�
 assert s.count(old) == 1, 'anchor code_system'
 s = s.replace(old, new, 1)
 
+old = '''    _body = _CLAIMED_OUT_RE.sub("", str(ans or "")).rstrip()'''
+new = '''    _body = _CLAIMED_OUT_RE.sub("", str(ans or "")).rstrip()
+    # 3.5.297 (Main 01:29): the sandbox line came out glued to the run command, because the
+    # whitespace pass collapses the blank line between them. A full stop keeps them apart.
+    if _body and not _body.endswith((".", "!", "\\u061f", "`")):
+        _body += "."'''
+assert s.count(old) == 1, 'anchor claimed_out'
+s = s.replace(old, new, 1)
+
 n = s.count('3.5.295')
 if n:
-    s = s.replace('3.5.295', '3.5.296')
+    s = s.replace('3.5.295', '3.5.297')
 else:
     raise SystemExit('version string not found')
 open(p, 'w', encoding='utf-8').write(s)
-print('answer shape rule added, version bumped:', n)
+print('shape rule + glue fix, version bumped:', n)

@@ -213,12 +213,12 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.3.2",
+    return {"ok": True, "service": "omega-browser", "version": "1.3.3",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
 @APP.get("/fingerprint")
-async def fingerprint(url: str, force: int = 0):
+async def fingerprint(url: str, force: int = 0, since: str = ""):
     """A page's content fingerprint, for watching it. Same url is not fetched more often than
     MIN_FETCH_INTERVAL_S unless force=1, so a watch stays polite to the site."""
     bad = await _precheck(url)
@@ -245,8 +245,10 @@ async def fingerprint(url: str, force: int = 0):
                     title = await page.title()
                     text = await page.evaluate("document.body ? document.body.innerText : ''")
                     norm = " ".join((text or "").split())
-                    return {"ok": True, "url": page.url, "title": title,
-                            "sha256": hashlib.sha256(norm.encode("utf-8")).hexdigest(),
+                    sha = hashlib.sha256(norm.encode("utf-8")).hexdigest()
+                    return {"ok": True, "url": page.url, "title": title, "sha256": sha,
+                            "changed": (None if not since else sha != since),
+                            "since": since or None,
                             "chars": len(norm), "ms": int((time.time() - t0) * 1000),
                             "mem_mb": _mem_mb()}
                 finally:

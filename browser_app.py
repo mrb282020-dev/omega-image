@@ -213,7 +213,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.3.1",
+    return {"ok": True, "service": "omega-browser", "version": "1.3.2",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -423,6 +423,14 @@ async def _step(page, st):
                     "ms": int((time.time() - t0) * 1000)}
         except Exception:
             return {"action": "wait_for", "sel": st["wait_for"], "found": False, "ms": ms}
+    if "wait_gone" in st:
+        ms = min(int(st.get("timeout_ms") or 20000), 45000)
+        try:
+            await page.wait_for_selector(st["wait_gone"], state="detached", timeout=ms)
+            return {"action": "wait_gone", "sel": st["wait_gone"], "gone": True,
+                    "ms": int((time.time() - t0) * 1000)}
+        except Exception:
+            return {"action": "wait_gone", "sel": st["wait_gone"], "gone": False, "ms": ms}
     if "scroll" in st:
         await page.evaluate("y => window.scrollBy(0, y)", int(st["scroll"]))
         return {"action": "scroll", "by": st["scroll"]}
@@ -488,7 +496,7 @@ async def act(req: Request):
                         log.append({"step": i, "error": "skipped: time budget"})
                         break
                     try:
-                        res = await asyncio.wait_for(_step(page, st), timeout=min(left, 30))
+                        res = await asyncio.wait_for(_step(page, st), timeout=min(left, 55))
                     except Exception as exc:  # noqa: BLE001
                         log.append({"step": i, "error": repr(exc)[:200]})
                         break

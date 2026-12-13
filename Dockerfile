@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.270.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.271.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -113,6 +113,13 @@ RUN echo "aW1wb3J0IGJhc2U2NApwID0gJ29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbm
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
  && grep -c "api/security/scan" omega/api.py \
  && grep -c "3.5.270" omega/api.py
+
+# 3i. 3.5.271 (Main 19:58): the passive check is the free door, so /security, its scan
+# endpoint and a report link open without a session; the random report token is the scope.
+RUN echo "cCA9ICdvbWVnYS9hcGkucHknCnMgPSBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYWQoKQoKb2xkID0gJycnX1BVQkxJQ19FWEFDVCA9ICgiL2xvZ2luIiwgIi9jb250YWN0IiwgIi9wbGFucyIsICIvaGVhbHRoIiwgIi9yZWFkeSIsICIvYXBpL21lIiwgIi9mYXZpY29uLmljbyIsCiAgICAgICAgICAgICAgICAgIi90b29scyIsICIvYXBpL3N1cHBvcnQiLCcnJwphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3IgZXhhY3QnCm5ldyA9ICcnJ19QVUJMSUNfRVhBQ1QgPSAoIi9sb2dpbiIsICIvY29udGFjdCIsICIvcGxhbnMiLCAiL2hlYWx0aCIsICIvcmVhZHkiLCAiL2FwaS9tZSIsICIvZmF2aWNvbi5pY28iLAogICAgICAgICAgICAgICAgICIvdG9vbHMiLCAiL2FwaS9zdXBwb3J0IiwKICAgICAgICAgICAgICAgICAjIDMuNS4yNzEgKE1haW4gMTk6NTgpOiB0aGUgcGFzc2l2ZSBjaGVjayBpcyB0aGUgZnJlZSBkb29yIC0gdGhyZWUgc2NhbnMgYSBkYXkKICAgICAgICAgICAgICAgICAjIGZvciBhIHZpc2l0b3Igd2l0aCBubyBhY2NvdW50LCB3aGljaCBpcyB0aGUgcG9pbnQgb2YgaXQuCiAgICAgICAgICAgICAgICAgIi9zZWN1cml0eSIsICIvYXBpL3NlY3VyaXR5L3NjYW4iLCcnJwpzID0gcy5yZXBsYWNlKG9sZCwgbmV3LCAxKQoKb2xkID0gJycnICAgICAgICAgICAgICAgICAgIi9zaXRlLyIsICIvc2l0ZXMvIiwgIi9kbC8iLCAiL3YxLyIsICIvc2VsZnRlc3QiLCcnJwphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3IgcHJlZml4JwpuZXcgPSAnJycgICAgICAgICAgICAgICAgICAiL3NpdGUvIiwgIi9zaXRlcy8iLCAiL2RsLyIsICIvdjEvIiwgIi9zZWxmdGVzdCIsCiAgICAgICAgICAgICAgICAgICMgMy41LjI3MTogYSByZXBvcnQgbGluayBpcyBzZW50IHRvIHRoZSBjbGllbnQsIHNvIGl0IG9wZW5zIHdpdGhvdXQgYSBzZXNzaW9uLgogICAgICAgICAgICAgICAgICAjIFRoZSByYW5kb20gdG9rZW4gaW4gdGhlIHBhdGggaXMgdGhlIHdob2xlIHNjb3BlLgogICAgICAgICAgICAgICAgICAiL3NlY3VyaXR5L3IvIiwnJycKcyA9IHMucmVwbGFjZShvbGQsIG5ldywgMSkKCm4gPSBzLmNvdW50KCczLjUuMjcwJykKaWYgbjoKICAgIHMgPSBzLnJlcGxhY2UoJzMuNS4yNzAnLCAnMy41LjI3MScpCmVsc2U6CiAgICBuID0gcy5jb3VudCgnMy41LjI2OScpCiAgICBzID0gcy5yZXBsYWNlKCczLjUuMjY5JywgJzMuNS4yNzEnKQpvcGVuKHAsICd3JywgZW5jb2Rpbmc9J3V0Zi04Jykud3JpdGUocykKcHJpbnQoJ3B1YmxpYyBwYXRocyBwYXRjaGVkLCB2ZXJzaW9uIGJ1bXBlZDonLCBuKQo=" | base64 -d > /tmp/secpublic_patch.py \
+ && cd /app && python /tmp/secpublic_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "3.5.271" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

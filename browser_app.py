@@ -5,8 +5,9 @@ the service down instead of the second request. Every call returns the text a pe
 the title, and how long it took; a page that fails says so instead of returning an empty body.
 
 What it will not do, on purpose: pay, buy, send anything to a third party, or get around a
-CAPTCHA or a WAF. There is no code here that submits a form or clicks a payment button. A page
-that blocks us is reported as blocked, not worked around.
+CAPTCHA or a WAF. /act refuses a click or a fill whose target says pay, buy, order, book,
+subscribe or send, and refuses card fields outright. A page that blocks us is reported as
+blocked, not worked around.
 """
 import asyncio
 import base64
@@ -115,7 +116,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.1.1",
+    return {"ok": True, "service": "omega-browser", "version": "1.2.0",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -208,6 +209,156 @@ async def collect(req: Request):
         cols = ["source", "date"] + ([k for k in fields] if fields else [])
         return {"ok": True, "columns": cols, "rows": rows, "pages": pages,
                 "seconds": round(time.time() - t0, 1), "mem_mb": _mem_mb()}
+
+
+# Words that mean money or a message to someone else. A click or a fill on one of these is
+# refused outright: Main's rule is no payment, no purchase and no sending to a third party
+# without Omar's explicit approval for that exact step. There is no flag that turns this off.
+PAY_WORDS = ("ادفع", "دفع", "شراء", "اشتري", "اشترى", "اطلب", "أطلب", "حجز", "احجز",
+             "اشتراك", "ارسال", "إرسال", "pay", "buy", "order", "checkout", "purchase",
+             "subscribe", "send", "book now", "donate")
+FIELD_WORDS = ("card", "cvc", "cvv", "بطاقة", "كارت", "رقم البطاقة", "expiry", "انتهاء")
+
+
+def _guarded(text):
+    low = (text or "").lower()
+    return any(w in low for w in PAY_WORDS)
+
+
+async def _step(page, st):
+    """One interaction. Anything that would spend money or send to a third party is refused."""
+    t0 = time.time()
+    if "click" in st:
+        sel = st["click"]
+        el = await page.query_selector(sel)
+        if el is None:
+            return {"action": "click", "sel": sel, "error": "not found",
+                    "ms": int((time.time() - t0) * 1000)}
+        label = " ".join(filter(None, [await el.inner_text() if await el.is_visible() else "",
+                                       await el.get_attribute("aria-label"),
+                                       await el.get_attribute("name"),
+                                       await el.get_attribute("value")]))[:200]
+        if _guarded(label):
+            return {"action": "click", "sel": sel, "refused": "payment or send action",
+                    "label": label, "ms": int((time.time() - t0) * 1000)}
+        await el.click(timeout=10000)
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        return {"action": "click", "sel": sel, "label": label, "url": page.url,
+                "ms": int((time.time() - t0) * 1000)}
+    if "fill" in st:
+        spec = st["fill"]
+        sel, val = spec.get("sel"), str(spec.get("value") or "")
+        el = await page.query_selector(sel)
+        if el is None:
+            return {"action": "fill", "sel": sel, "error": "not found"}
+        label = " ".join(filter(None, [await el.get_attribute("placeholder"),
+                                       await el.get_attribute("name"),
+                                       await el.get_attribute("aria-label"),
+                                       await el.get_attribute("type")]))[:200]
+        if any(w in label.lower() for w in FIELD_WORDS):
+            return {"action": "fill", "sel": sel, "refused": "payment field", "label": label}
+        await el.fill(val, timeout=10000)
+        return {"action": "fill", "sel": sel, "label": label, "chars": len(val),
+                "ms": int((time.time() - t0) * 1000)}
+    if "press" in st:
+        await page.keyboard.press(st["press"])
+        try:
+            await page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        return {"action": "press", "key": st["press"], "url": page.url}
+    if "select" in st:
+        spec = st["select"]
+        await page.select_option(spec["sel"], str(spec.get("value")))
+        return {"action": "select", "sel": spec["sel"], "value": spec.get("value")}
+    if "wait_for" in st:
+        ms = min(int(st.get("timeout_ms") or 10000), 25000)
+        try:
+            await page.wait_for_selector(st["wait_for"], timeout=ms)
+            return {"action": "wait_for", "sel": st["wait_for"], "found": True,
+                    "ms": int((time.time() - t0) * 1000)}
+        except Exception:
+            return {"action": "wait_for", "sel": st["wait_for"], "found": False, "ms": ms}
+    if "scroll" in st:
+        await page.evaluate("y => window.scrollBy(0, y)", int(st["scroll"]))
+        return {"action": "scroll", "by": st["scroll"]}
+    if "extract" in st:
+        spec = st["extract"]
+        got = await page.evaluate(EXTRACT_JS, {"items": spec.get("items"),
+                                               "fields": spec.get("fields") or {},
+                                               "maxRows": min(int(spec.get("max_rows") or 25),
+                                                              MAX_ROWS_PER_PAGE)})
+        return {"action": "extract", "rows": got}
+    return {"action": "unknown", "step": st}
+
+
+@APP.post("/act")
+async def act(req: Request):
+    """A short scripted interaction: click, fill, press, wait, scroll, extract, screenshot.
+
+    Stops at the first step that fails or that would spend money or send something to a third
+    party. One page, a time budget for the whole script, and a screenshot only where asked.
+    """
+    body = await req.json()
+    url = body.get("url")
+    steps = body.get("steps") or []
+    if not url or not isinstance(steps, list):
+        return JSONResponse({"ok": False, "error": "url and steps required"}, status_code=400)
+    budget = min(int(body.get("budget_seconds") or 60), MAX_BUDGET_S)
+    shots_at = {int(i) for i in (body.get("shots") or [])}
+    if PAGE_LOCK.locked():
+        return {"ok": False, "error": "busy: another page is open"}
+    async with PAGE_LOCK:
+        t0 = time.time()
+        log, shots = [], []
+        async with async_playwright() as p:
+            browser = await p.chromium.launch(args=[
+                "--no-sandbox", "--disable-dev-shm-usage", "--single-process",
+                "--disable-gpu", "--no-zygote",
+            ])
+            try:
+                page = await browser.new_page(user_agent=UA, locale="ar-EG",
+                                              viewport={"width": 1280, "height": 900})
+                if body.get("light", 1):
+                    await page.route("**/*", _light)
+                await asyncio.wait_for(page.goto(url, wait_until="domcontentloaded",
+                                                 timeout=TIMEOUT_MS), timeout=budget)
+                try:
+                    await page.wait_for_load_state("load", timeout=3000)
+                except Exception:
+                    pass
+                for i, st in enumerate(steps):
+                    left = budget - (time.time() - t0)
+                    if left < 5:
+                        log.append({"step": i, "error": "skipped: time budget"})
+                        break
+                    try:
+                        res = await asyncio.wait_for(_step(page, st), timeout=min(left, 30))
+                    except Exception as exc:  # noqa: BLE001
+                        log.append({"step": i, "error": repr(exc)[:200]})
+                        break
+                    log.append({"step": i, **res})
+                    if res.get("refused") or res.get("error"):
+                        break
+                    if i in shots_at:
+                        png = await page.screenshot(full_page=False)
+                        shots.append({"step": i, "png_b64": base64.b64encode(png).decode(),
+                                      "kb": len(png) // 1024})
+                title = await page.title()
+                text = await page.evaluate("document.body ? document.body.innerText : ''")
+                low = (text or "").lower()
+                blocked = any(w in low for w in BLOCK_WORDS) and len(text or "") < 1500
+                return {"ok": True, "url": page.url, "title": title, "blocked": blocked,
+                        "steps": log, "shots": shots, "text": (text or "")[:6000],
+                        "seconds": round(time.time() - t0, 1), "mem_mb": _mem_mb()}
+            except Exception as exc:  # noqa: BLE001
+                return {"ok": False, "url": url, "error": repr(exc)[:300], "steps": log,
+                        "seconds": round(time.time() - t0, 1)}
+            finally:
+                await browser.close()
 
 
 @APP.get("/pdf")

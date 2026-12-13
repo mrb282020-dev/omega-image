@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.295.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.296.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -314,3 +314,6 @@ RUN cd /app && python -c "s=open('omega/api.py',encoding='utf-8').read();a='    
 
 # 4f. 3.5.294 (Main 00:59): the voice endpoint the app speaks through - a 600-character cap, a memo on voice+text, the length read from the mp3, and 429 on the rate wall. The patch file sits beside the Dockerfile.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_patch_294.py" -o /tmp/tts_patch.py && cd /app && python /tmp/tts_patch.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_TTS_MEMO" omega/api.py && grep -c "x-tts-seconds" omega/api.py && grep -c "3.5.294" omega/api.py
+
+# 4g. 3.5.296 (Main 01:15): a beginner asking where to start gets advice, a first step and a source; the code is optional and last. The patch file sits beside the Dockerfile.
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/answer_shape_patch.py" -o /tmp/shape_patch.py && cd /app && python /tmp/shape_patch.py && grep -c "3.5.296" omega/api.py

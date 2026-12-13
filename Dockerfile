@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.285.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.286.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -249,6 +249,15 @@ RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04Jy
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
  && grep -c '"company": ' omega/api.py \
  && grep -c "3.5.285" omega/api.py
+
+# 3x. 3.5.286 (Main 21:36): the news turn reads its own RSS reader, not the gnews leg - that is
+# where the news.google.com redirect was coming from. The publisher's own address from the source
+# tag replaces it, and each headline carries its own date.
+RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04JykucmVhZCgpCgpvbGQgPSAnJycgICAgICAgICAgICBsaW5rID0gX2h0bWxsaWIudW5lc2NhcGUobG0uZ3JvdXAoMSkpLnN0cmlwKCkgaWYgbG0gZWxzZSAiIgogICAgICAgICAgICBpZiBub3QgdGl0bGU6CiAgICAgICAgICAgICAgICBjb250aW51ZScnJwpuZXcgPSAnJycgICAgICAgICAgICBsaW5rID0gX2h0bWxsaWIudW5lc2NhcGUobG0uZ3JvdXAoMSkpLnN0cmlwKCkgaWYgbG0gZWxzZSAiIgogICAgICAgICAgICAjIDMuNS4yODYgKE1haW4gMjE6MzYpOiB0aGlzIGlzIHRoZSBmZWVkIHRoZSBuZXdzIHR1cm4gYWN0dWFsbHkgcmVhZHMuIEl0cyBsaW5rIGlzIGEKICAgICAgICAgICAgIyBuZXdzLmdvb2dsZS5jb20gcmVkaXJlY3QsIGFuZCB0aGUgcHVibGlzaGVyJ3Mgb3duIGFkZHJlc3MgaXMgaW4gdGhlIHNvdXJjZSB0YWcsIHNvCiAgICAgICAgICAgICMgdGhhdCBpcyB0aGUgYWRkcmVzcyB0aGUgY2xpZW50IGdldHMgLSBHb29nbGUgaXMgYSByb3V0ZXIsIG5vdCB0aGUgc291cmNlLgogICAgICAgICAgICBfcHVtID0gcmUuc2VhcmNoKHInKD9zKTxzb3VyY2VbXj5dKnVybD0iKFteIl0rKSInLCBpdGVtKQogICAgICAgICAgICBwdWJfdXJsID0gX2h0bWxsaWIudW5lc2NhcGUoX3B1bS5ncm91cCgxKSkuc3RyaXAoKSBpZiBfcHVtIGVsc2UgIiIKICAgICAgICAgICAgaWYgbm90IHRpdGxlOgogICAgICAgICAgICAgICAgY29udGludWUnJycKYXNzZXJ0IHMuY291bnQob2xkKSA9PSAxLCAnYW5jaG9yIG5ld3MgbGluaycKcyA9IHMucmVwbGFjZShvbGQsIG5ldywgMSkKCm9sZCA9ICcnJyAgICAgICAgICAgIG91dC5hcHBlbmQoeyJ0aXRsZSI6IHRpdGxlWzoxODBdLCAidXJsIjogbGluaywKICAgICAgICAgICAgICAgICAgICAgICAgInNuaXBwZXQiOiAob3V0bGV0ICsgIjogIiBpZiBvdXRsZXQgZWxzZSAiIikgKyBzbmlwLAogICAgICAgICAgICAgICAgICAgICAgICAicHVibGlzaGVkIjogX3Jzc19kYXRlKGRtLmdyb3VwKDEpIGlmIGRtIGVsc2UgIiIpLAogICAgICAgICAgICAgICAgICAgICAgICAib3V0bGV0Ijogb3V0bGV0fSknJycKbmV3ID0gJycnICAgICAgICAgICAgIyAzLjUuMjg2OiB0aGUgZGF0ZSByaWRlcyBpbiB0aGUgc25pcHBldCBpbiBwbGFpbiBZWVlZLU1NLURELCBzbyBhIGhlYWRsaW5lIGlzIG5ldmVyCiAgICAgICAgICAgICMgcHJpbnRlZCB3aXRob3V0IGl0cyBvd24gZGF5LCBhbmQgdGhlIHB1Ymxpc2hlcidzIGFkZHJlc3MgcmVwbGFjZXMgdGhlIHJlZGlyZWN0LgogICAgICAgICAgICBfcGRheSA9IF9yc3NfZGF0ZShkbS5ncm91cCgxKSBpZiBkbSBlbHNlICIiKQogICAgICAgICAgICBvdXQuYXBwZW5kKHsidGl0bGUiOiB0aXRsZVs6MTgwXSwgInVybCI6IChwdWJfdXJsIG9yIGxpbmspLAogICAgICAgICAgICAgICAgICAgICAgICAic25pcHBldCI6ICIlcyVzJXMiICUgKCgiJXMgIiAlIF9wZGF5KSBpZiBfcGRheSBlbHNlICIiLAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICgiKCVzKTogIiAlIG91dGxldCkgaWYgb3V0bGV0IGVsc2UgIiIsIHNuaXApLAogICAgICAgICAgICAgICAgICAgICAgICAicHVibGlzaGVkIjogX3BkYXksCiAgICAgICAgICAgICAgICAgICAgICAgICJvdXRsZXQiOiBvdXRsZXR9KScnJwphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3IgbmV3cyBhcHBlbmQnCnMgPSBzLnJlcGxhY2Uob2xkLCBuZXcsIDEpCgpuID0gcy5jb3VudCgnMy41LjI4NScpCmlmIG46CiAgICBzID0gcy5yZXBsYWNlKCczLjUuMjg1JywgJzMuNS4yODYnKQplbHNlOgogICAgcmFpc2UgU3lzdGVtRXhpdCgndmVyc2lvbiBzdHJpbmcgbm90IGZvdW5kJykKb3BlbihwLCAndycsIGVuY29kaW5nPSd1dGYtOCcpLndyaXRlKHMpCnByaW50KCdyZWFsIG5ld3MgcGF0aCBwYXRjaGVkLCB2ZXJzaW9uIGJ1bXBlZDonLCBuKQo=" | base64 -d > /tmp/news_rss_patch.py \
+ && cd /app && python /tmp/news_rss_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "pub_url" omega/api.py \
+ && grep -c "3.5.286" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

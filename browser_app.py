@@ -116,7 +116,7 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.2.1",
+    return {"ok": True, "service": "omega-browser", "version": "1.2.2",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -324,7 +324,9 @@ async def act(req: Request):
             try:
                 page = await browser.new_page(user_agent=UA, locale="ar-EG",
                                               viewport={"width": 1280, "height": 900})
-                if body.get("light", 1):
+                # A screenshot asked for mid-script needs the images: measured 13 Dec, a light
+                # page shot came back at 5 KB, which is a page with its pictures missing.
+                if body.get("light", 1) and not shots_at:
                     await page.route("**/*", _light)
                 await asyncio.wait_for(page.goto(url, wait_until="domcontentloaded",
                                                  timeout=TIMEOUT_MS), timeout=budget)

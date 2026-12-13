@@ -92,9 +92,9 @@ new = '''    try:
 assert s.count(old) == 1, 'anchor tts response'
 s = s.replace(old, new, 1)
 
-n = s.count('3.5.294')
+n = s.count('3.5.293')
 if n:
-    s = s.replace('3.5.294', '3.5.295')
+    s = s.replace('3.5.293', '3.5.295')
 else:
     raise SystemExit('version string not found')
 open(p, 'w', encoding='utf-8').write(s)

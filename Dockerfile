@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.290.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.291.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -286,6 +286,14 @@ RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04Jy
  && cd /app && python /tmp/news_newest_patch.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
  && grep -c "3.5.290" omega/api.py
+
+# 4c. 3.5.291 (Main 22:53): a news answer opens with the count of fresh headlines, written by the
+# code from the item list - the model does not write the number.
+RUN echo "cCA9ICcvYXBwL29tZWdhL2FwaS5weScKcyA9IG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04JykucmVhZCgpCgpoZWxwZXIgPSAnJycjIDMuNS4yOTEgKE1haW4gMjI6NTMpOiB0aGUgbnVtYmVyIG9mIGZyZXNoIGhlYWRsaW5lcyBpcyBjb3VudGVkIGhlcmUsIG5vdCB3cml0dGVuIGJ5IHRoZSBtb2RlbC4KZGVmIF9uZXdzX2NvdW50X2xpbmUoc291cmNlcyk6CiAgICBfbiA9IDAKICAgIGZvciBfcyBpbiAoc291cmNlcyBvciBbXSk6CiAgICAgICAgaWYgaXNpbnN0YW5jZShfcywgZGljdCkgYW5kIF9zLmdldCgib3V0bGV0IikgYW5kIHN0cihfcy5nZXQoInB1Ymxpc2hlZCIpIG9yICIiKVs6NF0uaXNkaWdpdCgpOgogICAgICAgICAgICBfbiArPSAxCiAgICBpZiBub3QgX246CiAgICAgICAgcmV0dXJuICIiCiAgICBpZiBfbiA9PSAxOgogICAgICAgIHJldHVybiAi2LnZhtmI2KfZhiDYrNiv2YrYryDZiNin2K3YryIKICAgIGlmIF9uID09IDI6CiAgICAgICAgcmV0dXJuICLYudmG2YjYp9mG2YrZhiDYrNiv2KfYryIKICAgIGlmIF9uID09IDM6CiAgICAgICAgcmV0dXJuICLYqtmE2KfYqiDYudmG2KfZiNmK2YYiCiAgICByZXR1cm4gIiVkINi52YbYp9mI2YrZhiIgJSBfbgoKCicnJwphbmNob3IgPSAnJydkZWYgX25lZ2F0aW9uX2dhdGUoYW5zd2VyLCBzb3VyY2VzKTonJycKYXNzZXJ0IHMuY291bnQoYW5jaG9yKSA9PSAxLCAnYW5jaG9yIG5lZ2F0aW9uIGdhdGUnCnMgPSBzLnJlcGxhY2UoYW5jaG9yLCBoZWxwZXIgKyBhbmNob3IsIDEpCgpvbGQgPSAnJycgICAgICAgIGlmIGlzaW5zdGFuY2UocmVzLCBkaWN0KSBhbmQgaXNpbnN0YW5jZShyZXMuZ2V0KCJhbnN3ZXIiKSwgc3RyKToKICAgICAgICAgICAgX25lZyA9IF9uZWdhdGlvbl9nYXRlKHJlcy5nZXQoImFuc3dlciIpLCByZXMuZ2V0KCJzb3VyY2VzIikpJycnCm5ldyA9ICcnJyAgICAgICAgaWYgaXNpbnN0YW5jZShyZXMsIGRpY3QpIGFuZCBpc2luc3RhbmNlKHJlcy5nZXQoImFuc3dlciIpLCBzdHIpOgogICAgICAgICAgICAjIDMuNS4yOTE6IGEgbmV3cyBhbnN3ZXIgb3BlbnMgd2l0aCBhIGxpbmUgdGhlIGNvZGUgd3JvdGUsIGNvdW50ZWQgZnJvbSB0aGUgaXRlbXMuCiAgICAgICAgICAgIF9jbnQgPSBfbmV3c19jb3VudF9saW5lKHJlcy5nZXQoInNvdXJjZXMiKSkKICAgICAgICAgICAgaWYgX2NudCBhbmQgbm90IHN0cihyZXMuZ2V0KCJhbnN3ZXIiKSBvciAiIikubHN0cmlwKCkuc3RhcnRzd2l0aChfY250KToKICAgICAgICAgICAgICAgIHJlcyA9IGRpY3QocmVzKQogICAgICAgICAgICAgICAgcmVzWyJhbnN3ZXIiXSA9IF9jbnQgKyAiXFxuXFxuIiArIHN0cihyZXMuZ2V0KCJhbnN3ZXIiKSBvciAiIikKICAgICAgICBpZiBpc2luc3RhbmNlKHJlcywgZGljdCkgYW5kIGlzaW5zdGFuY2UocmVzLmdldCgiYW5zd2VyIiksIHN0cik6CiAgICAgICAgICAgIF9uZWcgPSBfbmVnYXRpb25fZ2F0ZShyZXMuZ2V0KCJhbnN3ZXIiKSwgcmVzLmdldCgic291cmNlcyIpKScnJwphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3Igd3JhcHBlcicKcyA9IHMucmVwbGFjZShvbGQsIG5ldywgMSkKCm4gPSBzLmNvdW50KCczLjUuMjkwJykKaWYgbjoKICAgIHMgPSBzLnJlcGxhY2UoJzMuNS4yOTAnLCAnMy41LjI5MScpCmVsc2U6CiAgICByYWlzZSBTeXN0ZW1FeGl0KCd2ZXJzaW9uIHN0cmluZyBub3QgZm91bmQnKQpvcGVuKHAsICd3JywgZW5jb2Rpbmc9J3V0Zi04Jykud3JpdGUocykKcHJpbnQoJ2NvdW50IGxpbmUgZnJvbSBjb2RlLCB2ZXJzaW9uIGJ1bXBlZDonLCBuKQo=" | base64 -d > /tmp/news_count_patch.py \
+ && cd /app && python /tmp/news_count_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "_news_count_line" omega/api.py \
+ && grep -c "3.5.291" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

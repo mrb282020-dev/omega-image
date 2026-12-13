@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.264.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.265.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -60,6 +60,15 @@ RUN echo "cCA9ICdvbWVnYS9zb3VyY2VfbWFwLnB5JwpzID0gb3BlbihwLCBlbmNvZGluZz0ndXRmLT
  && python -c "import ast;ast.parse(open('omega/source_map.py',encoding='utf-8').read());print('source_map parses')" \
  && grep -c "OMEGA_BROWSER_URL" omega/source_map.py \
  && grep -c "3.5.264" omega/api.py
+
+# 3c. 3.5.265 (Main 13:52): one model attempt per turn. The retry chain is gated off,
+# the whole line has one 30s deadline, the page speaks at 20s, and every line over 20s
+# is logged. Reversible: _SINGLE_LEG = False brings the old chain back.
+RUN echo "cCA9ICdvbWVnYS9hcGkucHknCnMgPSBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYWQoKQoKb2xkID0gIl9UVVJOX1BMQUlOID0gMjAuMFxuX1RVUk5fU0VBUkNIID0gMjYuMCIKYXNzZXJ0IHMuY291bnQob2xkKSA9PSAxLCAnYW5jaG9yIEEnCm5ldyA9ICgiX1RVUk5fUExBSU4gPSAzMC4wXG5fVFVSTl9TRUFSQ0ggPSAzMC4wXG4iCiAgICAgICAiIyAzLjUuMjY1IChNYWluIDEzOjUyKTogb25lIG1vZGVsIGF0dGVtcHQgcGVyIHR1cm4sIG5vIHJldHJ5IGNoYWluLiBBIHZpc2l0b3Igd2FpdHMgYXRcbiIKICAgICAgICIjIG1vc3QgdGhpcyBkZWFkbGluZSBhbmQgdGhlbiByZWFkcyBhIHNob3J0IGxpbmUgaW5zdGVhZCBvZiB3YXRjaGluZyBhIHRoaXJkIGxlZyBydW4uXG4iCiAgICAgICAiX1NJTkdMRV9MRUcgPSBUcnVlXG4iCiAgICAgICAiX0dBVkVfVVBfTElORSA9IFwi2YXZgtiv2LHYqti0INij2KzZitioINil2KzYp9io2Kkg2YPYp9mF2YTYqdiMINis2LHZkdioINiq2LPYo9mEINio2LTZg9mEINiq2KfZhtmKLlwiIikKcyA9IHMucmVwbGFjZShvbGQsIG5ldywgMSkKCm9sZCA9ICIgICAgICAgIF93YXNfYnVzeSA9IF9kZWFkX2Fuc3dlcihhbnN3ZXIpXG4gICAgICAgIGlmIF93YXNfYnVzeSBvciBub3Qgc3RyKGFuc3dlciBvciBcIlwiKS5zdHJpcCgpOiIKYXNzZXJ0IHMuY291bnQob2xkKSA9PSAxLCAnYW5jaG9yIEIxJwpuZXcgPSAoIiAgICAgICAgX3dhc19idXN5ID0gX2RlYWRfYW5zd2VyKGFuc3dlcilcbiIKICAgICAgICIgICAgICAgIGlmIF9TSU5HTEVfTEVHIGFuZCAoX3dhc19idXN5IG9yIG5vdCBzdHIoYW5zd2VyIG9yIFwiXCIpLnN0cmlwKCkpOlxuIgogICAgICAgIiAgICAgICAgICAgIGFuc3dlciwgc291cmNlcyA9IF9HQVZFX1VQX0xJTkUsIFtdXG4iCiAgICAgICAiICAgICAgICAgICAgX3N0YWdlKFwiZ2F2ZV91cFwiKVxuIgogICAgICAgIiAgICAgICAgaWYgKF93YXNfYnVzeSBvciBub3Qgc3RyKGFuc3dlciBvciBcIlwiKS5zdHJpcCgpKSBhbmQgbm90IF9TSU5HTEVfTEVHOiIpCnMgPSBzLnJlcGxhY2Uob2xkLCBuZXcsIDEpCgpvbGQgPSAiICAgICAgICBpZiBfY3V0X2Fuc3dlcihhbnN3ZXIsIG1zZyk6XG4gICAgICAgICAgICBfc3RhZ2UoXCJjdXRfcmV0cnlcIikiCmFzc2VydCBzLmNvdW50KG9sZCkgPT0gMSwgJ2FuY2hvciBCMicKbmV3ID0gKCIgICAgICAgIGlmIF9TSU5HTEVfTEVHIGFuZCBfY3V0X2Fuc3dlcihhbnN3ZXIsIG1zZyk6XG4iCiAgICAgICAiICAgICAgICAgICAgYW5zd2VyLCBzb3VyY2VzID0gX0dBVkVfVVBfTElORSwgW11cbiIKICAgICAgICIgICAgICAgIGlmIF9jdXRfYW5zd2VyKGFuc3dlciwgbXNnKSBhbmQgbm90IF9TSU5HTEVfTEVHOlxuIgogICAgICAgIiAgICAgICAgICAgIF9zdGFnZShcImN1dF9yZXRyeVwiKSIpCnMgPSBzLnJlcGxhY2Uob2xkLCBuZXcsIDEpCgpvbGQgPSAiICAgICAgICAgICAgaWYgX3djX21zID49IDMwMDA6Igphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3IgQycKcyA9IHMucmVwbGFjZShvbGQsICIgICAgICAgICAgICBpZiBfd2NfbXMgPj0gMjAwMDA6IiwgMSkKCm9sZCA9ICIgICAgfSwgMzUwMDApOyIKYXNzZXJ0IHMuY291bnQob2xkKSA9PSAxLCAnYW5jaG9yIEQnCnMgPSBzLnJlcGxhY2Uob2xkLCAiICAgIH0sIDIwMDAwKTsiLCAxKQoKbiA9IHMuY291bnQoJzMuNS4yNjQnKQppZiBuOgogICAgcyA9IHMucmVwbGFjZSgnMy41LjI2NCcsICczLjUuMjY1JykKZWxzZToKICAgIG4gPSBzLmNvdW50KCczLjUuMjYzJykKICAgIHMgPSBzLnJlcGxhY2UoJzMuNS4yNjMnLCAnMy41LjI2NScpCm9wZW4ocCwgJ3cnLCBlbmNvZGluZz0ndXRmLTgnKS53cml0ZShzKQpwcmludCgnYXBpIHBhdGNoZWQsIHZlcnNpb24gc3RyaW5ncyBidW1wZWQ6JywgbikK" | base64 -d > /tmp/hang_patch.py \
+ && cd /app && python /tmp/hang_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "_SINGLE_LEG" omega/api.py \
+ && grep -c "3.5.265" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

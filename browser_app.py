@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 APP = FastAPI()
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
-TIMEOUT_MS = int(os.environ.get("PAGE_TIMEOUT_MS") or 25000)
+TIMEOUT_MS = int(os.environ.get("PAGE_TIMEOUT_MS") or 15000)
 
 
 @APP.get("/health")
@@ -31,9 +31,23 @@ async def _read(url: str, shot: bool = False):
         try:
             page = await browser.new_page(user_agent=UA, locale="ar-EG",
                                           viewport={"width": 1280, "height": 900})
+
+            # Measured 13 Dec: filgoal took 25s and most of it was waiting for images and
+            # fonts on a page whose text was already there. Text is what is asked for, so the
+            # heavy resources are refused and the network-idle wait is gone.
+            async def _light(route):
+                try:
+                    if route.request.resource_type in ("image", "media", "font", "stylesheet"):
+                        await route.abort()
+                    else:
+                        await route.continue_()
+                except Exception:
+                    pass
+
+            await page.route("**/*", _light)
             await page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
             try:
-                await page.wait_for_load_state("networkidle", timeout=6000)
+                await page.wait_for_load_state("load", timeout=3000)
             except Exception:
                 pass
             title = await page.title()

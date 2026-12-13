@@ -3,6 +3,9 @@ s = open(p, encoding='utf-8').read()
 
 old = '_TTS_IP_HOURLY = 10'
 new = '''_TTS_IP_HOURLY = 10
+# 3.5.294 (Main 00:59): the app speaks the reply, so a repeated sentence must not be generated
+# twice. Keyed by voice + text; the clip and its leg are kept, and the length is read from the
+# mp3 frames so the app can drive the mouth from it.
 _TTS_MEMO = {}
 
 
@@ -41,7 +44,8 @@ assert s.count(old) == 1, 'anchor tts ip'
 s = s.replace(old, new, 1)
 
 old = '    text = _tts_text(str(body.get("text") or ""))[:900]'
-new = '''        text = _tts_text(str(body.get("text") or ""))[:600]'''
+new = ('    # 3.5.294 (Main 00:59): one request is at most 600 characters of speech.\n'
+       '    text = _tts_text(str(body.get("text") or ""))[:600]')
 assert s.count(old) == 1, 'anchor tts cap'
 s = s.replace(old, new, 1)
 
@@ -88,9 +92,9 @@ new = '''    try:
 assert s.count(old) == 1, 'anchor tts response'
 s = s.replace(old, new, 1)
 
-n = s.count('3.5.293')
+n = s.count('3.5.294')
 if n:
-    s = s.replace('3.5.293', '3.5.294')
+    s = s.replace('3.5.294', '3.5.295')
 else:
     raise SystemExit('version string not found')
 open(p, 'w', encoding='utf-8').write(s)

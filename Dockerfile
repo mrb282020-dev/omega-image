@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.271.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.272.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -120,6 +120,15 @@ RUN echo "cCA9ICdvbWVnYS9hcGkucHknCnMgPSBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYW
  && cd /app && python /tmp/secpublic_patch.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
  && grep -c "3.5.271" omega/api.py
+
+# 3j. 3.5.272: the free scan cap counts the visitor address from X-Forwarded-For, because
+# every request through the proxy carried a different internal address and the cap never
+# fired. A global daily ceiling bounds the endpoint as well.
+RUN echo "cCA9ICdvbWVnYS9hcGkucHknCnMgPSBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcpLnJlYWQoKQpvbGQgPSAnJycgICAgaXAgPSBnZXRhdHRyKGdldGF0dHIocmVxdWVzdCwgImNsaWVudCIsIE5vbmUpLCAiaG9zdCIsICIiKSBvciAiPyIKICAgIGRheSA9IF90aW1lLnN0cmZ0aW1lKCIlWS0lbS0lZCIsIF90aW1lLmdtdGltZSgpKScnJwphc3NlcnQgcy5jb3VudChvbGQpID09IDEsICdhbmNob3IgaXAnCm5ldyA9ICcnJyAgICAjIDMuNS4yNzIgKG1lYXN1cmVkIDEzIERlYyk6IGJlaGluZCBSZW5kZXIncyBwcm94eSBldmVyeSByZXF1ZXN0IGNhcnJpZWQgYSBkaWZmZXJlbnQKICAgICMgaW50ZXJuYWwgMTAueCBhZGRyZXNzLCBzbyBhIHBlci1hZGRyZXNzIGNvdW50ZXIgbmV2ZXIgYWNjdW11bGF0ZWQgYW5kIHRoZSBmcmVlIGNhcCBuZXZlcgogICAgIyBmaXJlZC4gVGhlIHJlYWwgdmlzaXRvciBhZGRyZXNzIGlzIHRoZSBmaXJzdCBYLUZvcndhcmRlZC1Gb3IgZW50cnk7IHRoZSBwcm94eSBhZGRyZXNzIGlzCiAgICAjIG9ubHkgYSBmYWxsYmFjay4gQSBnbG9iYWwgZGFpbHkgY2VpbGluZyBib3VuZHMgdGhlIGVuZHBvaW50IHdoYXRldmVyIHRoZSBhZGRyZXNzIHNheXMuCiAgICBfeGZmID0gc3RyKHJlcXVlc3QuaGVhZGVycy5nZXQoIngtZm9yd2FyZGVkLWZvciIpIG9yICIiKS5zcGxpdCgiLCIpWzBdLnN0cmlwKCkKICAgIGlwID0gX3hmZiBvciBnZXRhdHRyKGdldGF0dHIocmVxdWVzdCwgImNsaWVudCIsIE5vbmUpLCAiaG9zdCIsICIiKSBvciAiPyIKICAgIGRheSA9IF90aW1lLnN0cmZ0aW1lKCIlWS0lbS0lZCIsIF90aW1lLmdtdGltZSgpKQogICAgdHJ5OgogICAgICAgIF9hbGwgPSBpbnQoX2t2X2dldCgic2VjZGF5OmFsbDolcyIgJSBkYXkpIG9yIDApCiAgICBleGNlcHQgRXhjZXB0aW9uOiAgIyBub3FhOiBCTEUwMDEKICAgICAgICBfYWxsID0gMAogICAgaWYgX2FsbCA+PSAyMDA6CiAgICAgICAgcmV0dXJuIHsib2siOiBGYWxzZSwgImVycm9yIjogImRhaWx5X2NhcCIsICJjYXAiOiAyMDAsICJzY29wZSI6ICJhbGwifQogICAgdHJ5OgogICAgICAgIF9rdl9zZXQoInNlY2RheTphbGw6JXMiICUgZGF5LCBzdHIoX2FsbCArIDEpKQogICAgZXhjZXB0IEV4Y2VwdGlvbjogICMgbm9xYTogQkxFMDAxCiAgICAgICAgcGFzcycnJwpzID0gcy5yZXBsYWNlKG9sZCwgbmV3LCAxKQpuID0gcy5jb3VudCgnMy41LjI3MScpCmlmIG46CiAgICBzID0gcy5yZXBsYWNlKCczLjUuMjcxJywgJzMuNS4yNzInKQplbHNlOgogICAgbiA9IHMuY291bnQoJzMuNS4yNzAnKQogICAgcyA9IHMucmVwbGFjZSgnMy41LjI3MCcsICczLjUuMjcyJykKb3BlbihwLCAndycsIGVuY29kaW5nPSd1dGYtOCcpLndyaXRlKHMpCnByaW50KCdpcCBjb3VudGVyIHBhdGNoZWQsIHZlcnNpb24gYnVtcGVkOicsIG4pCg==" | base64 -d > /tmp/secip_patch.py \
+ && cd /app && python /tmp/secip_patch.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" \
+ && grep -c "x-forwarded-for" omega/api.py \
+ && grep -c "3.5.272" omega/api.py
 
 ENV PORT=10000
 EXPOSE 10000

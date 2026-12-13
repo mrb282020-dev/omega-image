@@ -12,7 +12,10 @@ blocked, not worked around.
 import asyncio
 import base64
 import datetime as dt
+import hashlib
+import ipaddress
 import os
+import urllib.parse
 import re
 import time
 
@@ -33,6 +36,101 @@ MAX_ROWS_PER_PAGE = 50
 
 BLOCK_WORDS = ("request rejected", "access denied", "attention required",
                "just a moment", "cf-error", "captcha")
+
+
+# --- Network layer guard -------------------------------------------------------------
+# The service must not be usable to reach our own network or a cloud metadata endpoint,
+# including through a redirect or a subresource. This runs before the browser sends anything.
+BLOCK_NETS = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+    "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15",
+    "::/128", "::1/128", "fc00::/7", "fe80::/10")]
+BLOCK_HOSTS = ("localhost", "metadata", "metadata.google.internal", "metadata.goog",
+               "instance-data", "169.254.169.254", "kubernetes.default")
+
+
+def _ip_blocked(ip):
+    try:
+        a = ipaddress.ip_address(str(ip))
+    except ValueError:
+        return True
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    return any(a.version == n.version and a in n for n in BLOCK_NETS)
+
+
+async def _host_blocked(host):
+    """Resolve now and judge the addresses. A host we cannot resolve is refused, not tried."""
+    h = (host or "").strip().lower().rstrip(".")
+    if not h or h in BLOCK_HOSTS or h.endswith(".localhost") or h.endswith(".internal"):
+        return True
+    if _ip_blocked(h):
+        return True
+    try:
+        infos = await asyncio.get_event_loop().getaddrinfo(h, None)
+    except Exception:
+        return True
+    return any(_ip_blocked(i[4][0]) for i in infos)
+
+
+async def _precheck(url):
+    u = urllib.parse.urlsplit(url or "")
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return "only http and https"
+    if await _host_blocked(u.hostname):
+        return "address is inside our network or a metadata endpoint"
+    return None
+
+
+def _router(light):
+    """One route handler for every request the page makes: guard first, then the light cut."""
+    async def handler(route):
+        try:
+            u = urllib.parse.urlsplit(route.request.url)
+            if u.scheme not in ("http", "https") or not u.hostname:
+                await route.abort()
+                return
+            if await _host_blocked(u.hostname):
+                await route.abort()
+                return
+            if light and route.request.resource_type in ("image", "media", "font", "stylesheet"):
+                await route.abort()
+                return
+            await route.continue_()
+        except Exception:
+            try:
+                await route.abort()
+            except Exception:
+                pass
+    return handler
+
+
+async def _new_page(browser, light=True, width=1280, shots=False):
+    """A fresh context per request. No storage state is ever created or carried between calls."""
+    ctx = await browser.new_context(user_agent=UA, locale="ar-EG",
+                                    viewport={"width": width, "height": 900},
+                                    storage_state=None, java_script_enabled=True)
+    await ctx.route("**/*", _router(light and not shots))
+    return await ctx.new_page()
+
+
+# Monitoring asks a page on a schedule, so the same url is not fetched more often than this.
+MIN_FETCH_INTERVAL_S = int(os.environ.get("MIN_FETCH_INTERVAL_S") or 600)
+FETCH_LOG = {}
+
+# A step that can change something on the site: a submit, an Enter inside a form, an explicit
+# effect flag. Those need the caller to confirm the exact step before it runs.
+EFFECT_PRESS = ("enter", "Enter", "ENTER")
+
+
+def _effectful(st):
+    if st.get("effect") in ("submit", "send", "change"):
+        return True
+    if "press" in st and str(st["press"]).lower() == "enter":
+        return True
+    if "click" in st and st.get("submit"):
+        return True
+    return False
 
 
 def _mem_mb():
@@ -66,11 +164,8 @@ async def _light(route):
         pass
 
 
-async def _open(browser, url, light=True, width=1280):
-    page = await browser.new_page(user_agent=UA, locale="ar-EG",
-                                  viewport={"width": width, "height": 900})
-    if light:
-        await page.route("**/*", _light)
+async def _open(browser, url, light=True, width=1280, shots=False):
+    page = await _new_page(browser, light=light, width=width, shots=shots)
     await page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
     try:
         await page.wait_for_load_state("load", timeout=3000)
@@ -116,12 +211,53 @@ EXTRACT_JS = """
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.2.2",
+    return {"ok": True, "service": "omega-browser", "version": "1.3.0",
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
+
+
+@APP.get("/fingerprint")
+async def fingerprint(url: str, force: int = 0):
+    """A page's content fingerprint, for watching it. Same url is not fetched more often than
+    MIN_FETCH_INTERVAL_S unless force=1, so a watch stays polite to the site."""
+    bad = await _precheck(url)
+    if bad:
+        return {"ok": False, "url": url, "error": bad}
+    now = time.time()
+    last = FETCH_LOG.get(url)
+    if last and not force and now - last < MIN_FETCH_INTERVAL_S:
+        return {"ok": False, "url": url, "error": "rate limited",
+                "retry_after": int(MIN_FETCH_INTERVAL_S - (now - last))}
+    FETCH_LOG[url] = now
+    if PAGE_LOCK.locked():
+        return {"ok": False, "url": url, "error": "busy: another page is open"}
+    async with PAGE_LOCK:
+        t0 = time.time()
+        try:
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(args=[
+                    "--no-sandbox", "--disable-dev-shm-usage", "--single-process",
+                    "--disable-gpu", "--no-zygote",
+                ])
+                try:
+                    page = await _open(browser, url, light=True)
+                    title = await page.title()
+                    text = await page.evaluate("document.body ? document.body.innerText : ''")
+                    norm = " ".join((text or "").split())
+                    return {"ok": True, "url": page.url, "title": title,
+                            "sha256": hashlib.sha256(norm.encode("utf-8")).hexdigest(),
+                            "chars": len(norm), "ms": int((time.time() - t0) * 1000),
+                            "mem_mb": _mem_mb()}
+                finally:
+                    await browser.close()
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "url": url, "error": repr(exc)[:300]}
 
 
 @APP.get("/read")
 async def read(url: str, light: int = 1):
+    bad = await _precheck(url)
+    if bad:
+        return {"ok": False, "url": url, "error": bad}
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
@@ -154,6 +290,10 @@ async def collect(req: Request):
     fields = body.get("fields") or {}
     max_rows = min(int(body.get("max_rows_per_page") or 25), MAX_ROWS_PER_PAGE)
     budget = min(int(body.get("budget_seconds") or 90), MAX_BUDGET_S)
+    for u in urls:
+        bad = await _precheck(u)
+        if bad:
+            return {"ok": False, "error": f"{u}: {bad}"}
     if PAGE_LOCK.locked():
         return {"ok": False, "error": "busy: another page is open"}
     async with PAGE_LOCK:
@@ -168,10 +308,7 @@ async def collect(req: Request):
                 "--disable-gpu", "--no-zygote",
             ])
             try:
-                page = await browser.new_page(user_agent=UA, locale="ar-EG",
-                                              viewport={"width": 1280, "height": 900})
-                if body.get("light", 1):
-                    await page.route("**/*", _light)
+                page = await _new_page(browser, light=bool(body.get("light", 1)))
                 for url in urls:
                     left = budget - (time.time() - t0)
                     if left < 8:
@@ -311,6 +448,18 @@ async def act(req: Request):
         return JSONResponse({"ok": False, "error": "url and steps required"}, status_code=400)
     budget = min(int(body.get("budget_seconds") or 60), MAX_BUDGET_S)
     shots_at = {int(i) for i in (body.get("shots") or [])}
+    bad = await _precheck(url)
+    if bad:
+        return {"ok": False, "url": url, "error": bad}
+    if body.get("account"):
+        return {"ok": False, "error": "sign-in path is not enabled: anonymous only"}
+    # Read-only by default. A step that submits a form or changes something on the site does
+    # not run until the caller confirms that exact script.
+    effects = [i for i, st in enumerate(steps) if _effectful(st)]
+    if effects and not body.get("allow_effects"):
+        return {"ok": False, "needs_confirm": effects, "url": url,
+                "message": "steps " + ", ".join(str(i) for i in effects) +
+                           " can change something on the site; resend with allow_effects: true"}
     if PAGE_LOCK.locked():
         return {"ok": False, "error": "busy: another page is open"}
     async with PAGE_LOCK:
@@ -322,12 +471,9 @@ async def act(req: Request):
                 "--disable-gpu", "--no-zygote",
             ])
             try:
-                page = await browser.new_page(user_agent=UA, locale="ar-EG",
-                                              viewport={"width": 1280, "height": 900})
                 # A screenshot asked for mid-script needs the images: measured 13 Dec, a light
                 # page shot came back at 5 KB, which is a page with its pictures missing.
-                if body.get("light", 1) and not shots_at:
-                    await page.route("**/*", _light)
+                page = await _new_page(browser, light=bool(body.get("light", 1)), shots=bool(shots_at))
                 await asyncio.wait_for(page.goto(url, wait_until="domcontentloaded",
                                                  timeout=TIMEOUT_MS), timeout=budget)
                 try:
@@ -367,6 +513,9 @@ async def act(req: Request):
 
 @APP.get("/pdf")
 async def pdf(url: str):
+    bad = await _precheck(url)
+    if bad:
+        return {"ok": False, "url": url, "error": bad}
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
@@ -399,6 +548,9 @@ async def pdf(url: str):
 
 @APP.get("/shot")
 async def shot(url: str, full: int = 0, width: int = 1280):
+    bad = await _precheck(url)
+    if bad:
+        return {"ok": False, "url": url, "error": bad}
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:

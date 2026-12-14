@@ -409,4 +409,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix5 parses')" \
  && grep -c "3.5.335" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_guest.py" -o /tmp/mem_guest.py && cd /app && python /tmp/mem_guest.py && grep -c "_hashlib.sha256" omega/api.py && grep -c "3.5.336" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_guest2.py" -o /tmp/mem_guest2.py && cd /app && python /tmp/mem_guest2.py && grep -c "_hl336.sha256" omega/api.py && grep -c "3.5.336" omega/api.py

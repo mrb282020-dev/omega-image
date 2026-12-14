@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.358.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.359.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -454,3 +454,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.py" -o /tmp/design_l.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.diff" -o /tmp/design.diff && cd /app && OMEGA_DESIGN_DIFF=/tmp/design.diff python /tmp/design_l.py && grep -c "_NF_HTML" omega/api.py && grep -c "3.5.356" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_anon.py" -o /tmp/tts_anon.py && cd /app && python /tmp/tts_anon.py && grep -c 'VERSION = "3.5.358"' omega/api.py && grep -c "TTS_ANON_HOURLY_LIMIT" omega/api.py && grep -c "_nf_known" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_356_ask_splice.py" -o /tmp/fix_ask.py && cd /app && python /tmp/fix_ask.py omega/api.py && grep -c "async function ask(text)" omega/api.py && grep -c "function errBubble(el, text, line)" omega/api.py

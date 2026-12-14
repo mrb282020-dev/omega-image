@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.388.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.399.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -499,3 +499,8 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_date_386b.py" -o /tmp/recall_date_386b.py && cd /app && python /tmp/recall_date_386b.py && grep -c "_recall_date_answer" omega/api.py && grep -c "3.5.386" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_387.py" -o /tmp/howto_387.py && cd /app && python /tmp/howto_387.py && grep -c "_knowledge_ask" omega/api.py && grep -c "3.5.387" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/gate388.py" -o /tmp/gate388.py && cd /app && python /tmp/gate388.py && grep -c "_BUILD_OBJECTS" omega/api.py && grep -c "_sd_attach" omega/api.py && grep -c "3.5.388-store-gate" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.388"/' omega/api.py && grep -c 'VERSION = "3.5.388"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix15_own_price.py" -o /tmp/fix15_own_price.py && cd /app && python /tmp/fix15_own_price.py && grep -c "_own_price_ask_mine" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix16_price_truth.py" -o /tmp/fix16_price_truth.py && cd /app && python /tmp/fix16_price_truth.py && grep -c "_CATALOG_LINE_EN" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix21_catalog_dedupe.py" -o /tmp/fix21_catalog_dedupe.py && cd /app && python /tmp/fix21_catalog_dedupe.py && grep -c "fix21" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix22_video_price.py" -o /tmp/fix22_video_price.py && cd /app && python /tmp/fix22_video_price.py && grep -c "fix22" omega/api.py
+RUN cd /app && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.399"/' omega/api.py && grep -c 'VERSION = "3.5.399"' omega/api.py

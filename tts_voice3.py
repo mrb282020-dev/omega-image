@@ -8,6 +8,7 @@ named character is always the wrong audio. The memo now records an edge clip onl
 fallback is spoken once and retried next time.
 """
 import os
+import re
 
 p = os.environ.get("OMEGA_API", "/app/omega/api.py")
 s = open(p, encoding="utf-8").read()
@@ -20,7 +21,11 @@ def swap(old, new, tag):
     return s.replace(old, new)
 
 
-s = swap('VERSION = "3.5.324"', 'VERSION = "3.5.325"', "version")
+# The exact prior version is not assumed: the build cache can leave an earlier layer's
+# value in place, so the line is matched by shape and must match exactly once.
+s, _vn = re.subn(r'^VERSION = "3\.5\.[0-9]+"', 'VERSION = "3.5.325"', s, count=1, flags=re.M)
+if _vn != 1:
+    raise SystemExit("version line matched %d times, expected 1" % _vn)
 
 s = swap(
     '        _TTS_MEMO[_ckey] = (wav, mime, _leg)\n',

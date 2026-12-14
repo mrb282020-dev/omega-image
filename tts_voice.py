@@ -23,12 +23,7 @@ def swap(old, new, tag):
 s = swap('VERSION = "3.5.323"', 'VERSION = "3.5.324"', "version")
 
 s = swap(
-    '    text = _tts_text(str(body.get("text") or ""))[:900]\n'
-    '    if not text:\n'
-    '        return {"error": "مفيش نص."}\n',
-    '    text = _tts_text(str(body.get("text") or ""))[:900]\n'
-    '    if not text:\n'
-    '        return {"error": "مفيش نص."}\n'
+    '    text = _tts_text(str(body.get("text") or ""))[:900]\n',
     '    # 3.5.324 (Main 10:11): a character\'s own voice, from a closed list. A name from\n'
     '    # outside it never reaches the voice leg, so this route stays a fixed set of voices\n'
     '    # and cannot be used as a general speech generator.\n'
@@ -36,7 +31,8 @@ s = swap(
     '                   "shakir": "ar-EG-ShakirNeural", "hamdan": "ar-AE-HamdanNeural"}\n'
     '    _vkey = str(body.get("voice") or "").strip().lower()\n'
     '    if _vkey not in _TTS_VOICES:\n'
-    '        _vkey = "shakir"\n',
+    '        _vkey = "shakir"\n'
+    '    text = _tts_text(str(body.get("text") or ""))[:900]\n',
     "voice-read",
 )
 
@@ -49,23 +45,14 @@ s = swap(
 )
 
 s = swap(
-    '        return JSONResponse({"error": "الصوت مش متاح دلوقتي، جرّب تاني.", "leg": "none"},\n'
-    '                            status_code=503, headers={"x-tts-leg": "none",\n'
-    '                                                      "cache-control": "no-store"})\n',
-    '        return JSONResponse({"error": "الصوت مش متاح دلوقتي، جرّب تاني.", "leg": "none"},\n'
-    '                            status_code=503, headers={"x-tts-leg": "none",\n'
-    '                                                      "x-tts-voice": _vkey,\n'
-    '                                                      "cache-control": "no-store"})\n',
+    'status_code=503, headers={"x-tts-leg": "none",\n',
+    'status_code=503, headers={"x-tts-voice": _vkey, "x-tts-leg": "none",\n',
     "503-header",
 )
 
 s = swap(
-    '    return Response(content=wav, media_type=mime,\n'
-    '                    headers={"cache-control": "no-store", "content-length": str(len(wav)),\n'
-    '                             "x-tts-leg": _leg})\n',
-    '    return Response(content=wav, media_type=mime,\n'
-    '                    headers={"cache-control": "no-store", "content-length": str(len(wav)),\n'
-    '                             "x-tts-leg": _leg, "x-tts-voice": _vkey})\n',
+    '"x-tts-leg": _leg})\n',
+    '"x-tts-leg": _leg, "x-tts-voice": _vkey})\n',
     "200-header",
 )
 

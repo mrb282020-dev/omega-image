@@ -1,0 +1,23 @@
+name: keep-warm
+# 3.5.381 (Main 19:39): a free Render instance sleeps when idle, and the first visitor after a
+# sleep waits for the boot. Two of three fresh conversations got no reply inside 70 seconds.
+# This pings /health every five minutes from the outside, which the instance cannot do for
+# itself while it is asleep. The repo is public, so these minutes cost nothing.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: ping health
+        run: |
+          for i in 1 2 3 4; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 90 https://omega-ai-z5fx.onrender.com/health || true)
+            echo "attempt $i -> $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "health did not answer 200; leaving it to the next run"

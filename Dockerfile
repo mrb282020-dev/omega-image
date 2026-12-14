@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.300.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.301.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -323,3 +323,6 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 # 4i. 3.5.300 (Main 01:52): a body ending on a closing fence takes no full stop, so _tidy_fences keeps the sandbox sentence on its own line. The patch file sits beside the Dockerfile.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fence_fix_patch.py" -o /tmp/fence_patch.py && cd /app && python /tmp/fence_patch.py && grep -c "3.5.300" omega/api.py
+
+# 4j. 3.5.301 (Main 01:06): /health gains style_version and style_rules, a count, so an outside agent can see the style rules changed without reading the code. The patch file sits beside the Dockerfile.
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_fields_patch.py" -o /tmp/style_patch.py && cd /app && python /tmp/style_patch.py && grep -c "style_version" omega/api.py && grep -c "3.5.301" omega/api.py

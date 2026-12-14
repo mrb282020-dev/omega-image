@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.327.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.333.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -376,3 +376,26 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice2.py" -o /tmp/tts_voice2.py && cd /app && python /tmp/tts_voice2.py && grep -c "_TTS_VOICES" omega/api.py && grep -c "3.5.324" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3b.py" -o /tmp/tts_voice3b.py && cd /app && python /tmp/tts_voice3b.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pass3.py" -o /tmp/design_pass3.py && cd /app && python /tmp/design_pass3.py && grep -c "safe-area-inset-bottom" omega/api.py && grep -c "3.5.327" omega/api.py
+
+# --- 14 Dec fixes (audit): memory, streaming, queue/cap, /api/tts auth -------------------
+# One script per fix; use the zip you are shipping. Each step is self-checking: a missing
+# anchor fails the build instead of shipping a half-patched file.
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix1_memory.py" -o /tmp/fix1_memory.py \
+ && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix1_memory.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());ast.parse(open('omega/providers.py',encoding='utf-8').read());print('fix1 parses')" \
+ && grep -c "3.5.330" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix2_stream.py" -o /tmp/fix2_stream.py \
+ && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix2_stream.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());ast.parse(open('omega/providers.py',encoding='utf-8').read());print('fix2 parses')" \
+ && grep -c "3.5.331" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix3_queue.py" -o /tmp/fix3_queue.py \
+ && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix3_queue.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix3 parses')" \
+ && grep -c "3.5.332" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix4_tts.py" -o /tmp/fix4_tts.py \
+ && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix4_tts.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix4 parses')" \
+ && grep -c "3.5.333" omega/api.py

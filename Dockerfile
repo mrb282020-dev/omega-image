@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.371.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.374.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -480,3 +480,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v2.py" -o /tmp/memory_v2.py && cd /app && python /tmp/memory_v2.py && grep -c "one key per visitor" omega/api.py && grep -c 'VERSION = "3.5.370"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v3.py" -o /tmp/memory_v3.py && cd /app && python /tmp/memory_v3.py && grep -c "os.urandom(16)" omega/api.py && grep -c 'VERSION = "3.5.371"' omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/queue_fix.py" -o /tmp/queue_fix.py && cd /app && python /tmp/queue_fix.py && grep -c "WEB_ADDR_CONCURRENT" omega/api.py && grep -c 'VERSION = "3.5.374"' omega/api.py

@@ -372,4 +372,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_lex.py" -o /tmp/study_lex.py && cd /app && python /tmp/study_lex.py && grep -c "_eg_words" omega/api.py && grep -c "3.5.323" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice2.py" -o /tmp/tts_voice2.py && cd /app && python /tmp/tts_voice2.py && grep -c "_TTS_VOICES" omega/api.py && grep -c "3.5.324" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3.py" -o /tmp/tts_voice3.py && cd /app && python /tmp/tts_voice3.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py

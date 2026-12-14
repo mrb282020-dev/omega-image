@@ -506,7 +506,15 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN cd /app && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.399"/' omega/api.py && grep -c 'VERSION = "3.5.399"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_door_402.py" -o /tmp/app_door.py && cd /app && OMEGA_PATCH_VERSION=3.5.402 python /tmp/app_door.py && grep -c "_spend_door_gate" omega/api.py && grep -c "_door_client_ip" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
-
+# 3.5.406: a date the visitor gave is recalled even when the article differs.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix28_date_recall_article.py" -o /tmp/fix28_date_recall_article.py \
-
+ && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix28_date_recall_article.py || { echo "--- fix28 failed ---"; cat /tmp/fix28_error.txt 2>/dev/null; exit 1; }; } \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix28 parses')" \
+ && python -c "import omega.api as _a;print('fix28 imports',_a.VERSION)" \
+ && grep -c "_def_strip" omega/api.py
+# 3.5.407: the visitor cookie's Max-Age is an integer, so a conformant client keeps it.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix29_cookie_maxage_int.py" -o /tmp/fix29_cookie_maxage_int.py \
+ && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix29_cookie_maxage_int.py || { echo "--- fix29 failed ---"; cat /tmp/fix29_error.txt 2>/dev/null; exit 1; }; } \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix29 parses')" \
+ && python -c "import omega.api as _a;print('fix29 imports',_a.VERSION)" \
+ && grep -c "_COOKIE_MAXAGE_INT" omega/api.py

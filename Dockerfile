@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.402.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.407.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -506,3 +506,7 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN cd /app && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.399"/' omega/api.py && grep -c 'VERSION = "3.5.399"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_door_402.py" -o /tmp/app_door.py && cd /app && OMEGA_PATCH_VERSION=3.5.402 python /tmp/app_door.py && grep -c "_spend_door_gate" omega/api.py && grep -c "_door_client_ip" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix28_date_recall_article.py" -o /tmp/fix28_date_recall_article.py \
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix29_cookie_maxage_int.py" -o /tmp/fix29_cookie_maxage_int.py \

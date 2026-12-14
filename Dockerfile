@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.361.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.362.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -460,3 +460,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/seo_pages.py" -o /tmp/seo_pages.py && cd /app && python /tmp/seo_pages.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_pub_seo_apply" omega/api.py && grep -c "pubpage:%" omega/overlay_suite.py && sed -i 's/^VERSION = "3.5.358"/VERSION = "3.5.360"/' omega/api.py && grep -c 'VERSION = "3.5.360"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard.py" -o /tmp/date_guard.py && cd /app && python /tmp/date_guard.py && grep -c "_dg_guard" omega/api.py && sed -i 's/^VERSION = "3.5.360"/VERSION = "3.5.361"/' omega/api.py && grep -c 'VERSION = "3.5.361"' omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_main_scroll.py" -o /tmp/fix_main_scroll.py && cd /app && python /tmp/fix_main_scroll.py omega/api.py && grep -c "chat column height containment" omega/api.py && sed -i 's/^VERSION = "3.5.361"/VERSION = "3.5.362"/' omega/api.py && grep -c 'VERSION = "3.5.362"' omega/api.py

@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.309.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.310.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -347,3 +347,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/convert_fix.py" -o /tmp/convert_fix.py && cd /app && python /tmp/convert_fix.py && grep -c "_en_conv" omega/api.py && grep -c "3.5.308" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dedupe_sandbox.py" -o /tmp/dedupe_sandbox.py && cd /app && python /tmp/dedupe_sandbox.py && grep -c "proof per answer" omega/api.py && grep -c "3.5.309" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/percent_fix.py" -o /tmp/percent_fix.py && cd /app && python /tmp/percent_fix.py && grep -c "is a percentage, not a stated price" omega/api.py && grep -c "3.5.310" omega/api.py

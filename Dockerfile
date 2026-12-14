@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.359.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.360.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -456,3 +456,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_anon.py" -o /tmp/tts_anon.py && cd /app && python /tmp/tts_anon.py && grep -c 'VERSION = "3.5.358"' omega/api.py && grep -c "TTS_ANON_HOURLY_LIMIT" omega/api.py && grep -c "_nf_known" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_356_ask_splice.py" -o /tmp/fix_ask.py && cd /app && python /tmp/fix_ask.py omega/api.py && grep -c "async function ask(text)" omega/api.py && grep -c "function errBubble(el, text, line)" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/seo_pages.py" -o /tmp/seo_pages.py && cd /app && python /tmp/seo_pages.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_pub_seo_apply" omega/api.py && grep -c "pubpage:%" omega/overlay_suite.py && sed -i 's/^VERSION = "3.5.358"/VERSION = "3.5.360"/' omega/api.py && grep -c 'VERSION = "3.5.360"' omega/api.py

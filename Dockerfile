@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.382.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.383.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -493,3 +493,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/route_380.py" -o /tmp/route_380.py && cd /app && python /tmp/route_380.py && grep -c "_dg_hist_ok" omega/api.py && grep -c "3.5.380" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_verbatim_381.py" -o /tmp/date_verbatim_381.py && cd /app && python /tmp/date_verbatim_381.py && grep -c "_dv_guard" omega/api.py && grep -c "3.5.381" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/guards_382.py" -o /tmp/guards_382.py && cd /app && python /tmp/guards_382.py && grep -c "_greet_trim" omega/api.py && grep -c "_dedupe_blocks" omega/api.py && grep -c "3.5.382" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_383.py" -o /tmp/recall_383.py && cd /app && python /tmp/recall_383.py && grep -c "_recall_ask" omega/api.py && grep -c "3.5.383" omega/api.py

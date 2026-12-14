@@ -1,4 +1,4 @@
-"""3.5.322: Egyptian words in a study answer, and a line that asks for the answers.
+"""3.5.323: Egyptian words in a study answer, and a line that asks for the answers.
 
 Main approved both on 14 Dec 09:59, with four conditions on the word map: whole word only,
 never inside a code block or a quotation, a small closed list, and tested on at least eight
@@ -7,6 +7,10 @@ real answers word by word before it ships.
 Measured on 3.5.321, on the client path: study answers drifted out of Egyptian into other
 dialects - "شنو سرعة الضوء؟" (Gulf/Iraqi), "جرب حل هالمسألة" (Levantine) - and into MSA
 ("ما هو اسم الموجة"). The map below is exactly the list Main approved, nothing wider.
+
+Measured on 3.5.322: the closing line was appended after a blank line, and a later
+guard on the route collapses two or more spaces and newlines into one space, so the line
+landed glued to the last question. One newline survives that guard; two do not.
 
 The closing line goes on a quiz answer only: Arabic, no code block, has a question, and is
 either marked as a quiz (اختبار / اختبر / سؤال / امتحان) or carries two or more numbered
@@ -26,7 +30,7 @@ def swap(old, new, tag):
     return s.replace(old, new)
 
 
-s = swap('VERSION = "3.5.321"', 'VERSION = "3.5.322"', "version")
+s = swap('VERSION = "3.5.321"', 'VERSION = "3.5.323"', "version")
 
 HELPER = r'''_EG_MAP = (
     ("شنو", "إيه"),
@@ -83,7 +87,7 @@ def _study_close(ans):
         _quiz = len(_re.findall(r"(?:^|\n)\s*\d{1,2}\s*[.)\-\u2013]", _s)) >= 2
     if not _quiz:
         return ans
-    return _s.rstrip() + "\n\nجاوبني وأنا أصححلك."
+    return _s.rstrip() + "\nجاوبني وأنا أصححلك."
 
 
 '''
@@ -142,4 +146,4 @@ new_guard = new_guard.replace("بعد لقطة.", "بعد لحظة.")
 s = swap(old_guard, new_guard, "guard")
 
 open(p, "w", encoding="utf-8").write(s)
-print("patched:", p, "3.5.322")
+print("patched:", p, "3.5.323")

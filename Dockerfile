@@ -483,4 +483,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/queue_fix.py" -o /tmp/queue_fix.py && cd /app && python /tmp/queue_fix.py && grep -c "WEB_ADDR_CONCURRENT" omega/api.py && grep -c 'VERSION = "3.5.374"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "أزاي أعمل" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "اسمك أوميجا" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py

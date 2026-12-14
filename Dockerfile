@@ -373,4 +373,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_lex.py" -o /tmp/study_lex.py && cd /app && python /tmp/study_lex.py && grep -c "_eg_words" omega/api.py && grep -c "3.5.323" omega/api.py
 
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3.py?cb=3.5.325" -o /tmp/tts_voice3.py && cd /app && python /tmp/tts_voice3.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3b.py" -o /tmp/tts_voice3b.py && cd /app && python /tmp/tts_voice3b.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pass.py" -o /tmp/design_pass.py && cd /app && python /tmp/design_pass.py && grep -c "safe-area-inset-bottom" omega/api.py && grep -c "3.5.326" omega/api.py

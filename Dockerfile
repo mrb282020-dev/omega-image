@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.314.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.315.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -357,3 +357,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/shape_default.py" -o /tmp/shape_default.py && cd /app && python /tmp/shape_default.py && grep -c "_STYLE_VERSION = 6" omega/api.py && grep -c "3.5.313" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list.py" -o /tmp/prose_list.py && cd /app && python /tmp/prose_list.py && grep -c "_de_list" omega/api.py && grep -c "3.5.314" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list2.py" -o /tmp/prose_list2.py && cd /app && python /tmp/prose_list2.py && grep -c "_LAST_MSG" omega/api.py && grep -c "3.5.315" omega/api.py

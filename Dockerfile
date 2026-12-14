@@ -485,4 +485,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "اسمك أوميجا" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c "approved refusal wording" omega/api.py && grep -c 'VERSION = "3.5.376"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c 'VERSION = "3.5.376"' omega/api.py

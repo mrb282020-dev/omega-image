@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.320.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.321.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -367,3 +367,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf.py" -o /tmp/ar_pdf.py && cd /app && python /tmp/ar_pdf.py && grep -c "_pdf_text_tu" omega/api.py && grep -c "3.5.319" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf2.py" -o /tmp/ar_pdf2.py && cd /app && python /tmp/ar_pdf2.py && grep -c "_pieces" omega/api.py && grep -c "3.5.320" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_shape.py" -o /tmp/study_shape.py && cd /app && python /tmp/study_shape.py && grep -c "_study_shape" omega/api.py && grep -c "3.5.321" omega/api.py

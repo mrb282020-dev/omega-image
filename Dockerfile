@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.339.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.340.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -420,3 +420,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix8_stage_markers.py" -o /tmp/fix8_stage_markers.py && cd /app && python /tmp/fix8_stage_markers.py && grep -c "3.5.338" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix9_gate_store.py" -o /tmp/fix9_gate_store.py && cd /app && python /tmp/fix9_gate_store.py && grep -c "3.5.339" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag2.py" -o /tmp/mem_diag2.py && cd /app && python /tmp/mem_diag2.py && grep -c "_sd_hist" omega/api.py && grep -c "3.5.340" omega/api.py

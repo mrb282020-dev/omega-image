@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.343.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.344.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -428,3 +428,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_fast2.py" -o /tmp/mem_fast2.py && cd /app && python /tmp/mem_fast2.py && grep -c "_sid_h" omega/api.py && grep -c "3.5.342" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag3.py" -o /tmp/mem_diag3.py && cd /app && python /tmp/mem_diag3.py && grep -c "me_sub" omega/api.py && grep -c "3.5.343" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_ctx.py" -o /tmp/mem_ctx.py && cd /app && python /tmp/mem_ctx.py && grep -c "_HIST_CTX" omega/api.py && grep -c "3.5.344" omega/api.py

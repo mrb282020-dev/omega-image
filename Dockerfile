@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.375.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.376.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -484,3 +484,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/queue_fix.py" -o /tmp/queue_fix.py && cd /app && python /tmp/queue_fix.py && grep -c "WEB_ADDR_CONCURRENT" omega/api.py && grep -c 'VERSION = "3.5.374"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "اسمك أوميجا" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c "approved refusal wording" omega/api.py && grep -c 'VERSION = "3.5.376"' omega/api.py

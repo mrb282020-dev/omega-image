@@ -479,4 +479,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v2.py" -o /tmp/memory_v2.py && cd /app && python /tmp/memory_v2.py && grep -c "one key per visitor" omega/api.py && grep -c 'VERSION = "3.5.370"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v3.py" -o /tmp/memory_v3.py && cd /app && python /tmp/memory_v3.py && grep -c "no shared anonymous memory key" omega/api.py && grep -c 'VERSION = "3.5.371"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v3.py" -o /tmp/memory_v3.py && cd /app && python /tmp/memory_v3.py && grep -c "os.urandom(16)" omega/api.py && grep -c 'VERSION = "3.5.371"' omega/api.py

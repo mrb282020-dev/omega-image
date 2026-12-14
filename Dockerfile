@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.333.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.335.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -399,3 +399,12 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix4_tts.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix4 parses')" \
  && grep -c "3.5.333" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_shared_key.py" -o /tmp/tts_shared_key.py && cd /app && python /tmp/tts_shared_key.py && grep -c "x-omega-tts-key" omega/api.py && grep -c "3.5.334" omega/api.py
+
+# 3.5.335: the pool leg streams, and /selftest/memstore reports the store on this host.
+# Apply AFTER fix1..fix4 (the anchors come from their output).
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix5_pool_stream.py" -o /tmp/fix5_pool_stream.py \
+ && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix5_pool_stream.py \
+ && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix5 parses')" \
+ && grep -c "3.5.335" omega/api.py

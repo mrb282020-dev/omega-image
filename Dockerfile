@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.385.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.386.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -496,3 +496,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_383.py" -o /tmp/recall_383.py && cd /app && python /tmp/recall_383.py && grep -c "_recall_ask" omega/api.py && grep -c "3.5.383" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/stages_384.py" -o /tmp/stages_384.py && cd /app && python /tmp/stages_384.py && grep -c "_turn_history" omega/api.py && grep -c "3.5.384" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/visitor_385.py" -o /tmp/visitor_385.py && cd /app && python /tmp/visitor_385.py && grep -c "_visitor_turns" omega/api.py && grep -c "3.5.385" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_date_386.py" -o /tmp/recall_date_386.py && cd /app && python /tmp/recall_date_386.py && grep -c "_recall_date_answer" omega/api.py && grep -c "3.5.386" omega/api.py

@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.306.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.307.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -341,3 +341,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 
 # 4o. 3.5.306 (Main 03:46): when the English leg is dry, the real answer is translated into English instead of refused. The patch file sits beside the Dockerfile.
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/english_answer_patch.py" -o /tmp/english_answer.py && cd /app && python /tmp/english_answer.py && grep -c "lang_translate" omega/api.py && grep -c "3.5.306" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fx_answer_en.py" -o /tmp/fx_answer_en.py && cd /app && python /tmp/fx_answer_en.py && grep -c "Egyptian pounds today" omega/api.py && grep -c "3.5.307" omega/api.py

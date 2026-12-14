@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.317.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.319.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -363,3 +363,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list3.py" -o /tmp/prose_list3.py && cd /app && python /tmp/prose_list3.py && grep -c "_steppy" omega/api.py && grep -c "3.5.316" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/empty_and_beginner.py" -o /tmp/empty_and_beginner.py && cd /app && python /tmp/empty_and_beginner.py && grep -c "_visible_len(resp.get" omega/api.py && grep -c "3.5.317" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf.py" -o /tmp/ar_pdf.py && cd /app && python /tmp/ar_pdf.py && grep -c "_pdf_text_tu" omega/api.py && grep -c "3.5.319" omega/api.py

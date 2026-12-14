@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.367.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.368.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -472,3 +472,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard.py" -o /tmp/money_guard.py && cd /app && python /tmp/money_guard.py && grep -c "unsourced_price" omega/api.py && sed -i 's/^VERSION = "3.5.365"/VERSION = "3.5.366"/' omega/api.py && grep -c 'VERSION = "3.5.366"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard2.py" -o /tmp/money_guard2.py && cd /app && python /tmp/money_guard2.py && grep -c "3.5.367" omega/api.py && sed -i 's/^VERSION = "3.5.366"/VERSION = "3.5.367"/' omega/api.py && grep -c 'VERSION = "3.5.367"' omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix11_full_memory.py" -o /tmp/fix11_full_memory.py && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix11_full_memory.py || { echo "--- fix11 failed ---"; cat /tmp/fix11_error.txt 2>/dev/null; exit 1; }; } && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix11 parses')" && python -c "import omega.api as _a;print('fix11 imports',_a.VERSION)" && grep -c "_mem_turn_store" omega/api.py && sed -i 's/^VERSION = "3.5.367"/VERSION = "3.5.368"/' omega/api.py && grep -c 'VERSION = "3.5.368"' omega/api.py

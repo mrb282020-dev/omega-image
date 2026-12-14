@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.347.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.348.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -436,3 +436,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_scope.py" -o /tmp/mem_scope.py && cd /app && python /tmp/mem_scope.py && grep -c "omega_sid" omega/api.py && grep -c "3.5.346" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_lock.py" -o /tmp/mem_lock.py && cd /app && python /tmp/mem_lock.py && grep -c "test_identity" omega/api.py && grep -c "3.5.347" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_style.py" -o /tmp/mem_style.py && cd /app && python /tmp/mem_style.py && grep -c "_hs_scrub" omega/api.py && grep -c "3.5.348" omega/api.py

@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.369.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.370.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -476,3 +476,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix11_mem.py" -o /tmp/fix11_mem.py && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix11_mem.py || { echo "--- fix11 failed ---"; cat /tmp/fix11_error.txt 2>/dev/null; exit 1; }; } && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix11 parses')" && grep -c "_mem_turn_store" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.368"/' omega/api.py && python -c "import omega.api as _a;print('fix11 imports',_a.VERSION)" && grep -c 'VERSION = "3.5.368"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack.py" -o /tmp/design_pack.py && cd /app && python /tmp/design_pack.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.369"/' omega/api.py && grep -c 'VERSION = "3.5.369"' omega/api.py && grep -c "min-width:44px" omega/api.py && grep -c "bubble.err" omega/api.py && grep -c "om-svc" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v2.py" -o /tmp/memory_v2.py && cd /app && python /tmp/memory_v2.py && grep -c "one key per visitor" omega/api.py && grep -c 'VERSION = "3.5.370"' omega/api.py

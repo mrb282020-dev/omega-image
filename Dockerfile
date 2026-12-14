@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.377.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.378.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -488,3 +488,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c 'VERSION = "3.5.376"' omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack3.py" -o /tmp/design_pack3.py && cd /app && python /tmp/design_pack3.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.377"/' omega/api.py && grep -c 'VERSION = "3.5.377"' omega/api.py && grep -c "min-height:44px" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/news_378.py" -o /tmp/news_378.py && cd /app && python /tmp/news_378.py && grep -c "_seen_titles" omega/api.py && grep -c "_card_promise_guard" omega/api.py && grep -c "3.5.378" omega/api.py

@@ -59,11 +59,12 @@ new_tail = (
 )
 s = swap(old_tail, new_tail, "style-rules")
 
-# 3. the public style_version moves with the rules
-n_before = len(re.findall(r'"style_version"\s*:\s*\d+', s))
-if n_before != 1:
-    raise SystemExit('style_version anchor matched %d times, expected 1' % n_before)
-s = re.sub(r'("style_version"\s*:\s*)\d+', r'\g<1>4', s, count=1)
+# 3. the public style fields move with the rules: the two new rules are named in the tuple
+# the health field counts, and the version goes to 4.
+s = swap('_STYLE_RULES = ("code_first_line", "beginner_shape", "sandbox_separator")',
+         '_STYLE_RULES = ("code_first_line", "beginner_shape", "sandbox_separator",\n'
+         '                "egyptian_words", "prose_not_list")', "style-rules-tuple")
+s = swap('_STYLE_VERSION = 3', '_STYLE_VERSION = 4', "style-version")
 
 open(p, "w", encoding="utf-8").write(s)
 print("patched", p)

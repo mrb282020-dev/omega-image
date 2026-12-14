@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.312.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.313.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -353,3 +353,5 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_style.py" -o /tmp/dialect_style.py && cd /app && python /tmp/dialect_style.py && grep -c "_STYLE_STALE_SHA" omega/api.py && grep -c "3.5.311" omega/api.py
 
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_last.py" -o /tmp/dialect_last.py && cd /app && python /tmp/dialect_last.py && grep -c "_STYLE_VERSION = 5" omega/api.py && grep -c "3.5.312" omega/api.py
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/shape_default.py" -o /tmp/shape_default.py && cd /app && python /tmp/shape_default.py && grep -c "_STYLE_VERSION = 6" omega/api.py && grep -c "3.5.313" omega/api.py

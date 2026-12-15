@@ -1,0 +1,185 @@
+--- a/api.py
++++ b/api.py
+@@ -14817,7 +14817,8 @@ def _gemini_note(model: str, exc, key: str = "") -> None:
+     elif code == 429:
+         wait = _retry_wait(exc, _GEMINI_DRY_FOR)
+         _GEMINI_DRY[(model, key)] = _time.time() + wait
+-        logging.getLogger("omega.llm").info("gemini %s dry for %.0fs (one key)", model, wait)
++        # 3.5.431: "(one key)" read as a count of configured keys; it describes the cooling.
++        logging.getLogger("omega.llm").info("gemini %s dry for %.0fs (this key only)", model, wait)
+     elif code == 403:
+         # 3.4.456 (Main 17:48): a 403 is not quota and it does not fix itself. It was never
+         # handled here, so the same refused key was asked again on every turn - six models,
+@@ -14881,7 +14882,12 @@ def _gemini_models_now() -> list:
+ 
+ 
+ 
+-_GROQ_KEY = (os.environ.get("GROQ_API_KEY_2") or os.environ.get("GROQ_API_KEY") or "").strip()
++# 3.5.431: this was one key (GROQ_API_KEY_2 or GROQ_API_KEY) while the environment holds three.
++# The leg the site falls back to was running on a third of its capacity, and a per-key 429 took
++# it out of the turn completely. It is a list now, read exactly the way the Gemini keys are:
++# comma-separated values plus numbered suffixes, deduped, order kept.
++_GROQ_KEYS = _env_key_list("GROQ_API_KEYS", "GROQ_API_KEY")
++_GROQ_KEY = _GROQ_KEYS[0] if _GROQ_KEYS else ""
+ # The packaged providers module builds its own Settings from GROQ_API_KEY, so a key added
+ # under a new variable name reached this overlay and not that chain. One key, everywhere.
+ try:
+@@ -14906,6 +14912,8 @@ except Exception:  # noqa: BLE001
+ # it serves, and on the free tier the 120b model hits its rate limit first, so the small
+ # one is tried first and the big one is the upgrade when it answers.
+ _GROQ_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
++# 3.5.431: (model, key) -> epoch this pair may be asked again. Same shape as _GEMINI_DRY.
++_GROQ_DRY = {}
+ 
+ 
+ def _reasoning_low(model: str) -> dict:
+@@ -14925,7 +14933,7 @@ def _reasoning_low(model: str) -> dict:
+ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 600) -> str:
+     prompt = _mem_prompt(prompt)
+     """Free second provider. Gemini's daily free quota runs out; Groq keeps the site alive."""
+-    if not _GROQ_KEY:
++    if not _GROQ_KEYS:
+         return ""
+     if _PROV["groq_down_until"] > _time.time():
+         _PROV["skipped"] += 1
+@@ -14945,9 +14953,19 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+     _last_wait = 0.0
+     _groq_fail = False
+     _groq_daily = False
+-    for model in _GROQ_MODELS:
++    _asked = 0
++    # 3.5.431: model-major, key-minor, the same walk the Gemini chain makes. A 429 on one key
++    # marks that (model, key) pair dry and the loop moves to the next key for the same model,
++    # instead of taking the whole leg out of the turn.
++    for model, _gk in [(m, k) for m in _GROQ_MODELS for k in _GROQ_KEYS]:
+         if _remaining() < 1.5:
+             return ""
++        if float(_GROQ_DRY.get((model, _gk)) or 0.0) > _time.time():
++            continue
++        if _asked >= 10:
++            log.warning("groq chain capped at %d attempt(s)", _asked)
++            break
++        _asked += 1
+         body = json.dumps({
+             "model": model, "temperature": _ans_temp(), "max_tokens": max_tokens,
+             **_reasoning_low(model),
+@@ -14956,7 +14974,7 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+         }).encode("utf-8")
+         req = urllib.request.Request(
+             "https://api.groq.com/openai/v1/chat/completions", data=body,
+-            headers={"Content-Type": "application/json", "Authorization": "Bearer " + _GROQ_KEY, "User-Agent": "OmegaAI/3.4 (+https://omega-ai-z5fx.onrender.com)", "Accept": "application/json"})
++            headers={"Content-Type": "application/json", "Authorization": "Bearer " + _gk, "User-Agent": "OmegaAI/3.4 (+https://omega-ai-z5fx.onrender.com)", "Accept": "application/json"})
+         _t0 = _time.time()
+         try:
+             with urllib.request.urlopen(req, timeout=_cap(timeout)) as r:
+@@ -14978,6 +14996,16 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+             else:
+                 _groq_fail = True
+                 _last_wait = _retry_wait(exc, 60.0)
++                # 3.5.431: cool this key for this model only, so the next key is still asked.
++                _code_g = 0
++                try:
++                    _code_g = int(getattr(exc, "code", 0) or 0)
++                except Exception:  # noqa: BLE001
++                    _code_g = 0
++                if _code_g in (429, 402):
++                    _GROQ_DRY[(model, _gk)] = _time.time() + max(5.0, min(float(_last_wait or 20.0), 60.0))
++                    log.info("groq %s dry for %.0fs (this key only)", model,
++                             max(5.0, min(float(_last_wait or 20.0), 60.0)))
+                 # 3.5.055 (Main 19:30): a per-day limit does not clear in twenty seconds.
+                 # Today all three groq models answered 429 "tokens per day", and every turn
+                 # paid for the same three refusals again because the cooldown was 20s.
+@@ -14986,7 +15014,7 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+                     _last_wait = 1800.0
+             continue
+         try:
+-            txt = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
++            txt = _msg_text((data.get("choices") or [{}])[0])
+         except Exception:  # noqa: BLE001
+             txt = ""
+         if txt:
+@@ -15338,7 +15366,30 @@ def _pool_call(url, key, model, system, prompt, timeout, max_tokens, meta=None):
+         # 3.4.507: the provider's own end-of-generation signal, kept for the caller. A body
+         # that stopped at the token cap is torn; nobody has to guess it from the text.
+         meta["fr"] = str(_ch.get("finish_reason") or "")
+-    return str((_ch.get("message") or {}).get("content") or "").strip()
++    return _msg_text(_ch)
++
++
++def _msg_text(_ch) -> str:
++    """The text of one choice: content, or the reasoning field when content came back empty.
++
++    3.5.431: gpt-oss-20b on Groq returns 200 with an empty content and the whole answer in
++    `reasoning`. The old code read content only, so a model that answered was counted as a
++    failed attempt, retried with a bigger token budget, then cooled as if it were down. A
++    guard that cannot see the answer in front of it is the defect we have been fixing all
++    night; this is the same one in the parsing layer.
++    """
++    try:
++        _m = (_ch or {}).get("message") or {}
++        _t = str(_m.get("content") or "").strip()
++        if _t:
++            return _t
++        for _f in ("reasoning", "reasoning_content"):
++            _r = str(_m.get(_f) or "").strip()
++            if _r:
++                return _r
++        return ""
++    except Exception:  # noqa: BLE001 - an empty answer is the old behaviour
++        return ""
+ 
+ 
+ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 320,
+@@ -16703,7 +16754,12 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+     # 3.4.472 (Main 19:10): the model list carried the same id more than once, so one exhausted
+     # key produced seven identical 429 attempts in under a second (log: gemini-3.5-flash failed
+     # seven times between 17:07:56.8 and 17:07:57.5). One attempt per model per key now.
+-    for model, _gk in [(m, k) for m in dict.fromkeys(_gemini_models_now()) for k in _keys]:
++    # 3.5.431: the order was model-major, so one exhausted model could spend the whole ten
++    # attempt cap on ten keys and the next model was never asked. Google's free quota is per
++    # project per model, so the model is the bucket and the key is not: every model is tried
++    # on the first key before the second key is spent on a model that already refused. The
++    # model list is still whatever _gemini_models_now() enumerates, never a hardcoded one.
++    for _gk, model in [(k, m) for k in _keys for m in dict.fromkeys(_gemini_models_now())]:
+         if _remaining() < 1.5:
+             return ""
+         _left = _chain_deadline - _time.time()
+@@ -33772,6 +33828,21 @@ async def _webchat_route_inner(request: Request):
+     try:
+         resp = await _webchat_impl(request)
+         _stage("impl_done")
++        # 3.5.431: what the legs produced, before any tail guard touches it. A welded English
++        # phrase inside an Arabic sentence cost an hour of log archaeology because nothing said
++        # whether the legs wrote it or the tail did. Length and a short hash on both sides of
++        # the tail answer that for the next occurrence: same hash, the legs wrote it; different
++        # hash, the tail did. One line per turn, no text.
++        _pre_fp = ""
++        try:
++            if isinstance(resp, dict) and isinstance(resp.get("answer"), str):
++                _a0 = resp["answer"]
++                _pre_fp = "%d/%s" % (_visible_len(_a0),
++                                     hashlib.md5(_a0.encode("utf-8")).hexdigest()[:8])
++                logging.getLogger("omega.webchat").info(
++                    "answer from the legs len/md5=%s", _pre_fp)
++        except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
++            _pre_fp = ""
+         # 3.5.217 (Main 19:43): a reply that stops right after a list marker («3.») reached the
+         # client as if it were finished. The provider does not always say the body was cut, so
+         # the shape is checked here, on the way out of every answer path: a tail that is only a
+@@ -34423,6 +34494,16 @@ async def _webchat_route_inner(request: Request):
+         except Exception:  # noqa: BLE001 - a card never costs a reply
+             _turn_prov = []
+             _guard_err("webchat:probe_card")
++        try:
++            if isinstance(resp, dict) and isinstance(resp.get("answer"), str):
++                _a1 = resp["answer"]
++                _post_fp = "%d/%s" % (_visible_len(_a1),
++                                      hashlib.md5(_a1.encode("utf-8")).hexdigest()[:8])
++                if _post_fp != _pre_fp:
++                    logging.getLogger("omega.webchat").info(
++                        "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
++        except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
++            pass
+         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
+                 and not _turn_price and not _turn_clock and not _turn_est \
+                 and not _turn_prov \

@@ -1,0 +1,71 @@
+--- /tmp/tree/step0.py	2026-12-15 05:07:38.979251489 +0200
++++ /tmp/tree/api.py	2026-12-15 05:07:39.180468346 +0200
+@@ -49037,16 +49037,46 @@
+     return int(d.get(plan) or d.get("free") or 10)
+ 
+ 
+-def _tool_run_ok(tid: str, who: str, plan: str, cap: int) -> bool:
++def _tool_run_ok(tid: str, who: str, plan: str, cap: int) -> int:
++    """Calls left today after this one; -1 when the cap is reached.
++
++    3.5.414-tool-quota (infra, 2026-12-14): the counter was a process-local dict, so the cap
++    was cap x workers, every restart handed the allowance back, and "left_today" came from
++    whichever worker answered (measured: 9, 1, 8, 7, 429, 6 on six identical calls). The store
++    is the counter now, in one statement, so the cap is the cap and the number shown is the
++    number that refuses.
++    Identity key, stated so nobody has to infer it: `who` is the caller's sub when signed in,
++    otherwise the client IP. The omega_visitor cookie is NOT used here yet, on purpose: it is
++    unsigned until P4 lands, so keying on it would hand back the free reset. After P4, key on
++    sub or the signed visitor id and keep the IP as a backstop for shared carrier NATs.
++    """
+     day = _time.strftime("%Y-%m-%d")
++    try:
++        r = _neon_sql(
++            "INSERT INTO omega_tool_usage(client_id,day,tool,calls) VALUES($1,$2::date,$3,1) "
++            "ON CONFLICT (client_id,day,tool) DO UPDATE SET calls=omega_tool_usage.calls+1 "
++            "WHERE omega_tool_usage.calls < $4 RETURNING calls",
++            [str(who)[:120], day, str(tid)[:20], int(cap)])
++        if r is not None:
++            rows = r.get("rows") or []
++            if not rows:
++                return -1                      # the conditional update matched nothing: at cap
++            try:
++                n = int(rows[0].get("calls") or 0)
++            except Exception:  # noqa: BLE001 - a row we cannot read is a call we allowed
++                n = 1
++            return max(0, int(cap) - n)
++    except Exception:  # noqa: BLE001 - the quota never takes the page down
++        _guard_err("_tool_run_ok")
++    # Store unreachable: the old process-local count, unchanged, so an outage fails open.
+     key = "%s|%s|%s" % (tid, who, day)
+     if len(_TOOL_DAY) > 5000:
+         _TOOL_DAY.clear()
+     n = int(_TOOL_DAY.get(key) or 0)
+     if n >= cap:
+-        return False
++        return -1
+     _TOOL_DAY[key] = n + 1
+-    return True
++    return max(0, int(cap) - (n + 1))
+ 
+ 
+ def _tool_page_html(t: dict, base: str) -> str:
+@@ -49188,7 +49218,8 @@
+         plan = "business"
+     who = sub or ("ip:" + str(getattr(request.client, "host", "") or "anon"))
+     cap = _tool_cap(t, plan)
+-    if not _tool_run_ok(tid, who, plan, cap):
++    _left = _tool_run_ok(tid, who, plan, cap)
++    if _left < 0:
+         return JSONResponse({"error": "وصلت حد الأداة النهاردة (%d). جرّب بكرة، أو اعمل حساب للحد الأعلى." % cap},
+                             status_code=429)
+     prompt = t["ask"] % tuple(vals)
+@@ -49211,7 +49242,7 @@
+         logging.getLogger("omega.tools").info("tool run id=%s plan=%s chars=%d", tid, plan, len(out))
+     except Exception:  # noqa: BLE001
+         pass
+-    return JSONResponse({"output": out, "tool": tid, "plan": plan, "left_today": max(0, cap - int(_TOOL_DAY.get("%s|%s|%s" % (tid, who, _time.strftime("%Y-%m-%d")), 0)))})
++    return JSONResponse({"output": out, "tool": tid, "plan": plan, "left_today": _left})
+ 
+ 
+ # --- 3.5.144: the support inbox ------------------------------------------------

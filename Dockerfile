@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.419.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.425.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -313,236 +313,229 @@ CMD ["sh", "-c", "uvicorn omega.api:app --host 0.0.0.0 --port ${PORT} --no-serve
 RUN cd /app && python -c "s=open('omega/api.py',encoding='utf-8').read();a='    for title, fallback_url in list(zip(titles, urls))[:limit]:';assert s.count(a)==1,'anchor wiki_one';s=s.replace(a,a+chr(10)+'        if not _om_page_matches(q, title):'+chr(10)+'            continue',1);n=s.count('3.5.292');assert n;open('omega/api.py','w',encoding='utf-8').write(s.replace('3.5.292','3.5.293'))" && grep -c "_om_page_matches(q, title)" omega/api.py && grep -c "3.5.293" omega/api.py
 
 # 4f. 3.5.294 (Main 00:59): the voice endpoint the app speaks through - a 600-character cap, a memo on voice+text, the length read from the mp3, and 429 on the rate wall. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_patch_294.py?v=419d" -o /tmp/tts_patch.py && cd /app && python /tmp/tts_patch.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_TTS_MEMO" omega/api.py && grep -c "x-tts-seconds" omega/api.py && grep -c "3.5.294" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_patch_294.py" -o /tmp/tts_patch.py && cd /app && python /tmp/tts_patch.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_TTS_MEMO" omega/api.py && grep -c "x-tts-seconds" omega/api.py && grep -c "3.5.294" omega/api.py
 
 # 4g. 3.5.296 (Main 01:15): a beginner asking where to start gets advice, a first step and a source; the code is optional and last. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/answer_shape_patch.py?v=419d" -o /tmp/shape_patch.py && cd /app && python /tmp/shape_patch.py && grep -c "3.5.296" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/answer_shape_patch.py" -o /tmp/shape_patch.py && cd /app && python /tmp/shape_patch.py && grep -c "3.5.296" omega/api.py
 
 # 4h. 3.5.299 (Main 01:46): a learning answer with a code block and no source gets one real dated source from the live wikipedia leg. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/learn_source_patch.py?v=419d" -o /tmp/learn_patch.py && cd /app && python /tmp/learn_patch.py && grep -c "_learn_source" omega/api.py && grep -c "3.5.299" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/learn_source_patch.py" -o /tmp/learn_patch.py && cd /app && python /tmp/learn_patch.py && grep -c "_learn_source" omega/api.py && grep -c "3.5.299" omega/api.py
 
 # 4i. 3.5.300 (Main 01:52): a body ending on a closing fence takes no full stop, so _tidy_fences keeps the sandbox sentence on its own line. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fence_fix_patch.py?v=419d" -o /tmp/fence_patch.py && cd /app && python /tmp/fence_patch.py && grep -c "3.5.300" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fence_fix_patch.py" -o /tmp/fence_patch.py && cd /app && python /tmp/fence_patch.py && grep -c "3.5.300" omega/api.py
 
 # 4j. 3.5.301 (Main 01:06): /health gains style_version and style_rules, a count, so an outside agent can see the style rules changed without reading the code. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_fields_patch.py?v=419d" -o /tmp/style_patch.py && cd /app && python /tmp/style_patch.py && grep -c "style_version" omega/api.py && grep -c "3.5.301" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_fields_patch.py" -o /tmp/style_patch.py && cd /app && python /tmp/style_patch.py && grep -c "style_version" omega/api.py && grep -c "3.5.301" omega/api.py
 
 # 4k. 3.5.302 (Main 01:06): the two style fields go in the public /health body, which trims to three keys for a stranger. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_public_patch.py?v=419d" -o /tmp/style_pub.py && cd /app && python /tmp/style_pub.py && grep -c "style_version" omega/api.py && grep -c "3.5.302" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_public_patch.py" -o /tmp/style_pub.py && cd /app && python /tmp/style_pub.py && grep -c "style_version" omega/api.py && grep -c "3.5.302" omega/api.py
 
 # 4l. 3.5.303 (Main 02:46): any code block the site shows is compiled, repaired once if it does not compile, then run, whichever path wrote it. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/code_verify_patch.py?v=419d" -o /tmp/code_verify.py && cd /app && python /tmp/code_verify.py && grep -c "code_verify" omega/api.py && grep -c "3.5.303" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/code_verify_patch.py" -o /tmp/code_verify.py && cd /app && python /tmp/code_verify.py && grep -c "code_verify" omega/api.py && grep -c "3.5.303" omega/api.py
 
 # 4m. 3.5.304 (Main 02:56): a visitor with no account keeps their memory too - the facts are keyed on the same first-party visitor id that already owns their 40 turns. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_visitor_patch.py?v=419d" -o /tmp/mem_visitor.py && cd /app && python /tmp/mem_visitor.py && grep -c "v:" omega/api.py && grep -c "3.5.304" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_visitor_patch.py" -o /tmp/mem_visitor.py && cd /app && python /tmp/mem_visitor.py && grep -c "v:" omega/api.py && grep -c "3.5.304" omega/api.py
 
 # 4n. 3.5.305 (Main 03:02): the no-source net catches the English dead end too, and a knowledge answer speaks the language of the question. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/english_refusal_patch.py?v=419d" -o /tmp/english_refusal.py && cd /app && python /tmp/english_refusal.py && grep -c "couldn" omega/api.py && grep -c "3.5.305" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/english_refusal_patch.py" -o /tmp/english_refusal.py && cd /app && python /tmp/english_refusal.py && grep -c "couldn" omega/api.py && grep -c "3.5.305" omega/api.py
 
 # 4o. 3.5.306 (Main 03:46): when the English leg is dry, the real answer is translated into English instead of refused. The patch file sits beside the Dockerfile.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/english_answer_patch.py?v=419d" -o /tmp/english_answer.py && cd /app && python /tmp/english_answer.py && grep -c "lang_translate" omega/api.py && grep -c "3.5.306" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/english_answer_patch.py" -o /tmp/english_answer.py && cd /app && python /tmp/english_answer.py && grep -c "lang_translate" omega/api.py && grep -c "3.5.306" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fx_answer_en.py?v=419d" -o /tmp/fx_answer_en.py && cd /app && python /tmp/fx_answer_en.py && grep -c "Egyptian pounds today" omega/api.py && grep -c "3.5.307" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fx_answer_en.py" -o /tmp/fx_answer_en.py && cd /app && python /tmp/fx_answer_en.py && grep -c "Egyptian pounds today" omega/api.py && grep -c "3.5.307" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/convert_fix.py?v=419d" -o /tmp/convert_fix.py && cd /app && python /tmp/convert_fix.py && grep -c "_en_conv" omega/api.py && grep -c "3.5.308" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/convert_fix.py" -o /tmp/convert_fix.py && cd /app && python /tmp/convert_fix.py && grep -c "_en_conv" omega/api.py && grep -c "3.5.308" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dedupe_sandbox.py?v=419d" -o /tmp/dedupe_sandbox.py && cd /app && python /tmp/dedupe_sandbox.py && grep -c "proof per answer" omega/api.py && grep -c "3.5.309" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dedupe_sandbox.py" -o /tmp/dedupe_sandbox.py && cd /app && python /tmp/dedupe_sandbox.py && grep -c "proof per answer" omega/api.py && grep -c "3.5.309" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/percent_fix.py?v=419d" -o /tmp/percent_fix.py && cd /app && python /tmp/percent_fix.py && grep -c "is a percentage, not a stated price" omega/api.py && grep -c "3.5.310" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/percent_fix.py" -o /tmp/percent_fix.py && cd /app && python /tmp/percent_fix.py && grep -c "is a percentage, not a stated price" omega/api.py && grep -c "3.5.310" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_style.py?v=419d" -o /tmp/dialect_style.py && cd /app && python /tmp/dialect_style.py && grep -c "_STYLE_STALE_SHA" omega/api.py && grep -c "3.5.311" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_style.py" -o /tmp/dialect_style.py && cd /app && python /tmp/dialect_style.py && grep -c "_STYLE_STALE_SHA" omega/api.py && grep -c "3.5.311" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_last.py?v=419d" -o /tmp/dialect_last.py && cd /app && python /tmp/dialect_last.py && grep -c "_STYLE_VERSION = 5" omega/api.py && grep -c "3.5.312" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dialect_last.py" -o /tmp/dialect_last.py && cd /app && python /tmp/dialect_last.py && grep -c "_STYLE_VERSION = 5" omega/api.py && grep -c "3.5.312" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/shape_default.py?v=419d" -o /tmp/shape_default.py && cd /app && python /tmp/shape_default.py && grep -c "_STYLE_VERSION = 6" omega/api.py && grep -c "3.5.313" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/shape_default.py" -o /tmp/shape_default.py && cd /app && python /tmp/shape_default.py && grep -c "_STYLE_VERSION = 6" omega/api.py && grep -c "3.5.313" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list.py?v=419d" -o /tmp/prose_list.py && cd /app && python /tmp/prose_list.py && grep -c "_de_list" omega/api.py && grep -c "3.5.314" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list.py" -o /tmp/prose_list.py && cd /app && python /tmp/prose_list.py && grep -c "_de_list" omega/api.py && grep -c "3.5.314" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list2.py?v=419d" -o /tmp/prose_list2.py && cd /app && python /tmp/prose_list2.py && grep -c "_LAST_MSG" omega/api.py && grep -c "3.5.315" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list2.py" -o /tmp/prose_list2.py && cd /app && python /tmp/prose_list2.py && grep -c "_LAST_MSG" omega/api.py && grep -c "3.5.315" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list3.py?v=419d" -o /tmp/prose_list3.py && cd /app && python /tmp/prose_list3.py && grep -c "_steppy" omega/api.py && grep -c "3.5.316" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/prose_list3.py" -o /tmp/prose_list3.py && cd /app && python /tmp/prose_list3.py && grep -c "_steppy" omega/api.py && grep -c "3.5.316" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/empty_and_beginner.py?v=419d" -o /tmp/empty_and_beginner.py && cd /app && python /tmp/empty_and_beginner.py && grep -c "_visible_len(resp.get" omega/api.py && grep -c "3.5.317" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/empty_and_beginner.py" -o /tmp/empty_and_beginner.py && cd /app && python /tmp/empty_and_beginner.py && grep -c "_visible_len(resp.get" omega/api.py && grep -c "3.5.317" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf.py?v=419d" -o /tmp/ar_pdf.py && cd /app && python /tmp/ar_pdf.py && grep -c "_pdf_text_tu" omega/api.py && grep -c "3.5.319" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf.py" -o /tmp/ar_pdf.py && cd /app && python /tmp/ar_pdf.py && grep -c "_pdf_text_tu" omega/api.py && grep -c "3.5.319" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf2.py?v=419d" -o /tmp/ar_pdf2.py && cd /app && python /tmp/ar_pdf2.py && grep -c "_pieces" omega/api.py && grep -c "3.5.320" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ar_pdf2.py" -o /tmp/ar_pdf2.py && cd /app && python /tmp/ar_pdf2.py && grep -c "_pieces" omega/api.py && grep -c "3.5.320" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_shape.py?v=419d" -o /tmp/study_shape.py && cd /app && python /tmp/study_shape.py && grep -c "_study_shape" omega/api.py && grep -c "3.5.321" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_shape.py" -o /tmp/study_shape.py && cd /app && python /tmp/study_shape.py && grep -c "_study_shape" omega/api.py && grep -c "3.5.321" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_lex.py?v=419d" -o /tmp/study_lex.py && cd /app && python /tmp/study_lex.py && grep -c "_eg_words" omega/api.py && grep -c "3.5.323" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/study_lex.py" -o /tmp/study_lex.py && cd /app && python /tmp/study_lex.py && grep -c "_eg_words" omega/api.py && grep -c "3.5.323" omega/api.py
 
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice2.py?v=419d" -o /tmp/tts_voice2.py && cd /app && python /tmp/tts_voice2.py && grep -c "_TTS_VOICES" omega/api.py && grep -c "3.5.324" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3b.py?v=419d" -o /tmp/tts_voice3b.py && cd /app && python /tmp/tts_voice3b.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pass3.py?v=419d" -o /tmp/design_pass3.py && cd /app && python /tmp/design_pass3.py && grep -c "safe-area-inset-bottom" omega/api.py && grep -c "3.5.327" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice2.py" -o /tmp/tts_voice2.py && cd /app && python /tmp/tts_voice2.py && grep -c "_TTS_VOICES" omega/api.py && grep -c "3.5.324" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_voice3b.py" -o /tmp/tts_voice3b.py && cd /app && python /tmp/tts_voice3b.py && grep -c "_TTS_MEMO" omega/api.py && grep -c "3.5.325" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pass3.py" -o /tmp/design_pass3.py && cd /app && python /tmp/design_pass3.py && grep -c "safe-area-inset-bottom" omega/api.py && grep -c "3.5.327" omega/api.py
 
 # --- 14 Dec fixes (audit): memory, streaming, queue/cap, /api/tts auth -------------------
 # One script per fix; use the zip you are shipping. Each step is self-checking: a missing
 # anchor fails the build instead of shipping a half-patched file.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix1_memory.py?v=419d" -o /tmp/fix1_memory.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix1_memory.py" -o /tmp/fix1_memory.py \
  && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix1_memory.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());ast.parse(open('omega/providers.py',encoding='utf-8').read());print('fix1 parses')" \
  && grep -c "3.5.330" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix2_stream.py?v=419d" -o /tmp/fix2_stream.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix2_stream.py" -o /tmp/fix2_stream.py \
  && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix2_stream.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());ast.parse(open('omega/providers.py',encoding='utf-8').read());print('fix2 parses')" \
  && grep -c "3.5.331" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix3_queue.py?v=419d" -o /tmp/fix3_queue.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix3_queue.py" -o /tmp/fix3_queue.py \
  && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix3_queue.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix3 parses')" \
  && grep -c "3.5.332" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix4_tts.py?v=419d" -o /tmp/fix4_tts.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix4_tts.py" -o /tmp/fix4_tts.py \
  && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix4_tts.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix4 parses')" \
  && grep -c "3.5.333" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_shared_key.py?v=419d" -o /tmp/tts_shared_key.py && cd /app && python /tmp/tts_shared_key.py && grep -c "x-omega-tts-key" omega/api.py && grep -c "3.5.334" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_shared_key.py" -o /tmp/tts_shared_key.py && cd /app && python /tmp/tts_shared_key.py && grep -c "x-omega-tts-key" omega/api.py && grep -c "3.5.334" omega/api.py
 
 # 3.5.335: the pool leg streams, and /selftest/memstore reports the store on this host.
 # Apply AFTER fix1..fix4 (the anchors come from their output).
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix5_pool_stream.py?v=419d" -o /tmp/fix5_pool_stream.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix5_pool_stream.py" -o /tmp/fix5_pool_stream.py \
  && cd /app && OMEGA_API=/app/omega/api.py python /tmp/fix5_pool_stream.py \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix5 parses')" \
  && grep -c "3.5.335" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_guest2.py?v=419d" -o /tmp/mem_guest2.py && cd /app && python /tmp/mem_guest2.py && grep -c "_hl336.sha256" omega/api.py && grep -c "3.5.336" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_guest2.py" -o /tmp/mem_guest2.py && cd /app && python /tmp/mem_guest2.py && grep -c "_hl336.sha256" omega/api.py && grep -c "3.5.336" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix6_stream_json.py?v=419d" -o /tmp/fix6_stream_json.py && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix6_stream_json.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix6 parses')" && grep -c "3.5.336" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix6_stream_json.py" -o /tmp/fix6_stream_json.py && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix6_stream_json.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix6 parses')" && grep -c "3.5.336" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix7_front_half.py?v=419d" -o /tmp/fix7_front_half.py && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix7_front_half.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix7 parses')" && grep -c "3.5.337" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix7_front_half.py" -o /tmp/fix7_front_half.py && cd /app && OMEGA_API=/app/omega/api.py OMEGA_PROVIDERS=/app/omega/providers.py python /tmp/fix7_front_half.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix7 parses')" && grep -c "3.5.337" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag.py?v=419d" -o /tmp/mem_diag.py && cd /app && python /tmp/mem_diag.py && grep -c "_sd_note" omega/api.py && grep -c "3.5.338" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag.py" -o /tmp/mem_diag.py && cd /app && python /tmp/mem_diag.py && grep -c "_sd_note" omega/api.py && grep -c "3.5.338" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix8_stage_markers.py?v=419d" -o /tmp/fix8_stage_markers.py && cd /app && python /tmp/fix8_stage_markers.py && grep -c "3.5.338" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix8_stage_markers.py" -o /tmp/fix8_stage_markers.py && cd /app && python /tmp/fix8_stage_markers.py && grep -c "3.5.338" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix9_gate_store.py?v=419d" -o /tmp/fix9_gate_store.py && cd /app && python /tmp/fix9_gate_store.py && grep -c "3.5.339" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix9_gate_store.py" -o /tmp/fix9_gate_store.py && cd /app && python /tmp/fix9_gate_store.py && grep -c "3.5.339" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag2.py?v=419d" -o /tmp/mem_diag2.py && cd /app && python /tmp/mem_diag2.py && grep -c "_sd_hist" omega/api.py && grep -c "3.5.340" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag2.py" -o /tmp/mem_diag2.py && cd /app && python /tmp/mem_diag2.py && grep -c "_sd_hist" omega/api.py && grep -c "3.5.340" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_fast.py?v=419d" -o /tmp/mem_fast.py && cd /app && python /tmp/mem_fast.py && grep -c "save_skipped" omega/api.py && grep -c "3.5.341" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_fast.py" -o /tmp/mem_fast.py && cd /app && python /tmp/mem_fast.py && grep -c "save_skipped" omega/api.py && grep -c "3.5.341" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_fast2.py?v=419d" -o /tmp/mem_fast2.py && cd /app && python /tmp/mem_fast2.py && grep -c "_sid_h" omega/api.py && grep -c "3.5.342" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_fast2.py" -o /tmp/mem_fast2.py && cd /app && python /tmp/mem_fast2.py && grep -c "_sid_h" omega/api.py && grep -c "3.5.342" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag3.py?v=419d" -o /tmp/mem_diag3.py && cd /app && python /tmp/mem_diag3.py && grep -c "me_sub" omega/api.py && grep -c "3.5.343" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_diag3.py" -o /tmp/mem_diag3.py && cd /app && python /tmp/mem_diag3.py && grep -c "me_sub" omega/api.py && grep -c "3.5.343" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_ctx.py?v=419d" -o /tmp/mem_ctx.py && cd /app && python /tmp/mem_ctx.py && grep -c "_HIST_CTX" omega/api.py && grep -c "3.5.344" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_ctx.py" -o /tmp/mem_ctx.py && cd /app && python /tmp/mem_ctx.py && grep -c "_HIST_CTX" omega/api.py && grep -c "3.5.344" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_state.py?v=419d" -o /tmp/mem_state.py && cd /app && python /tmp/mem_state.py && grep -c "_sd_begin_turn" omega/api.py && grep -c "3.5.345" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_state.py" -o /tmp/mem_state.py && cd /app && python /tmp/mem_state.py && grep -c "_sd_begin_turn" omega/api.py && grep -c "3.5.345" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_scope.py?v=419d" -o /tmp/mem_scope.py && cd /app && python /tmp/mem_scope.py && grep -c "omega_sid" omega/api.py && grep -c "3.5.346" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_scope.py" -o /tmp/mem_scope.py && cd /app && python /tmp/mem_scope.py && grep -c "omega_sid" omega/api.py && grep -c "3.5.346" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_lock.py?v=419d" -o /tmp/mem_lock.py && cd /app && python /tmp/mem_lock.py && grep -c "test_identity" omega/api.py && grep -c "3.5.347" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_lock.py" -o /tmp/mem_lock.py && cd /app && python /tmp/mem_lock.py && grep -c "test_identity" omega/api.py && grep -c "3.5.347" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_style.py?v=419d" -o /tmp/mem_style.py && cd /app && python /tmp/mem_style.py && grep -c "_hs_scrub" omega/api.py && grep -c "3.5.348" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_style.py" -o /tmp/mem_style.py && cd /app && python /tmp/mem_style.py && grep -c "_hs_scrub" omega/api.py && grep -c "3.5.348" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_req.py?v=419d" -o /tmp/mem_req.py && cd /app && python /tmp/mem_req.py && grep -c "omega_sub" omega/api.py && grep -c "3.5.349" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_req.py" -o /tmp/mem_req.py && cd /app && python /tmp/mem_req.py && grep -c "omega_sub" omega/api.py && grep -c "3.5.349" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_order.py?v=419d" -o /tmp/mem_order.py && cd /app && python /tmp/mem_order.py && grep -c "omega_sid" omega/api.py && grep -c "3.5.350" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_order.py" -o /tmp/mem_order.py && cd /app && python /tmp/mem_order.py && grep -c "omega_sid" omega/api.py && grep -c "3.5.350" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_save.py?v=419d" -o /tmp/mem_save.py && cd /app && python /tmp/mem_save.py && grep -c "_body0" omega/api.py && grep -c "3.5.351" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_save.py" -o /tmp/mem_save.py && cd /app && python /tmp/mem_save.py && grep -c "_body0" omega/api.py && grep -c "3.5.351" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_finally.py?v=419d" -o /tmp/mem_finally.py && cd /app && python /tmp/mem_finally.py && grep -c "_turn_save_finally" omega/api.py && grep -c "3.5.352" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem_finally.py" -o /tmp/mem_finally.py && cd /app && python /tmp/mem_finally.py && grep -c "_turn_save_finally" omega/api.py && grep -c "3.5.352" omega/api.py
 
 # 3.5.357: mem_selftest step dropped (it defines selftest_store twice and the boot guard refuses).
 
 # design step moved above
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.py?v=419d" -o /tmp/design_l.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.diff?v=419d" -o /tmp/design.diff && cd /app && OMEGA_DESIGN_DIFF=/tmp/design.diff python /tmp/design_l.py && grep -c "_NF_HTML" omega/api.py && grep -c "3.5.356" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.py" -o /tmp/design_l.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_l.diff" -o /tmp/design.diff && cd /app && OMEGA_DESIGN_DIFF=/tmp/design.diff python /tmp/design_l.py && grep -c "_NF_HTML" omega/api.py && grep -c "3.5.356" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_anon.py?v=419d" -o /tmp/tts_anon.py && cd /app && python /tmp/tts_anon.py && grep -c 'VERSION = "3.5.358"' omega/api.py && grep -c "TTS_ANON_HOURLY_LIMIT" omega/api.py && grep -c "_nf_known" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/tts_anon.py" -o /tmp/tts_anon.py && cd /app && python /tmp/tts_anon.py && grep -c 'VERSION = "3.5.358"' omega/api.py && grep -c "TTS_ANON_HOURLY_LIMIT" omega/api.py && grep -c "_nf_known" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_356_ask_splice.py?v=419d" -o /tmp/fix_ask.py && cd /app && python /tmp/fix_ask.py omega/api.py && grep -c "async function ask(text)" omega/api.py && grep -c "function errBubble(el, text, line)" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_356_ask_splice.py" -o /tmp/fix_ask.py && cd /app && python /tmp/fix_ask.py omega/api.py && grep -c "async function ask(text)" omega/api.py && grep -c "function errBubble(el, text, line)" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/seo_pages.py?v=419d" -o /tmp/seo_pages.py && cd /app && python /tmp/seo_pages.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_pub_seo_apply" omega/api.py && grep -c "pubpage:%" omega/overlay_suite.py && sed -i 's/^VERSION = "3.5.358"/VERSION = "3.5.360"/' omega/api.py && grep -c 'VERSION = "3.5.360"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/seo_pages.py" -o /tmp/seo_pages.py && cd /app && python /tmp/seo_pages.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')" && grep -c "_pub_seo_apply" omega/api.py && grep -c "pubpage:%" omega/overlay_suite.py && sed -i 's/^VERSION = "3.5.358"/VERSION = "3.5.360"/' omega/api.py && grep -c 'VERSION = "3.5.360"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard.py?v=419d" -o /tmp/date_guard.py && cd /app && python /tmp/date_guard.py && grep -c "_dg_guard" omega/api.py && sed -i 's/^VERSION = "3.5.360"/VERSION = "3.5.361"/' omega/api.py && grep -c 'VERSION = "3.5.361"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard.py" -o /tmp/date_guard.py && cd /app && python /tmp/date_guard.py && grep -c "_dg_guard" omega/api.py && sed -i 's/^VERSION = "3.5.360"/VERSION = "3.5.361"/' omega/api.py && grep -c 'VERSION = "3.5.361"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_main_scroll.py?v=419d" -o /tmp/fix_main_scroll.py && cd /app && python /tmp/fix_main_scroll.py omega/api.py && grep -c "chat column height containment" omega/api.py && sed -i 's/^VERSION = "3.5.361"/VERSION = "3.5.362"/' omega/api.py && grep -c 'VERSION = "3.5.362"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix_main_scroll.py" -o /tmp/fix_main_scroll.py && cd /app && python /tmp/fix_main_scroll.py omega/api.py && grep -c "chat column height containment" omega/api.py && sed -i 's/^VERSION = "3.5.361"/VERSION = "3.5.362"/' omega/api.py && grep -c 'VERSION = "3.5.362"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/jobs_gate.py?v=419d" -o /tmp/jobs_gate.py && cd /app && python /tmp/jobs_gate.py && grep -c "_jobs_gate_once" omega/api.py && sed -i 's/^VERSION = "3.5.362"/VERSION = "3.5.363"/' omega/api.py && grep -c 'VERSION = "3.5.363"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/jobs_gate.py" -o /tmp/jobs_gate.py && cd /app && python /tmp/jobs_gate.py && grep -c "_jobs_gate_once" omega/api.py && sed -i 's/^VERSION = "3.5.362"/VERSION = "3.5.363"/' omega/api.py && grep -c 'VERSION = "3.5.363"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard2.py?v=419d" -o /tmp/date_guard2.py && cd /app && python /tmp/date_guard2.py && grep -c "has_source" omega/api.py && sed -i 's/^VERSION = "3.5.363"/VERSION = "3.5.364"/' omega/api.py && grep -c 'VERSION = "3.5.364"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard2.py" -o /tmp/date_guard2.py && cd /app && python /tmp/date_guard2.py && grep -c "has_source" omega/api.py && sed -i 's/^VERSION = "3.5.363"/VERSION = "3.5.364"/' omega/api.py && grep -c 'VERSION = "3.5.364"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard3.py?v=419d" -o /tmp/date_guard3.py && cd /app && python /tmp/date_guard3.py && grep -c "_dg_src" omega/api.py && sed -i 's/^VERSION = "3.5.364"/VERSION = "3.5.365"/' omega/api.py && grep -c 'VERSION = "3.5.365"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_guard3.py" -o /tmp/date_guard3.py && cd /app && python /tmp/date_guard3.py && grep -c "_dg_src" omega/api.py && sed -i 's/^VERSION = "3.5.364"/VERSION = "3.5.365"/' omega/api.py && grep -c 'VERSION = "3.5.365"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard.py?v=419d" -o /tmp/money_guard.py && cd /app && python /tmp/money_guard.py && grep -c "unsourced_price" omega/api.py && sed -i 's/^VERSION = "3.5.365"/VERSION = "3.5.366"/' omega/api.py && grep -c 'VERSION = "3.5.366"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard.py" -o /tmp/money_guard.py && cd /app && python /tmp/money_guard.py && grep -c "unsourced_price" omega/api.py && sed -i 's/^VERSION = "3.5.365"/VERSION = "3.5.366"/' omega/api.py && grep -c 'VERSION = "3.5.366"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard2.py?v=419d" -o /tmp/money_guard2.py && cd /app && python /tmp/money_guard2.py && grep -c "3.5.367" omega/api.py && sed -i 's/^VERSION = "3.5.366"/VERSION = "3.5.367"/' omega/api.py && grep -c 'VERSION = "3.5.367"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/money_guard2.py" -o /tmp/money_guard2.py && cd /app && python /tmp/money_guard2.py && grep -c "3.5.367" omega/api.py && sed -i 's/^VERSION = "3.5.366"/VERSION = "3.5.367"/' omega/api.py && grep -c 'VERSION = "3.5.367"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix11_mem.py?v=419d" -o /tmp/fix11_mem.py && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix11_mem.py || { echo "--- fix11 failed ---"; cat /tmp/fix11_error.txt 2>/dev/null; exit 1; }; } && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix11 parses')" && grep -c "_mem_turn_store" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.368"/' omega/api.py && python -c "import omega.api as _a;print('fix11 imports',_a.VERSION)" && grep -c 'VERSION = "3.5.368"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix11_mem.py" -o /tmp/fix11_mem.py && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix11_mem.py || { echo "--- fix11 failed ---"; cat /tmp/fix11_error.txt 2>/dev/null; exit 1; }; } && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix11 parses')" && grep -c "_mem_turn_store" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.368"/' omega/api.py && python -c "import omega.api as _a;print('fix11 imports',_a.VERSION)" && grep -c 'VERSION = "3.5.368"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack.py?v=419d" -o /tmp/design_pack.py && cd /app && python /tmp/design_pack.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.369"/' omega/api.py && grep -c 'VERSION = "3.5.369"' omega/api.py && grep -c "min-width:44px" omega/api.py && grep -c "bubble.err" omega/api.py && grep -c "om-svc" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack.py" -o /tmp/design_pack.py && cd /app && python /tmp/design_pack.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.369"/' omega/api.py && grep -c 'VERSION = "3.5.369"' omega/api.py && grep -c "min-width:44px" omega/api.py && grep -c "bubble.err" omega/api.py && grep -c "om-svc" omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v2.py?v=419d" -o /tmp/memory_v2.py && cd /app && python /tmp/memory_v2.py && grep -c "one key per visitor" omega/api.py && grep -c 'VERSION = "3.5.370"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v2.py" -o /tmp/memory_v2.py && cd /app && python /tmp/memory_v2.py && grep -c "one key per visitor" omega/api.py && grep -c 'VERSION = "3.5.370"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v3.py?v=419d" -o /tmp/memory_v3.py && cd /app && python /tmp/memory_v3.py && grep -c "os.urandom(16)" omega/api.py && grep -c 'VERSION = "3.5.371"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/memory_v3.py" -o /tmp/memory_v3.py && cd /app && python /tmp/memory_v3.py && grep -c "os.urandom(16)" omega/api.py && grep -c 'VERSION = "3.5.371"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/queue_fix.py?v=419d" -o /tmp/queue_fix.py && cd /app && python /tmp/queue_fix.py && grep -c "WEB_ADDR_CONCURRENT" omega/api.py && grep -c 'VERSION = "3.5.374"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/queue_fix.py" -o /tmp/queue_fix.py && cd /app && python /tmp/queue_fix.py && grep -c "WEB_ADDR_CONCURRENT" omega/api.py && grep -c 'VERSION = "3.5.374"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py?v=419d" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "اسمك أوميجا" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_rules.py" -o /tmp/howto_rules.py && cd /app && python /tmp/howto_rules.py && grep -c "اسمك أوميجا" omega/api.py && grep -c 'VERSION = "3.5.375"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py?v=419d" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c 'VERSION = "3.5.376"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/dg_line_fix.py" -o /tmp/dg_line_fix.py && cd /app && python /tmp/dg_line_fix.py && grep -c 'VERSION = "3.5.376"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack3.py?v=419d" -o /tmp/design_pack3.py && cd /app && python /tmp/design_pack3.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.377"/' omega/api.py && grep -c 'VERSION = "3.5.377"' omega/api.py && grep -c "min-height:44px" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/news_378.py?v=419d" -o /tmp/news_378.py && cd /app && python /tmp/news_378.py && grep -c "_seen_titles" omega/api.py && grep -c "_card_promise_guard" omega/api.py && grep -c "3.5.378" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_lock_379.py?v=419d" -o /tmp/style_lock_379.py && cd /app && python /tmp/style_lock_379.py && grep -c "_STYLE_MANDATORY_MARK" omega/api.py && grep -c "style_mandatory" omega/api.py && grep -c "3.5.379" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/route_380.py?v=419d" -o /tmp/route_380.py && cd /app && python /tmp/route_380.py && grep -c "_dg_hist_ok" omega/api.py && grep -c "3.5.380" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_verbatim_381.py?v=419d" -o /tmp/date_verbatim_381.py && cd /app && python /tmp/date_verbatim_381.py && grep -c "_dv_guard" omega/api.py && grep -c "3.5.381" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/guards_382.py?v=419d" -o /tmp/guards_382.py && cd /app && python /tmp/guards_382.py && grep -c "_greet_trim" omega/api.py && grep -c "_dedupe_blocks" omega/api.py && grep -c "3.5.382" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_383.py?v=419d" -o /tmp/recall_383.py && cd /app && python /tmp/recall_383.py && grep -c "_recall_ask" omega/api.py && grep -c "3.5.383" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/stages_384.py?v=419d" -o /tmp/stages_384.py && cd /app && python /tmp/stages_384.py && grep -c "_turn_history" omega/api.py && grep -c "3.5.384" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/visitor_385.py?v=419d" -o /tmp/visitor_385.py && cd /app && python /tmp/visitor_385.py && grep -c "_visitor_turns" omega/api.py && grep -c "3.5.385" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_date_386b.py?v=419d" -o /tmp/recall_date_386b.py && cd /app && python /tmp/recall_date_386b.py && grep -c "_recall_date_answer" omega/api.py && grep -c "3.5.386" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_387.py?v=419d" -o /tmp/howto_387.py && cd /app && python /tmp/howto_387.py && grep -c "_knowledge_ask" omega/api.py && grep -c "3.5.387" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/gate388.py?v=419d" -o /tmp/gate388.py && cd /app && python /tmp/gate388.py && grep -c "_BUILD_OBJECTS" omega/api.py && grep -c "_sd_attach" omega/api.py && grep -c "3.5.388-store-gate" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.388"/' omega/api.py && grep -c 'VERSION = "3.5.388"' omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix15_own_price.py?v=419d" -o /tmp/fix15_own_price.py && cd /app && python /tmp/fix15_own_price.py && grep -c "_own_price_ask_mine" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix16_price_truth.py?v=419d" -o /tmp/fix16_price_truth.py && cd /app && python /tmp/fix16_price_truth.py && grep -c "_CATALOG_LINE_EN" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix21_catalog_dedupe.py?v=419d" -o /tmp/fix21_catalog_dedupe.py && cd /app && python /tmp/fix21_catalog_dedupe.py && grep -c "_CATALOG_DEDUPE" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix22_video_price.py?v=419d" -o /tmp/fix22_video_price.py && cd /app && python /tmp/fix22_video_price.py && grep -c "_VIDEO_PRICE" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/design_pack3.py" -o /tmp/design_pack3.py && cd /app && python /tmp/design_pack3.py omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.377"/' omega/api.py && grep -c 'VERSION = "3.5.377"' omega/api.py && grep -c "min-height:44px" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/news_378.py" -o /tmp/news_378.py && cd /app && python /tmp/news_378.py && grep -c "_seen_titles" omega/api.py && grep -c "_card_promise_guard" omega/api.py && grep -c "3.5.378" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/style_lock_379.py" -o /tmp/style_lock_379.py && cd /app && python /tmp/style_lock_379.py && grep -c "_STYLE_MANDATORY_MARK" omega/api.py && grep -c "style_mandatory" omega/api.py && grep -c "3.5.379" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/route_380.py" -o /tmp/route_380.py && cd /app && python /tmp/route_380.py && grep -c "_dg_hist_ok" omega/api.py && grep -c "3.5.380" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/date_verbatim_381.py" -o /tmp/date_verbatim_381.py && cd /app && python /tmp/date_verbatim_381.py && grep -c "_dv_guard" omega/api.py && grep -c "3.5.381" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/guards_382.py" -o /tmp/guards_382.py && cd /app && python /tmp/guards_382.py && grep -c "_greet_trim" omega/api.py && grep -c "_dedupe_blocks" omega/api.py && grep -c "3.5.382" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_383.py" -o /tmp/recall_383.py && cd /app && python /tmp/recall_383.py && grep -c "_recall_ask" omega/api.py && grep -c "3.5.383" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/stages_384.py" -o /tmp/stages_384.py && cd /app && python /tmp/stages_384.py && grep -c "_turn_history" omega/api.py && grep -c "3.5.384" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/visitor_385.py" -o /tmp/visitor_385.py && cd /app && python /tmp/visitor_385.py && grep -c "_visitor_turns" omega/api.py && grep -c "3.5.385" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/recall_date_386b.py" -o /tmp/recall_date_386b.py && cd /app && python /tmp/recall_date_386b.py && grep -c "_recall_date_answer" omega/api.py && grep -c "3.5.386" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/howto_387.py" -o /tmp/howto_387.py && cd /app && python /tmp/howto_387.py && grep -c "_knowledge_ask" omega/api.py && grep -c "3.5.387" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/gate388.py" -o /tmp/gate388.py && cd /app && python /tmp/gate388.py && grep -c "_BUILD_OBJECTS" omega/api.py && grep -c "_sd_attach" omega/api.py && grep -c "3.5.388-store-gate" omega/api.py && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.388"/' omega/api.py && grep -c 'VERSION = "3.5.388"' omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix15_own_price.py" -o /tmp/fix15_own_price.py && cd /app && python /tmp/fix15_own_price.py && grep -c "_own_price_ask_mine" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix16_price_truth.py" -o /tmp/fix16_price_truth.py && cd /app && python /tmp/fix16_price_truth.py && grep -c "_CATALOG_LINE_EN" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix21_catalog_dedupe.py" -o /tmp/fix21_catalog_dedupe.py && cd /app && python /tmp/fix21_catalog_dedupe.py && grep -c "_CATALOG_DEDUPE" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix22_video_price.py" -o /tmp/fix22_video_price.py && cd /app && python /tmp/fix22_video_price.py && grep -c "_VIDEO_PRICE" omega/api.py
 RUN cd /app && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.399"/' omega/api.py && grep -c 'VERSION = "3.5.399"' omega/api.py
 
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_door_402.py?v=419d" -o /tmp/app_door.py && cd /app && OMEGA_PATCH_VERSION=3.5.402 python /tmp/app_door.py && grep -c "_spend_door_gate" omega/api.py && grep -c "_door_client_ip" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_door_402.py" -o /tmp/app_door.py && cd /app && OMEGA_PATCH_VERSION=3.5.402 python /tmp/app_door.py && grep -c "_spend_door_gate" omega/api.py && grep -c "_door_client_ip" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
 # 3.5.406: a date the visitor gave is recalled even when the article differs.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix28_date_recall_article.py?v=419d" -o /tmp/fix28_date_recall_article.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix28_date_recall_article.py" -o /tmp/fix28_date_recall_article.py \
  && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix28_date_recall_article.py || { echo "--- fix28 failed ---"; cat /tmp/fix28_error.txt 2>/dev/null; exit 1; }; } \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix28 parses')" \
  && python -c "import omega.api as _a;print('fix28 imports',_a.VERSION)" \
  && grep -c "_def_strip" omega/api.py
 # 3.5.407: the visitor cookie's Max-Age is an integer, so a conformant client keeps it.
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix29_cookie_maxage_int.py?v=419d" -o /tmp/fix29_cookie_maxage_int.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix29_cookie_maxage_int.py" -o /tmp/fix29_cookie_maxage_int.py \
  && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix29_cookie_maxage_int.py || { echo "--- fix29 failed ---"; cat /tmp/fix29_error.txt 2>/dev/null; exit 1; }; } \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix29 parses')" \
  && python -c "import omega.api as _a;print('fix29 imports',_a.VERSION)" \
  && grep -c "_COOKIE_MAXAGE_INT" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem408.py?v=419d" -o /tmp/mem408.py && cd /app && OMEGA_PATCH_VERSION=3.5.408 python /tmp/mem408.py && grep -c "_MEM408" omega/api.py && grep -c "_mem_ask" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_accounts_401.py?v=419d" -o /tmp/app_accounts.py && cd /app && OMEGA_PATCH_VERSION=3.5.409 python /tmp/app_accounts.py && grep -c "_api_bearer_session" omega/api.py && grep -c '"/api/avatar"' omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/service_call_410.py?v=419d" -o /tmp/service_call.py && cd /app && OMEGA_PATCH_VERSION=3.5.414 python /tmp/service_call.py && grep -c "_life_key_ok" omega/api.py && grep -c "service:life" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix33_catalog_price_guard.py?v=419d" -o /tmp/fix33_catalog_price_guard.py \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/mem408.py" -o /tmp/mem408.py && cd /app && OMEGA_PATCH_VERSION=3.5.408 python /tmp/mem408.py && grep -c "_MEM408" omega/api.py && grep -c "_mem_ask" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/app_accounts_401.py" -o /tmp/app_accounts.py && cd /app && OMEGA_PATCH_VERSION=3.5.409 python /tmp/app_accounts.py && grep -c "_api_bearer_session" omega/api.py && grep -c '"/api/avatar"' omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/service_call_410.py" -o /tmp/service_call.py && cd /app && OMEGA_PATCH_VERSION=3.5.414 python /tmp/service_call.py && grep -c "_life_key_ok" omega/api.py && grep -c "service:life" omega/api.py && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('api parses')"
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/fix33_catalog_price_guard.py" -o /tmp/fix33_catalog_price_guard.py \
  && cd /app && { OMEGA_API=/app/omega/api.py python /tmp/fix33_catalog_price_guard.py || { echo "--- fix33 failed ---"; cat /tmp/fix33_error.txt 2>/dev/null; exit 1; }; } \
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix33 parses')" \
  && python -c "import omega.api as _a;print('fix33 imports',_a.VERSION)" \
  && grep -c "_catalog_price_ok" omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.417.patch?v=419d" -o /tmp/417.patch \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.418-followup.patch?v=419d" -o /tmp/418.patch \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p1_health.diff?v=419d" -o /tmp/p1.diff \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p4_visitor_sign.py?v=419d" -o /tmp/p4.py \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p5_tool_quota_store.py?v=419d" -o /tmp/p5.py \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p6_neon_keepalive.diff?v=419d" -o /tmp/p6.diff \
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.417.patch" -o /tmp/417.patch \
+ && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.418-followup.patch" -o /tmp/418.patch \
+ && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.424-ctx-split.patch" -o /tmp/424.patch \
+ && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.425-guards.patch" -o /tmp/425.patch \
  && cd /app/omega && patch -p1 --dry-run < /tmp/417.patch && patch -p1 < /tmp/417.patch \
  && patch -p1 --dry-run < /tmp/418.patch && patch -p1 < /tmp/418.patch \
- && patch -p3 --dry-run < /tmp/p1.diff && patch -p3 < /tmp/p1.diff \
- && OMEGA_API=/app/omega/api.py python /tmp/p4.py \
- && OMEGA_API=/app/omega/api.py python /tmp/p5.py \
- && patch -p3 --dry-run < /tmp/p6.diff && patch -p3 < /tmp/p6.diff \
- && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.419"/' api.py \
- && grep -c "3.5.388-health-fast" api.py \
- && grep -c "_anon_sid_of" api.py \
- && grep -c "omega_tool_usage" api.py \
- && grep -c '"quota"' api.py \
- && grep -c "_NEON_POOL_MAX" api.py \
- && grep -c 'VERSION = "3.5.419"' api.py \
- && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.419')"
+ && patch -p1 --dry-run < /tmp/424.patch && patch -p1 < /tmp/424.patch \
+ && python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('424 tree md5',h);sys.exit(0 if h=='33b4fc0471e6de1fc2c987bda0397ba5' else 1)" \
+ && patch -p1 --dry-run < /tmp/425.patch && patch -p1 < /tmp/425.patch \
+ && python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('425 tree md5',h);sys.exit(0 if h=='885a1f4d63ed8d7cdd779630f64e6ba2' else 1)" \
+ && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.425"/' api.py \
+ && grep -c 'VERSION = "3.5.425"' api.py \
+ && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.425')"

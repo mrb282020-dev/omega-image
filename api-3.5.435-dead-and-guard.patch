@@ -1,0 +1,54 @@
+--- a/api.py
++++ b/api.py
+@@ -12277,6 +12277,24 @@
+         return a
+ 
+ 
++# 3.5.435 (Main 07:41): a dead answer is not only the exact fallback line. The turn that gave
++# up carried «مقدرتش أجيب إجابة كاملة، جرب تسأل بشكل تاني. من معرفتي، مش من بحث لحظي.» - the
++# dead line with a sentence welded on - and every exact-match check in the file read it as a
++# real answer. The phrase, wherever it sits, is the failure.
++_DEAD_MARKERS = ("مقدرتش أجيب إجابة كاملة", "جرب تسأل بشكل تاني", "جرّب تسأل بشكل تاني")
++
++
++def _gave_up_text(a) -> bool:
++    """True when this text is a gave-up answer, with or without a sentence after it."""
++    try:
++        s = str(a or "")
++        if _dead_answer(s):
++            return True
++        return any(_m in s for _m in _DEAD_MARKERS)
++    except Exception:  # noqa: BLE001 - a check never costs the reply
++        return False
++
++
+ def _dead_answer(a) -> bool:
+     """An answer that is really "no answer": empty, or one of the fallback lines.
+ 
+@@ -33889,7 +33907,7 @@
+         # that actually gave up. This is the one place the visitor's answer is final, so the
+         # count is real here: a dead answer leaves exactly one line, whatever path produced it.
+         try:
+-            if isinstance(resp, dict) and _dead_answer(resp.get("answer")):
++            if isinstance(resp, dict) and _gave_up_text(resp.get("answer")):
+                 _gave_up_log("final")
+         except Exception:  # noqa: BLE001 - a log line never costs the answer
+             pass
+@@ -43032,6 +43050,17 @@
+         # Replacing «نجيب محفوظ.» with the apology line threw away a correct answer: the rule
+         # is "never state it as sourced", not "never state it". Only an answer with nothing in
+         # it is refused.
++        # 3.5.435 (Main 07:41): a dead answer is not a short answer. It was hedged with the
++        # memory tag, so the product admitted it failed and then stamped a confidence line on
++        # the failure. A dead answer stays dead here; the apology path below owns it.
++        if _gave_up_text(s):
++            try:
++                logging.getLogger("omega.cards").warning(
++                    "person guard left a dead answer dead %s msg_len=%d",
++                    _evt("guard_person_dead", "WC027"), len(str(m or "")))
++            except Exception:  # noqa: BLE001
++                pass
++            return s
+         _words = [w for w in _re.sub(r"[\s.،,؛;:!?…\"'()\[\]]+", " ", s).split() if len(w) >= 2]
+         if _words:
+             _keep = s.strip()

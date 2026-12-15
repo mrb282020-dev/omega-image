@@ -1,4 +1,4 @@
-# version 3.5.455
+# version 3.5.454
 # Base is the LIVE image pinned by digest; every gate is computed from the bytes we serve.
 # 3.5.418 db355206 -> 424 -> 425 -> 426 -> stamp 3.5.426 = 06fa97d9 (deployed 426 bytes)
 # -> 427 -> 429 -> stamp 3.5.429 = dc803760 (deployed 429 bytes) -> 430 = 24c0a18e
@@ -105,9 +105,4 @@ RUN set -eux; cd /app/omega; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.454"/' api.py; \
     grep -c 'VERSION = "3.5.454"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.454')"; \
-    tree 33d5a74ae0d4991e11d5895cd64ec1d1; \
-    cd /app; fetch 449-hunk-petrol.diff d7f3d697b593c688d39d3b904eee183a; patch -p1 --dry-run < /tmp/449-hunk-petrol.diff; patch -p1 < /tmp/449-hunk-petrol.diff; cd /app/omega; tree 51803201295d51ce0e11af9f6ea9faa0; \
-    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.455"/' api.py; \
-    grep -c 'VERSION = "3.5.455"' api.py; \
-    python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.455')"; \
-    tree d4d86c1aab1540fc767042a9d85de2c4
+    tree 33d5a74ae0d4991e11d5895cd64ec1d1;

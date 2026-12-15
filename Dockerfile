@@ -66,7 +66,7 @@ RUN set -eux; cd /app/omega; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.442')"; \
     tree 3e9cd2c44742b40e0bf87500d3dde1f2; \
     cd /app; fetch READY-v2-on-442-p1.diff 9f7fc5d25ec08dd3ba4b7770a8e5c1b4; patch -p1 --dry-run < /tmp/READY-v2-on-442-p1.diff; patch -p1 < /tmp/READY-v2-on-442-p1.diff; cd /app/omega; tree badfa1705d4a6b2a0e4005543b0a73cd; \
-    fetch 444-combined.diff 5235a8f195a7039d225e95b8eff4ae3c; patch -p1 --dry-run < /tmp/444-combined.diff; patch -p1 < /tmp/444-combined.diff; cd /app/omega; tree 59da8dfbebf41e665e64d31e7b0971e9; \
+    cd /app; fetch 444-combined.diff 5235a8f195a7039d225e95b8eff4ae3c; patch -p1 --dry-run < /tmp/444-combined.diff; patch -p1 < /tmp/444-combined.diff; cd /app/omega; tree 59da8dfbebf41e665e64d31e7b0971e9; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.444"/' api.py; \
     grep -c 'VERSION = "3.5.444"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.444')"; \

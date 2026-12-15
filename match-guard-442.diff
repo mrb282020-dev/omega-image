@@ -1,0 +1,47 @@
+diff --git a/omega/api.py b/omega/api.py
+index 3bf054f..7d7da2f 100644
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -24386,6 +24386,30 @@ _SPORT_TEAMS = {
+ }
+ 
+ 
++def _sports_recency_ask(msg) -> bool:
++    """3.5.442 (Main 08:47): one club, a result word, and a day.
++
++    The result feed is the only path allowed to state a score. When the feed is down a search
++    summary answered a match score with a source card that carried no date, which is the one
++    failure the owner will not accept. This predicate names the ask only the feed may answer.
++    """
++    try:
++        low = str(msg or "")
++        if not _re.search("\u0645\u0627\u062a\u0634|\u0645\u0628\u0627\u0631\u0627\u0629|"
++                          "\u0646\u062a\u064a\u062c\u0629|\u0646\u062a\u064a\u062c\u0647|"
++                          "match|score|result", low):
++            return False
++        if not _re.search("\u0627\u0645\u0628\u0627\u0631\u062d|\u0623\u0645\u0633|"
++                          "\u0627\u0645\u0633|\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629|"
++                          "\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0647|"
++                          "\u062f\u0644\u0648\u0642\u062a\u064a|today|yesterday", low):
++            return False
++        teams = {_SPORT_TEAMS[_ar] for _ar in _SPORT_TEAMS if _ar in low}
++        return len(teams) == 1
++    except Exception:  # noqa: BLE001 - an unknown ask takes the old path
++        return False
++
++
+ def _sports_feed_line(msg):
+     """(answer, sources) for "last match of X" from the feed, or None when it cannot say."""
+     try:
+@@ -31055,6 +31079,11 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+     _lap("sports_feed")
+     if _sf is not None:
+         return _sf
++    # 3.5.442 (Main 08:47): the feed is the only source allowed to state a score. When it is
++    # down, a recency ask naming one club gets the approved refusal instead of a summary that
++    # carries a score and no date.
++    if _sports_recency_ask(msg):
++        return _sport_refusal(msg, []), []
+     _sp = _sports_answer(msg)
+     _lap("sports")
+     if _sp is not None:

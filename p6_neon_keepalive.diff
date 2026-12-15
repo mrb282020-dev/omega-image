@@ -1,0 +1,176 @@
+--- /tmp/tree/step0.py	2026-12-15 05:07:39.604371864 +0200
++++ /tmp/tree/api.py	2026-12-15 05:07:39.656468346 +0200
+@@ -1,4 +1,5 @@
+ import base64
++import http.client
+ import contextvars as _ctxvars
+ import html as _htmllib
+ import json
+@@ -29528,38 +29529,147 @@
+ _MEM = {"load_failed": False}
+ 
+ 
++# --- 3.5.390 (infra): the Neon HTTPS connection stays open between statements -------------
++# Measured 2026-12-14 on 3.5.388: one store round trip cost ~0.44s against a 0.09s no-store
++# floor (/secret/deadbeef 0.541s, /health two queries 0.96s). urllib opened a new TCP and TLS
++# session per statement, and the DSN is the pooled Neon endpoint in eu-central-1 while the
++# instance runs in the US, so every query paid a transatlantic handshake.
++# Acceptance after deploy: /secret/deadbeef under 0.15s, /health under 0.30s. If they do not
++# move, the endpoint refuses keep-alive and this comes out again.
++_NEON_LOCAL = threading.local()
++_NEON_POOL_LOCK = threading.Lock()
++_NEON_POOL_MAX = 16         # connections that may stay cached, in total, across threads
++# 16 because the request threadpool is larger than 8; past the cap a thread uses a one-off
++# connection and closes it, so the number of open sockets is bounded by this number and
++# not by the thread count. A thread that dies holds its slot, which is why the cap is a
++# ceiling on sockets rather than a promise of reuse for every thread.
++_NEON_IDLE_MAX = 240.0      # drop a cached connection older than this, before Neon does
++_NEON_POOL_N = 0
++_NEON_STATS = {"opened": 0, "reused": 0, "closed": 0, "retries": 0, "server_close": 0}
++
++
++def _neon_pool_stats() -> dict:
++    """What the pool is doing. For the owner's diagnostics, never for a public body."""
++    out = dict(_NEON_STATS)
++    out["cached"] = _NEON_POOL_N
++    out["cap"] = _NEON_POOL_MAX
++    return out
++
++
++def _neon_drop(why: str = "") -> None:
++    """Close this thread's cached connection, if any, and give its slot back."""
++    global _NEON_POOL_N
++    conn = getattr(_NEON_LOCAL, "conn", None)
++    _NEON_LOCAL.conn = None
++    _NEON_LOCAL.host = ""
++    _NEON_LOCAL.at = 0.0
++    if conn is None:
++        return
++    try:
++        conn.close()
++    except Exception:  # noqa: BLE001 - closing a dead socket is not an error
++        pass
++    with _NEON_POOL_LOCK:
++        _NEON_POOL_N = max(0, _NEON_POOL_N - 1)
++        _NEON_STATS["closed"] += 1
++    if why:
++        logging.getLogger("omega.mem").info("neon connection dropped: %s", why)
++
++
++def _neon_conn(host: str, timeout: float):
++    """(connection, reused, cached) for this thread. Never shares a socket between threads."""
++    global _NEON_POOL_N
++    conn = getattr(_NEON_LOCAL, "conn", None)
++    if conn is not None:
++        if getattr(_NEON_LOCAL, "host", "") != host:
++            _neon_drop("host changed")
++        elif (_time.time() - float(getattr(_NEON_LOCAL, "at", 0.0))) > _NEON_IDLE_MAX:
++            _neon_drop("idle")
++        else:
++            _NEON_STATS["reused"] += 1
++            return conn, True, True
++    conn = http.client.HTTPSConnection(host, timeout=timeout)
++    with _NEON_POOL_LOCK:
++        room = _NEON_POOL_N < _NEON_POOL_MAX
++        if room:
++            _NEON_POOL_N += 1
++    if room:
++        _NEON_LOCAL.conn = conn
++        _NEON_LOCAL.host = host
++        _NEON_LOCAL.at = _time.time()
++        _NEON_STATS["opened"] += 1
++        return conn, False, True
++    return conn, False, False
++
++
+ def _neon_sql(query: str, params=None):
+     """Run one SQL statement against the Neon Postgres over HTTPS.
+ 
+-    Neon answers plain JSON over HTTPS, so persistence needs no driver package and no
+-    change to the build image. Returns the parsed reply, or None when there is no store.
++    The connection is kept open between statements (3.5.390). Returns the parsed reply, or
++    None when there is no store.
+     """
+     import os as _os
+     dsn = (_os.environ.get("DATABASE_URL") or "").strip()
+     if not dsn:
+         _KV["err"] = "no DATABASE_URL"
+         return None
+-    try:
+-        host = dsn.split("@", 1)[-1].split("/")[0].split("?")[0]
+-        endpoint = "https://%s/sql" % host
+-        body = json.dumps({"query": query, "params": params or []}).encode("utf-8")
+-        req = urllib.request.Request(endpoint, data=body, method="POST", headers={
+-            "content-type": "application/json",
+-            "Neon-Connection-String": dsn,
+-            "user-agent": "OMEGA-AI/2.0",
+-        })
+-        with urllib.request.urlopen(req, timeout=12) as resp:  # noqa: S310 - fixed neon host
++    host = dsn.split("@", 1)[-1].split("/")[0].split("?")[0]
++    body = json.dumps({"query": query, "params": params or []}).encode("utf-8")
++    headers = {
++        "content-type": "application/json",
++        "Neon-Connection-String": dsn,
++        "user-agent": "OMEGA-AI/2.0",
++        "connection": "keep-alive",
++    }
++    for attempt in (1, 2):
++        conn, _reused, cached = _neon_conn(host, 12.0)
++        t0 = _time.time()
++        try:
++            conn.request("POST", "/sql", body=body, headers=headers)
++            resp = conn.getresponse()
++            raw = resp.read()
++            took = _time.time() - t0
++            status = int(getattr(resp, "status", 0) or 0)
++            cflag = str(resp.getheader("connection") or "").lower()
++            # A slow answer is often a dying connection; a Connection: close is explicit.
++            if "close" in cflag:
++                _NEON_STATS["server_close"] += 1
++                if _NEON_STATS["server_close"] == 1:
++                    logging.getLogger("omega.mem").warning(
++                        "neon answered Connection: close - keep-alive is refused by the endpoint")
++                if cached:
++                    _neon_drop("server close")
++            elif took > 12.0:
++                if cached:
++                    _neon_drop("slow")
++            elif cached:
++                _NEON_LOCAL.at = _time.time()
++            if status >= 500:
++                raise RuntimeError("neon http %d" % status)
+             _KV["ok"] = True
+             _KV["err"] = ""
+             _KV["mode"] = "neon-http"
+-            return json.loads(resp.read().decode("utf-8"))
+-    except Exception as exc:  # noqa: BLE001 - the app keeps working without the store
+-        _KV["ok"] = False
+-        _KV["err"] = repr(exc)[:200]
+-        logging.getLogger("omega.mem").info("neon sql failed: %r", exc)
+-        return None
+-
+-
++            return json.loads(raw.decode("utf-8"))
++        except Exception as exc:  # noqa: BLE001 - the app keeps working without the store
++            # Every exception path closes the socket, cached or one-off: a failing query must
++            # not leak a connection that only shows up under load.
++            if cached:
++                _neon_drop("exception")
++            if attempt == 1:
++                _NEON_STATS["retries"] += 1
++                continue
++            _KV["ok"] = False
++            _KV["err"] = repr(exc)[:200]
++            logging.getLogger("omega.mem").info("neon sql failed: %r", exc)
++            return None
++        finally:
++            # A one-off connection (past the cap) is closed as soon as its answer is read.
++            if not cached:
++                try:
++                    conn.close()
++                except Exception:  # noqa: BLE001
++                    pass
++    return None
+ def _mem_init() -> None:
+     _neon_sql("CREATE TABLE IF NOT EXISTS omega_kv (k text PRIMARY KEY, v text)")
+     _neon_sql("ALTER TABLE omega_kv ADD COLUMN IF NOT EXISTS updated timestamptz DEFAULT now()")

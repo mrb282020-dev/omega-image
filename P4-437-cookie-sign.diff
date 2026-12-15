@@ -1,0 +1,206 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -910,6 +910,20 @@
+     # a first-party cookie is that identity: it is minted here once, it carries nothing about
+     # the person, and it never stands in for a signed-in session.
+     try:
++        # 3.5.436-visitor-sign: a legacy id the store knows, or a forged/unknown value that was
++        # replaced, gets its signed cookie here. An absent cookie still mints below.
++        _reissue = str(getattr(request.state, "omega_anon_reissue", "") or "")
++        _raw_v = str(request.cookies.get(_ANON_COOKIE) or "")
++        if not _reissue and _raw_v:
++            try:
++                _sid_v, _state_v = _anon_verify(_raw_v)
++            except Exception:  # noqa: BLE001 - an unreadable cookie is not an identity
++                _sid_v, _state_v = "", "bad"
++            if _state_v != "signed":
++                _reissue = _anon_sid_of(request) or _anon_new_sid()
++        if _reissue:
++            resp.set_cookie(_ANON_COOKIE, _anon_sign(_reissue), max_age=int(VISITOR_COOKIE_MAXAGE),
++                            httponly=True, samesite="lax", secure=True)
+         if (not request.cookies.get(SESSION_COOKIE) and not request.cookies.get(_ANON_COOKIE)
+                 and str(request.url.path or "") in ("/", "/chat", "/api/webchat",
+                                             "/api/webchat/stream")):
+@@ -923,7 +937,7 @@
+             # had no lifetime of its own: it borrowed the quota window, which is a different
+             # question, so it gets VISITOR_COOKIE_MAXAGE and the quota keeps ANON_TURN_WINDOW.
+             _COOKIE_MAXAGE_INT = 1
+-            resp.set_cookie(_ANON_COOKIE, _vid, max_age=int(VISITOR_COOKIE_MAXAGE),
++            resp.set_cookie(_ANON_COOKIE, _anon_sign((_vid) or _anon_new_sid()), max_age=int(VISITOR_COOKIE_MAXAGE),
+                             httponly=True, samesite="lax", secure=True)
+     except Exception:  # noqa: BLE001 - a missing cookie must never fail a page
+         _guard_err("middleware:anon_cookie")
+@@ -9852,6 +9866,74 @@
+         return _secrets.token_urlsafe(18)[:32]
+     except Exception:  # noqa: BLE001 - a counter still works without a strong id
+         return "v%d" % int(_time.time() * 1000)
++
++
++# 3.5.436-visitor-sign (infra, 2026-12-15): the visitor id was whatever the client sent, so the daily allowance
++# reset by rotating the cookie. The id is signed now; an id minted before this change is accepted
++# once when the store already knows it, and replaced by a signed cookie.
++def _anon_sign(sid: str) -> str:
++    """The cookie value for a visitor id: <id>.<16 hex-ish chars of HMAC>."""
++    try:
++        _sid = str(sid or "")[:120]
++        _sec = _session_secret() or ""
++        if not _sec or not _sid:
++            return _sid
++        return _sid + "." + _sign(_sec, "anon:" + _sid)[:16]
++    except Exception:  # noqa: BLE001 - a cookie that cannot be signed is still a cookie
++        return str(sid or "")[:120]
++
++
++def _anon_verify(raw: str):
++    """(id, state) where state is 'signed', 'legacy' or 'bad'."""
++    try:
++        _raw = str(raw or "").strip()[:200]
++        if not _raw:
++            return "", "bad"
++        _sec = _session_secret() or ""
++        if not _sec:
++            return _raw[:120], "signed"
++        if "." in _raw:
++            _sid, _sig = _raw.rsplit(".", 1)
++            if _sid and hmac.compare_digest(_sig, _sign(_sec, "anon:" + _sid)[:16]):
++                return _sid[:120], "signed"
++            return "", "bad"
++        return _raw[:120], "legacy"
++    except Exception:  # noqa: BLE001 - an unreadable cookie is not an identity
++        return "", "bad"
++
++
++def _anon_known(sid: str):
++    """True when the store holds this visitor, False when it says no, None when it cannot say.
++
++    Three signals, because losing a visitor's memory is the one outcome this patch must never
++    cause: the guest message count, the tier key, and a row in omega_memory under "v:<id>".
++    None means the store could not answer, and the caller then keeps the old id.
++    """
++    if not sid:
++        return False
++    try:
++        n = _anon_msg_count(sid)
++    except Exception:  # noqa: BLE001
++        n = -1
++    if n is None or int(n) < 0:
++        return None
++    if int(n) > 0:
++        return True
++    try:
++        if str(_kv_get("tier:v:" + str(sid)[:118]) or "").strip():
++            return True
++    except Exception:  # noqa: BLE001
++        return None
++    try:
++        r = _neon_sql("SELECT 1 AS x FROM omega_memory WHERE client_id=$1 LIMIT 1",
++                      ["v:" + str(sid)[:118]])
++    except Exception:  # noqa: BLE001
++        return None
++    if r is None:
++        return None
++    if (r.get("rows") or []):
++        return True
++    return False
+ _anon_turns = {}
+ 
+ 
+@@ -9935,10 +10017,66 @@
+ 
+ 
+ def _anon_sid_of(request) -> str:
++    """The visitor id for this request, signed (3.5.436-visitor-sign).
++
++    A signed id is used as-is. An unsigned id the store knows is accepted once and a signed
++    replacement is issued, so no existing visitor loses their memory or their count. An
++    unsigned id the store does not know, or a forged signature, is replaced by a fresh signed
++    id. An unreadable store keeps the old id rather than losing a visitor's history.
++    Resolved once per request: the charge site and the handler both call this.
++    """
++    try:
++        done = str(getattr(request.state, "omega_anon_resolved", "") or "")
++        if done:
++            return done
++    except Exception:  # noqa: BLE001
++        pass
+     try:
+-        return str(request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++        raw = request.cookies.get(_ANON_COOKIE) or ""
++        raw = str(raw).strip()
+     except Exception:  # noqa: BLE001
+         return ""
++    sid, state = _anon_verify(raw)
++    if state == "signed":
++        out = sid
++    elif state == "legacy" and sid:
++        known = True
++        try:
++            known = _anon_known(sid)
++        except Exception:  # noqa: BLE001 - an unreadable store keeps the old id
++            known = None
++        if known is not False:
++            out = sid
++            try:
++                request.state.omega_anon_reissue = sid
++            except Exception:  # noqa: BLE001
++                pass
++        else:
++            out = _anon_new_sid()
++            try:
++                request.state.omega_anon_sid = out
++                request.state.omega_anon_reissue = out
++            except Exception:  # noqa: BLE001
++                pass
++    else:
++        out = ""
++        try:
++            out = str(getattr(request.state, "omega_anon_sid", "") or "")
++        except Exception:  # noqa: BLE001
++            out = ""
++        if not out:
++            out = _anon_new_sid()
++            try:
++                request.state.omega_anon_sid = out
++                if raw:
++                    request.state.omega_anon_reissue = out
++            except Exception:  # noqa: BLE001
++                pass
++    try:
++        request.state.omega_anon_resolved = out
++    except Exception:  # noqa: BLE001
++        pass
++    return out
+ 
+ 
+ # 3.4.436 (Main 16:00): who has already been shown the invitation to sign in.
+@@ -33660,7 +33798,7 @@
+         _v = str((request.scope or {}).get("omega_vid") or "").strip()[:120]
+         if _v:
+             return _v
+-        _v = str(request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++        _v = _anon_sid_of(request)   # 3.5.436-visitor-sign: the guest id is verified/signed
+         if _v:
+             request.scope["omega_vid"] = _v
+             return _v
+@@ -34503,8 +34641,8 @@
+     try:
+         if isinstance(resp, dict) and not _read_session(request) \
+                 and not _bearer_is_probe(request):
+-            _vid_c = str(getattr(request.state, "omega_anon_sid", "") or
+-                         request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++            _vid_c = (str(getattr(request.state, "omega_anon_sid", "") or "")
++                      or _anon_sid_of(request))
+             _a_c = str(resp.get("answer") or "").strip()
+             if _vid_c and _a_c and _a_c != _ANON_CAP_MSG.strip() and not _dead_answer(_a_c):
+                 _anon_charge(_vid_c)
+@@ -36476,8 +36614,8 @@
+     try:
+         # 3.5.354: the allowance and the memory count the same visitor. _mem_vid mints
+         # the id on the first message and publishes it for the cookie middleware.
+-        _vsid = _mem_vid(request) if _anon else str(
+-            request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++        # 3.5.436-visitor-sign: _mem_vid() keeps its branch; the cookie branch is verified/signed.
++        _vsid = _mem_vid(request) if _anon else _anon_sid_of(request)
+     except Exception:  # noqa: BLE001 - a missing id must never fail a turn
+         _guard_err("webchat:visitor_id")
+     now = _time.time()

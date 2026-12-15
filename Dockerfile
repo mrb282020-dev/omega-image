@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.414.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.415.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -11,7 +11,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates ffmpeg tesseract-ocr tesseract-ocr-ara libglib2.0-0 \
+ && apt-get install -y --no-install-recommends curl ca-certificates patch ffmpeg tesseract-ocr tesseract-ocr-ara libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/*
 
 # 1. the base application
@@ -526,3 +526,9 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && python -c "import ast;ast.parse(open('omega/api.py',encoding='utf-8').read());print('fix33 parses')" \
  && python -c "import omega.api as _a;print('fix33 imports',_a.VERSION)" \
  && grep -c "_catalog_price_ok" omega/api.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.415.patch" -o /tmp/415.patch \
+ && cd /app/omega && patch -p1 --dry-run < /tmp/415.patch && patch -p1 < /tmp/415.patch \
+ && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.415"/' api.py \
+ && grep -c "_is_project_quote_answer" api.py \
+ && grep -c 'VERSION = "3.5.415"' api.py \
+ && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses')"

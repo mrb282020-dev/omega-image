@@ -71,7 +71,7 @@ RUN set -eux; cd /app/omega; \
     grep -c 'VERSION = "3.5.444"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.444')"; \
     tree bbe54c644d9de6b8ba7a9d34740fd247; \
-    cd /app; fetch 445-on-444.diff 651920ded601372122c86020769395ff; patch -p1 --dry-run < /tmp/445-on-444.diff; patch -p1 < /tmp/445-on-444.diff; cd /app/omega; tree cdf7d384c3151359313520d4dea1b335; \
+    cd /app; fetch 445-on-444.diff 651920ded601372122c86020769395ff; patch -p1 --dry-run < /tmp/445-on-444.diff; patch -p1 < /tmp/445-on-444.diff; cd /app/omega; tree 009d93d53ef9217d551b8108d6b1de09; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.445"/' api.py; \
     grep -c 'VERSION = "3.5.445"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.445')"; \

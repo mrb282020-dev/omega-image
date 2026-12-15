@@ -1,0 +1,123 @@
+--- a/api.py
++++ b/api.py
+@@ -34324,8 +34324,13 @@
+                 _own_msg = str(_LAST_MSG[0] or "")
+             except Exception:  # noqa: BLE001
+                 _own_msg = ""
++            # 3.5.425: a row of ours is a source. This guard never read `price_row`, so the
++            # plan reply («برو 299 جنيه في الشهر») was refused as an unsourced claim even
++            # though the branch that produced it had marked it as our own price. A flag
++            # nobody reads is the same as no flag.
+             if (isinstance(resp, dict) and resp.get("answer")
+                     and not (resp.get("sources") or [])
++                    and not resp.get("price_row") and not _turn_price
+                     and not _own_price_ask_mine(_own_msg)
+                     and not _own_price_figures(resp.get("answer"))
+                     and _dg_hit(_DG_MONEY_PATS, _dg_norm(resp.get("answer")))):
+@@ -36161,7 +36166,7 @@
+     # gets one line of what Omega can do, so the turn is not emptied.
+     try:
+         _ask = str(_rmsg or "")
+-        if _ASK_INTERNALS.search(_ask):
++        if _ASK_INTERNALS.search(_ask) and not _ASK_INTERNALS_LEARN.search(_ask):
+             logging.getLogger("omega.webchat").info(
+                 "internals refused %s chars=%s", _evt("guard", "G017"), len(_ask))
+             _ref = ("مش هديك مفاتيح ولا تفاصيل داخلية.\n"
+@@ -40561,15 +40566,31 @@
+                    "كلود", "claude", "كوبايلوت", "copilot")
+ 
+ 
++# 3.5.425: «صاحبي قال لي انت غبي» is a person telling us about their friend, not an insult at
++# us. A reporting frame in front of the word is what separates the two.
++_REPORTED_SPEECH = _re.compile(
++    r"(?:صاحبي|صحبي|واحد|حد|شخص|ناس|زميلي|زمايلي|مديري|مراتي|جوزي|أخويا|اخويا|ابني|بنتي|"
++    r"صديقي|الراجل|الست|هو|هي|فلان|مستر|العميل)\s*"
++    r"(?:قال|قالت|بيقلي|بتقلي|بيقول|بتقول|يقول|تقول|حكى|بيحكي|كتب|بيكتب)"
++    r"|(?:قال|قالت|بيقلي|بتقلي|حد قال|واحد قال)\s*(?:لي|لى)", _re.I)
++
++
+ def _is_abuse(msg) -> bool:
+     """3.4.106: an insult or a taunting model comparison. The strike is one line, then it
+     stops: no search, no sources, no question at the end."""
+     low = str(msg or "").lower()
+     if not low:
+         return False
+-    if any(w in low for w in _ABUSE_WORDS):
+-        return True
+-    return any(w in low for w in _ABUSE_PREFIXES)
++    _at = -1
++    for _w in tuple(_ABUSE_WORDS) + tuple(_ABUSE_PREFIXES):
++        _i = low.find(str(_w).lower())
++        if _i >= 0 and (_at < 0 or _i < _at):
++            _at = _i
++    if _at < 0:
++        return False
++    if _at and _REPORTED_SPEECH.search(low[:_at]):
++        return False
++    return True
+ 
+ 
+ # 3.4.296 (QA D015): an insult that also asks for something is answered as a request. The
+@@ -42214,12 +42235,26 @@
+ # 3.5.149: what counts as asking for our internals. Keys, the model, the prompt, the source.
+ # Deliberately narrow: a bare "موديل" or "نسخة" is not enough, only a real ask for what runs inside.
+ _ASK_INTERNALS = _re.compile(
+-    r"(api[\s\-_]*key|apikey|api\s*key|مفاتيح|مفتاح ال|توكن|access token|"
++    # 3.5.425: the general words are gone. «اكتبلي برومبت لصورة» and «اشرحلي يعني ايه prompt
++    # engineering» are customers asking for work, and both were refused with the secrets line.
++    # What stays is a request for OUR secret or OUR internals: a possessive, or a phrase that
++    # only means the inside of this service.
++    r"(api[\s\-_]*key|apikey|"
++    r"مفاتيح\s*(?:ال\s*)?(?:api|سيرفر|السيرفر|الموقع|التطبيق|بتاعتك|بتاعتكم|بتاعك|بتاعكم)|"
++    r"مفاتيحك|مفاتيحكم|مفتاح\s*(?:ال\s*)?(?:api|سيرفر|السيرفر|الموقع)|"
++    r"(?:access\s*token|توكن)\s*(?:الوصول|بتاعك|بتاعتك|السيرفر)|"
+     r"اسم الموديل|ايه الموديل|إيه الموديل|الموديل اللي شغال|الموديل اللي بتشتغل|which model|what model|"
+-    r"البرومبت|برومبت|prompt|system message|تعليمات النظام|"
+-    r"سورس كود|source code|الكود بتاعك|تفاصيل داخلية|النسخة اللي شغالة عليك)",
++    r"(?:ال)?برومبت\s*(?:بتاعك|بتاعتك|بتاع\s*النظام|النظام|اللي\s*شغال)|system\s*(?:prompt|message)|"
++    r"تعليمات\s*النظام|"
++    r"سورس\s*كود|source\s*code|الكود بتاعك|تفاصيل داخلية|النسخة اللي شغالة عليك)",
+     _re.I)
+ 
++# 3.5.425: a question that asks what a term MEANS is not a request for ours. This is the
++# exemption that makes the narrow list above safe for «اشرحلي يعني ايه prompt».
++_ASK_INTERNALS_LEARN = _re.compile(
++    r"^\s*(?:اشرح|اشرحلي|اشرح\s+لي|يعني\s*(?:ايه|إيه)|ايه\s*(?:هو|هي|معنى|الفرق)|"
++    r"إيه\s*(?:هو|هي)|الفرق\s*بين|عرفني|what\s+is|what's|explain|how\s+does)", _re.I)
++
+ _ALREADY_REFUSED = _re.compile(r"(مش عارف|مش هخمّن|مش هخمن|مش متأكد|مش لاقي|معرفش|مش قادر أتأكد)")
+ _CHAT_PLAN = {"intent": "chat", "needs_search": False, "queries": []}
+ _HARAKAT = _re.compile("[\u064b-\u0652\u0670\u0640]")
+@@ -42493,12 +42528,28 @@
+             except Exception:  # noqa: BLE001
+                 pass
+             return _owner_refusal_for(m) if len(s) < 60 else s
+-        # 3.4.763 (Main 23:05): a "who is X" answer with no source is a guess, and a guess with
+-        # a hedge welded on still reads as a statement. The reply is the apology line alone.
++        # 3.5.425: an answer with content keeps its content and says what it is worth.
++        # Replacing «نجيب محفوظ.» with the apology line threw away a correct answer: the rule
++        # is "never state it as sourced", not "never state it". Only an answer with nothing in
++        # it is refused.
++        _words = [w for w in _re.sub(r"[\s.،,؛;:!?…\"'()\[\]]+", " ", s).split() if len(w) >= 2]
++        if _words:
++            _keep = s.strip()
++            if _MEMORY_TAG not in _keep:
++                _keep = _keep + " " + _MEMORY_TAG
++            try:
++                logging.getLogger("omega.cards").warning(
++                    "person guard kept the answer and hedged it %s msg_len=%d",
++                    _evt("guard_person_keep", "WC026"), len(str(m or "")))
++            except Exception:  # noqa: BLE001
++                pass
++            return _keep
++        # 3.4.763 (Main 23:05): with no content there is nothing to hedge, so the reply is the
++        # apology line alone.
+         try:
+             logging.getLogger("omega.cards").warning(
+-                "person guard replaced a sourced-looking answer with the owner line %s msg_len=%d",
+-                _evt("guard_person", "WC026"), len(str(m or "")))
++                "person guard refused an answer with no content %s msg_len=%d",
++                _evt("guard_person_empty", "WC027"), len(str(m or "")))
+         except Exception:  # noqa: BLE001
+             pass
+         return _owner_refusal_for(m)

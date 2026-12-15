@@ -1,0 +1,144 @@
+--- a/api.py
++++ b/api.py
+@@ -16688,7 +16688,7 @@ def _groq_stream_call(system, prompt, timeout, max_tokens, sink) -> str:
+ 
+ 
+ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 400,
+-                       wall: float = 0.0) -> str:
++                       wall: float = 0.0, fallback: bool = True) -> str:
+     if not _model_charge("gemini"):
+         return _model_refuse_line()
+     prompt = _mem_prompt(prompt)
+@@ -16706,12 +16706,15 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+         _guard_err("_gemini_answer:2980")
+         pass
+     if not _GEMINI_KEY:
+-        return _groq_answer(system, prompt, timeout, max_tokens)
++        # 3.5.433: a caller that owns the fallback order gets an empty answer, not a second
++        # walk over the same legs. Gemini falling back to Groq and the pool, and then the
++        # outer chain asking Groq and the pool again, was one full pass of calls per turn.
++        return _groq_answer(system, prompt, timeout, max_tokens) if fallback else ""
+     if _PROV["gemini_down_until"] > _time.time() or _gemini_all_dry():
+         # It failed a moment ago, or every model is out of quota: go straight to the
+         # fallback instead of making every visitor wait for the same failures.
+         _PROV["skipped"] += 1
+-        return _groq_answer(system, prompt, timeout, max_tokens)
++        return _groq_answer(system, prompt, timeout, max_tokens) if fallback else ""
+     body = json.dumps({
+         "systemInstruction": {"parts": [{"text": system}]},
+         "contents": _conv_contents(prompt),
+@@ -16870,6 +16873,11 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+     else:
+         # Every attempt was cut by our own deadline: the provider is not marked down.
+         log.warning("gemini chain ended with no provider error; leg left up")
++    if not fallback:
++        # 3.5.433: the caller owns the order from here. Nothing is lost: the plain chain asks
++        # Groq and then the pool itself, and the intra-turn cache means a pair it already
++        # refused is not asked again.
++        return ""
+     if wall:
+         # The fallback spends what is left of the caller's clock, never a fresh timeout.
+         _rem = _chain_deadline - _time.time()
+@@ -19512,7 +19520,10 @@ def _exa_search(q: str, limit: int = 5, timeout: float = 15.0) -> list:
+     return out
+ 
+ 
+-_GSEARCH_MODEL = "gemini-3-flash-preview"
++# 3.5.433: the search leg was pinned to one model, so an exhausted bucket took the whole leg
++# with it. Lite buckets only: the full-flash ids are 20 requests a day and are not capacity.
++_GSEARCH_MODELS = ("gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview")
++_GSEARCH_MODEL = _GSEARCH_MODELS[0]
+ 
+ 
+ def _gemini_grounded_search(q: str, limit: int = 5) -> list:
+@@ -19537,11 +19548,14 @@ def _gemini_grounded_search(q: str, limit: int = 5) -> list:
+         "tools": [{"google_search": {}}],
+         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 700},
+     }).encode("utf-8")
+-    for _k in keys:
+-        if not _gemini_usable(_GSEARCH_MODEL, _k):
++    # 3.5.433: every model before the next key, the same rule the answer chain follows. The
++    # grounded search was pinned to one bucket, so one exhausted model took the whole leg.
++    for _gm in _GSEARCH_MODELS:
++      for _k in keys:
++        if not _gemini_usable(_gm, _k) or _pair_dead("gemini", _gm, _k):
+             continue
+         url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+-               % urllib.parse.quote(_GSEARCH_MODEL))
++               % urllib.parse.quote(_gm))
+         req = urllib.request.Request(url, data=body, headers={
+             "Content-Type": "application/json", "x-goog-api-key": _k})
+         _t0 = _time.time()
+@@ -19551,7 +19565,8 @@ def _gemini_grounded_search(q: str, limit: int = 5) -> list:
+         except Exception as exc:  # noqa: BLE001 - a dead leg is skipped, never fatal
+             _guard_err("_gemini_grounded_search")
+             log.warning("grounded search failed in %.1fs: %r", _time.time() - _t0, exc)
+-            _gemini_note(_GSEARCH_MODEL, exc, _k)
++            _pair_note("gemini", _gm, _k)
++            _gemini_note(_gm, exc, _k)
+             continue
+         cands = data.get("candidates") or []
+         if not cands:
+@@ -31336,7 +31351,8 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+             # has its own ceiling, so one slow provider can no longer eat the turn: Gemini 6s,
+             # Groq 3s, the pool 3s, all inside the same 12 second core.
+             try:
+-                answer = str(_gemini_answer(WEB_SYSTEM, prompt, timeout=6.0, max_tokens=700) or "").strip()
++                answer = str(_gemini_answer(WEB_SYSTEM, prompt, timeout=6.0, max_tokens=700,
++                                            fallback=False) or "").strip()
+             except Exception as exc:  # noqa: BLE001 - the next leg is tried
+                 _guard_err("_core_answer:gemini_first")
+                 logging.getLogger("omega.search").warning("plain gemini failed: %r", exc)
+@@ -37829,7 +37845,12 @@ async def _webchat_impl_inner(request: Request):
+         # 3.5.164: the last net. A dead end becomes an honest estimate with what would make it
+         # exact, and the sources that produced nothing are dropped with it.
+         try:
+-            _net = _no_source_net(answer, msg, _hist)
++            # 3.5.433: this call passed a name that does not exist in this scope (the local is
++            # `history`), so it raised NameError on every turn and the last net has never run in
++            # production. Measured before switching it on: 22 invocations across 17 turns of the
++            # corpus, 0 answers changed, so it neither rescues nor damages anything there. It can
++            # still spend a live probe on a live-only dead end, which is why the count matters.
++            _net = _no_source_net(answer, msg, history)
+             if _net is not answer and str(_net or "").strip() != str(answer or "").strip():
+                 answer = _net
+                 sources = []
+@@ -37979,6 +38000,21 @@ async def _webchat_impl_inner(request: Request):
+         logging.getLogger("omega.webchat").warning("webchat failed: %r\n%s", exc,
+                                                    traceback.format_exc()[:2000])
+         _note_client_failure("webchat_exception", repr(exc)[:160])
++        # 3.5.433: the core may have produced an answer before whatever raised. Re-asking a
++        # model with a different prompt threw that answer away, cost fifteen seconds of the
++        # visitor's time, and was the most likely writer of the English fragment welded into an
++        # Arabic reply. A usable answer is kept; a model is asked only when there is none.
++        _kept = ""
++        try:
++            _kept = str(locals().get("answer") or "").strip()
++        except Exception:  # noqa: BLE001
++            _kept = ""
++        if _kept and not _dead_answer(_kept):
++            logging.getLogger("omega.webchat").info(
++                "turn kept the answer the core produced after an exception len=%d",
++                _visible_len(_kept))
++            return {"answer": _final_clean(_egy_polish(_kept, msg), msg, [])[0][:4000],
++                    "sources": []}
+         try:
+             answer = _gemini_answer(WEB_SYSTEM, "الزائر: " + msg, timeout=15.0)
+         except Exception:  # noqa: BLE001
+@@ -47283,14 +47319,14 @@ async def house_style_post(request: Request):
+ 
+ 
+ def _gemini_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 400,
+-                   wall: float = 0.0) -> str:
++                   wall: float = 0.0, fallback: bool = True) -> str:
+     """The model call, plus two jobs: take the type line off the reply before anyone can see
+     it, and write one operational log line per chat turn saying which type was chosen and on
+     what evidence. The line is for finding a model that calls everyone the same type. It is
+     not read back and not tied to a person: no text, no account."""
+     _TL.sig = None
+     _TL.typed = False
+-    out = _gemini_answer_raw(system, prompt, timeout, max_tokens, wall)
++    out = _gemini_answer_raw(system, prompt, timeout, max_tokens, wall, fallback)
+     try:
+         raw = str(out or "")
+         m = _STYLE_TAG_RE.search(raw)

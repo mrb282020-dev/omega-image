@@ -22,13 +22,28 @@ _ALREADY = "_life_key_ok" in src
 HELPER = '''
 
 def _life_key_ok(request) -> bool:
-    """3.5.410: is this the OMEGA LIFE backend, presenting the shared service key?"""
+    """3.5.410/3.5.416: is this the OMEGA LIFE backend, presenting the shared service key?
+
+    Two shapes are accepted because the client already existed: the explicit
+    x-omega-life-key header, and an ordinary "Authorization: Bearer <key>", which is what
+    the OMEGA LIFE backend sends. Both are compared in constant time against the value in
+    OMEGA_LIFE_SHARED_KEY; with no value set neither shape is accepted.
+    """
     try:
         _env = str(os.environ.get("OMEGA_LIFE_SHARED_KEY") or "").strip()
-        _hdr = str(request.headers.get("x-omega-life-key") or "").strip()
-        if not (_env and _hdr):
+        if not _env:
             return False
-        return bool(_hmac.compare_digest(_env, _hdr))
+        _cands = []
+        _hdr = str(request.headers.get("x-omega-life-key") or "").strip()
+        if _hdr:
+            _cands.append(_hdr)
+        _auth = str(request.headers.get("authorization") or "").strip()
+        if _auth[:7].lower() == "bearer ":
+            _cands.append(_auth[7:].strip())
+        for _c in _cands:
+            if _c and _hmac.compare_digest(_env, _c):
+                return True
+        return False
     except Exception:  # noqa: BLE001 - a broken check is simply not a keyed caller
         return False
 '''

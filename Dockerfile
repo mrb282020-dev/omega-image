@@ -532,3 +532,4 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && grep -c "_is_project_quote_answer" api.py \
  && grep -c 'VERSION = "3.5.415"' api.py \
  && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses')"
+RUN cd /app/omega && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.416"/' api.py && grep -c 'VERSION = "3.5.416"' api.py && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.416')"

@@ -1,0 +1,36 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -43538,7 +43538,12 @@
+         return True
+     if kind == "market":
+         return False   # gold, currency, exchange rates: a market figure with a source is right
+-    return bool(_PRICE_MONEY.search(str(ans or "")))
++    # 3.5.446: the fall-through judged the answer's words with no regard for the question.
++    # "ازاي اكبر قناتي على يوتيوب" names no service and no price, and an answer that carried a
++    # cost per view («سعر الإعلان يبدأ من ... دولار») beside a source was replaced whole by the
++    # price-list refusal. The list rule protects his prices on a price question; a turn that
++    # asks for no price has no list price in it to protect.
++    return bool(kind) and bool(_PRICE_MONEY.search(str(ans or "")))
+ 
+ 
+ def _phone_digits(run):
+@@ -47550,6 +47555,10 @@
+                     logging.getLogger("omega.core").info(
+                         "file answer in code: %s", str(_ft)[:80])
+                     return _ft, []
++    # 3.5.443: the price guard reads this turn's own words. _mem_prompt prepends the stored
++    # transcript and the memory block, so a price word from an earlier turn could turn a
++    # question that names no service and no price into a service question.
++    _msg_turn = str(msg or "")
+     msg = _mem_prompt(msg)
+     # 3.4.171: the facts about this user ride along with the question itself, so every
+     # provider in the chain sees them, not only the one whose helper builds the system prompt.
+@@ -47603,7 +47612,7 @@
+         # 3.4.203: a refusal arrived wearing six source cards, which says the opposite of
+         # what happened. A refusal carries no sources.
+         srcs = []
+-    if srcs and _price_from_web(msg, ans):
++    if srcs and _price_from_web(_msg_turn, ans):
+         logging.getLogger("omega.price").warning("web price blocked %s", _evt("price_web", "PR001"))
+         ans, srcs = _PRICE_UNKNOWN, []
+     if hist and nofile and _DENY_PRIOR.search(str(ans or "")):

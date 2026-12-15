@@ -1,0 +1,68 @@
+# base: 3.5.438 deployed, md5 86cd8df48631a2ec01e9e9ddf7349520 (3482426 bytes)
+--- a/api.py
++++ b/api.py
+@@ -2236,7 +2236,8 @@
+ _MEM_PATTERNS = (
+     ("name", r"(?:اسمي|أنا اسمي|انا اسمي|my name is|i am called)\s+([^\n.!?؟،,]{2,40})"),
+     ("job", r"(?:بشتغل|أنا بشتغل|انا بشتغل|شغلتي|my job is|i work as|i work at|i work in)\s+([^\n.!?؟،,]{2,60})"),
+-    ("city", r"(?:ساكن في|ساكنة في|أنا من|انا من|i live in|i'm from|i am from)\s+([^\n.!?؟،,]{2,40})"),
++    ("city", r"(?:ساكن في|ساكنة في|عايش في|عايشة في|بعيش في|بسكن في|أعيش في|أنا من|انا من"
++             r"|i live in|i live at|i'm from|i am from)\s+([^\n.!?؟،,]{2,40})"),
+     ("like", r"(?:بحب|أنا بحب|انا بحب|بفضل|أفضل|i like|i love|i prefer)\s+([^\n.!?؟،,]{2,60})"),
+     ("want", r"(?:عايز|عاوز|محتاج|محتاجة|i want|i need)\s+([^\n.!?؟،,]{2,60})"),
+ )
+@@ -2542,7 +2543,7 @@
+     return prompt
+ 
+ 
+-_PERSONAL_ASK = re.compile(r"(اسمي|اسمى|بحب|بفضل|بشتغل|شغلتي|ساكن|مشروبي|مفضلي|مفضلتي|"
++_PERSONAL_ASK = re.compile(r"(اسمي|اسمى|بحب|بفضل|بشتغل|شغلتي|ساكن|عايش|عايشة|بعيش|بسكن|مشروبي|مفضلي|مفضلتي|"
+                            r"أنا مين|انا مين|مين انا|مين أنا|my name|my job|my favourite|my favorite|"
+                            r"about me)", re.I)
+ _MEM_REMEMBER = ("افتكر إن", "افتكر ان", "افتكر انك", "احفظ إن", "احفظ ان", "خلي بالك إن",
+@@ -2580,6 +2581,16 @@
+         return None
+     key = "note:" + _mem_slug(rest)[:40]
+     n = _mem_save(cid, {key: rest}, source="remember")
++    # 3.5.439 (Main 08:15): «حفظتها» is a promise about the next turn, so the read is what it
++    # checks. The insert's row count says a row landed; it does not say the next turn can find
++    # it, and a product that says «حفظتها» and did not is the one failure this path must not
++    # have. One read-back, on the same identity, before the sentence.
++    if n:
++        try:
++            if key not in [str(_k) for _k, _v in _mem_load(cid)]:
++                n = 0
++        except Exception:  # noqa: BLE001 - a read that fails is not proof of a write
++            n = 0
+     if n:
+         try:
+             _tw = _TURN.get()
+@@ -37387,7 +37398,10 @@
+     if _mem_recall(_rmsg):
+         # 3.4.260: this used to answer "معنديش حاجة محفوظة" whenever the browser sent no
+         # history, whatever the store held. Recall reads the store, not the browser.
+-        _facts0 = _mem_load(_me_sub) if (_me_sub and _hist_sid) else []
++        # 3.5.439 (Main 08:15): this required a session id, and a client that sends none (the
++        # app, the API, a fresh chat) got «معنديش حاجة محفوظة عن ده» while the store held the
++        # row. The identity is the key; the session id is only how history is filed.
++        _facts0 = _mem_load(_me_sub) if _me_sub else []
+         # 3.4.262: the list repeated itself and carried fragments ("الشاي بالنعناع" next to
+         # "ي بحب الشاي بالنعناع"). A shorter value that sits inside a longer one is dropped,
+         # and a longer one replaces a shorter one it contains.
+@@ -42822,7 +42836,7 @@
+ 
+ 
+ _MEM_RECALL = _re.compile(r"(فاكر|فاكرا|فاكراه|افتكر|افتكرت|تفتكر|بتفتكر|هتفتكر|فكرني|فكرتك|قلتلك|اللي قلت)")
+-_MEM_RECALL_Q = _re.compile(r"(?:(?:اسم|أسماء|مين)\s+(?:كلبي|الكلب|قطي|القط|ابني|بنتي|مراتي|جوزي|بيتي|شغلي|مشروعي)|(?:كلبي|الكلب|قطي|بيتي|شغلي|مشروعي)\s*(?:اسمه|اسمها)?\s*(?:ايه|إيه|فين|كام)|(?:بحب|باحب)\s+(?:ايه|إيه))")
++_MEM_RECALL_Q = _re.compile(r"(?:(?:اسم|أسماء|مين)\s+(?:كلبي|الكلب|قطي|القط|ابني|بنتي|مراتي|جوزي|بيتي|شغلي|مشروعي)|(?:كلبي|الكلب|قطي|بيتي|شغلي|مشروعي)\s*(?:اسمه|اسمها)?\s*(?:ايه|إيه|فين|كام)|(?:بحب|باحب)\s+(?:ايه|إيه)|(?:عايش|عايشة|بعيش|بسكن|ساكن|ساكنة)\s*(?:فين|ايه|إيه|ف|في))")
+ 
+ 
+ def _mem_recall(msg) -> bool:
+@@ -42836,6 +42850,7 @@
+     if not (_MEM_RECALL.search(m) or _MEM_RECALL_Q.search(m)):
+         return False
+     return any(w in m for w in ("اسم", "بحب", "قلتلك", "اللي قلت", "عنّي", "عني", "بيتي", "شغلي",
++                                "عايش", "ساكن",
+                                 "كلبي", "ابني", "بنتي", "مراتي", "جوزي", "مشروعي"))
+ 
+ 

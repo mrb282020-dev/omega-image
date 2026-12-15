@@ -1,0 +1,235 @@
+--- a/api.py
++++ b/api.py
+@@ -12541,7 +12541,9 @@
+      "التحقق من الملكية.",
+      "line": "فحص أمان الموقع جوه خطة أعمال: فحص سلبي بيقرا اللي الموقع بيعلنه بنفسه، وفحص "
+      "كامل على الدومينات اللي تثبت إنها بتاعتك، وتقرير عربي بالنتيجة. مش اختبار اختراق.",
+-     "words": ("فحص ثغرات", "فحص الثغرات", "فحص امني", "فحص أمني", "ثغرات"),
++     # 3.5.415: «بكام الفحص؟» is the scan. Without the bare word the row never matched and the
++     # question went to a web price for the word.
++     "words": ("فحص ثغرات", "فحص الثغرات", "فحص امني", "فحص أمني", "ثغرات", "الفحص"),
+      "order": "", "kind": "plan"},
+ )
+ 
+@@ -36581,7 +36583,13 @@
+         # 25s in the model legs; failing closed to a price answer is the rule, not a patch.
+         try:
+             _low_p = str(msg or "").lower()
+-            if _price_word(_low_p) and any(w in _low_p for w in _SERVICE_WORDS):
++            # 3.5.415: a price question about work of ours never ends in a no-source refusal.
++            # What the table does not carry is quoted after the brief. A live topic (a currency,
++            # gold, a match, the weather) keeps its own path, and so does a product we do not
++            # sell: those are answered from a source, not from here.
++            if _price_word(_low_p) and _live_topic(msg) < 0 and (
++                    _own_service_named(_low_p)
++                    or any(w in _low_p for w in _OWN_PRICE_NOUNS)):
+                 _fa1 = _free_service_answer(msg)
+                 if _fa1:
+                     return {"answer": _fa1, "sources": [], "seconds": 0, "price_row": True}
+@@ -36591,7 +36599,7 @@
+                 logging.getLogger("omega.price").info(
+                     "price ask with no table row: quote line %s msg_len=%d",
+                     _evt("price_fallback", "PR002"), len(str(msg or "")))
+-                return {"answer": "السعر بيتحدد بعد ما نفهم الشغل.",
++                return {"answer": _NO_ROW_PRICE_LINE,
+                         "sources": [], "seconds": 0, "price_row": True}
+         except Exception:  # noqa: BLE001 - the rule never blocks a reply
+             _guard_err("webchat:price_class")
+@@ -38059,6 +38067,17 @@
+     two sources with different prices are reported as a range with the lowest named - one number
+     from one page is not an answer.
+     """
++    # 3.5.415: a price of ours never comes off a shop page. Live on 3.5.414, «بكام الفحص؟» was
++    # answered «على جوميا مصر النهاردة: أقل سعر ظاهر لـ «الفحص» 1,102 جنيه» - a competitor's
++    # price for a word, where the scan row belongs. A message that names one of our services is
++    # answered from our tables, never from what a page happens to charge for the same word.
++    try:
++        if _own_service_named(msg):
++            logging.getLogger("omega.core").info(
++                "price row rejected reason=own_service msg_len=%d", len(str(msg or "")))
++            return ""
++    except Exception:  # noqa: BLE001 - a guard never fails a reply
++        pass
+     _tk = [t for t in _q_tokens(msg) if not t.isdigit()]
+     # 3.5.252 (Main 23:52): the name in the answer dropped the model number - «أسعار
+     # «ايفون»» instead of «ايفون 15» - because the digits were removed for matching and the
+@@ -38256,7 +38275,12 @@
+         if not a.strip() or srcs:
+             return a
+         parts = _re.split(r"(?<=[.!?\u061f\n])\s+", a)
+-        keep = [p for p in parts if p.strip() and not _CARD_PROMISE.search(p)]
++        # 3.5.415: the owner's own price sentence is not a promise about a card. «بكام كارت
++        # شخصي؟» lost its first sentence here - «الكارت» in the answer matched the card pattern -
++        # and the half-sentence left behind was then read as an answer that dodged the figure.
++        keep = [p for p in parts
++                if p.strip() and not (_CARD_PROMISE.search(p)
++                                      and not _is_own_price_sentence(p))]
+         out = " ".join(keep).strip()
+         return out or a
+     except Exception:  # noqa: BLE001 - a net never costs a reply
+@@ -39248,7 +39272,12 @@
+             # one ask, no numbered parts.
+             _m2 = str(msg or "")
+             _multipart = bool(_re.search(r"(?:^|\s)(?:١|٢|٣|1\.|2\.|3\.)\s", _m2)) or _m2.count("\n") >= 2
+-            _nf = None if (_multipart or len(_m2) > 90) else _number_missing(msg, _a)
++            # 3.5.415: the per-project sentence is the answer to a price question about a
++            # project service, not an answer that dodged the figure. The figure guard turned it
++            # into «مش لاقي الرقم اللي سألت عنه في المصدر», which the no-source net then carried
++            # into a live probe and the refusal above.
++            _nf = None if (_multipart or len(_m2) > 90
++                           or _is_project_quote_answer(msg, _a)) else _number_missing(msg, _a)
+             if _nf:
+                 logging.getLogger("omega.style").warning(
+                     "answer did not carry the asked figure %s", _evt("answer_no_figure", "WC030"))
+@@ -39797,9 +39826,102 @@
+ _PROJECT_PRICE_Q = ("بكام", "السعر", "سعر", "كام", "تكلفة", "تكلفه", "عرض سعر", "أسعار",
+                     "اسعار", "price", "cost", "تكلفتها", "سعرها", "سعره")
+ _PROJECT_SERVICES = ("لوجو", "لوجوهات", "شعار", "logo", "هوية بصرية", "هويه بصريه",
++                     # 3.5.415: the same service with the definite article, which is how the
++                     # question is normally typed («بكام الهوية البصرية؟»).
++                     "الهوية البصرية", "الهويه البصريه",
++                     # 3.5.415: design work a client asks for that no catalogue row carries.
++                     # «بكام موشن جرافيك؟» was answered «محتاج أشوف المصدر، مش هخمّن» on the live
++                     # site: the question went to a model leg and the no-source net refused it.
++                     # These are quoted per project like the rows above, so they get that
++                     # sentence and ask for the brief instead of turning a sale away.
++                     "موشن جرافيك", "موشن", "انفوجرافيك", "إنفوجرافيك", "دليل ألوان",
++                     "باليت ألوان", "باليت", "براند", "كارت شخصي", "3d", "لاندنج بيدج",
++                     "لاندنج",
+                      "موقع شركة", "موقع للشركة", "موقع ويب", "موقع الكتروني", "موقع إلكتروني",
+                      "الموقع", "موقع")
+ 
++# 3.5.415: the rows that are quoted per project print one sentence. A project service the
++# catalogue has no row for gets the same sentence, naming the service the client asked about.
++# Measured on 3.5.414: «عايز هوية بصرية بكام؟» left this path, waited on a live probe and came
++# back «محتاج أشوف المصدر، مش هخمّن» after fifteen seconds, while «عايز موقع شركة بكام؟» printed
++# «سعر موقع الشركة بيتحدد حسب المشروع…» at once. The sentence is the catalogue's own template
++# for a quoted row; no figure and no model are involved.
++_PROJECT_QUOTE_TPL = ("سعر %s بيتحدد حسب المشروع، ومش ثابت. ابعتلي اللي محتاجه وأنا أرتّبلك "
++                      "عرض سعر.")
++# The project services in _PROJECT_SERVICES that no catalogue row carries, and how the sentence
++# names each one. Anything else falls back to the pricing page's own project line.
++_PROJECT_QUOTE_NAMES = (
++    ("هوية بصرية", "الهوية البصرية"), ("هويه بصريه", "الهوية البصرية"),
++    ("الهوية البصرية", "الهوية البصرية"), ("الهويه البصريه", "الهوية البصرية"),
++    ("دليل ألوان", "دليل الألوان"), ("باليت ألوان", "الباليت"), ("باليت", "الباليت"),
++    ("موشن جرافيك", "الموشن جرافيك"), ("موشن", "الموشن جرافيك"),
++    ("انفوجرافيك", "الإنفوجرافيك"), ("إنفوجرافيك", "الإنفوجرافيك"),
++    ("كارت شخصي", "الكارت الشخصي"), ("لاندنج بيدج", "اللاندنج بيدج"),
++    ("لاندنج", "اللاندنج بيدج"), ("براند", "البراند"), ("شعار", "الشعار"),
++    ("3d", "التصميم ثلاثي الأبعاد"))
++
++# 3.5.415: the answer to a price question about a service the table does not carry at all. It
++# is a line of the owner's, not a refusal, and it carries no figure on purpose.
++_NO_ROW_PRICE_LINE = "السعر بيتحدد بعد ما نفهم الشغل."
++# Words that name work of ours even when the catalogue has no row for it. The catch-all below
++# answers a price question that carries one of them from _NO_ROW_PRICE_LINE.
++_OWN_PRICE_NOUNS = ("صورة", "صور", "رسمة", "رسم", "بروشور", "كارت", "موشن", "جرافيك",
++                    "انفوجرافيك", "إنفوجرافيك", "باليت", "لاندنج", "3d", "براند")
++
++
++def _is_own_price_sentence(s) -> bool:
++    """True for one of the owner's own price sentences: a quote line, or the no-row line."""
++    _s = str(s or "")
++    return ("بيتحدد حسب المشروع" in _s or "عرض سعر لكل مشروع" in _s
++            or _s.strip() == _NO_ROW_PRICE_LINE)
++
++
++def _project_quote_sentence(msg) -> str:
++    """The per-project sentence for the project service this message names."""
++    try:
++        low = str(msg or "").lower()
++        for _w, _name in _PROJECT_QUOTE_NAMES:
++            if _w in low:
++                return _PROJECT_QUOTE_TPL % _name
++    except Exception:  # noqa: BLE001 - a table lookup never fails a reply
++        pass
++    return _PROJECT_QUOTE_LINE
++
++
++def _is_project_quote_answer(msg, ans) -> bool:
++    """True when this answer is the per-project sentence, for a project service price ask."""
++    try:
++        _a = str(ans or "")
++        _m = str(msg or "").lower()
++        if not _a.strip() or not _m:
++            return False
++        if not any(w in _m for w in _PROJECT_SERVICES):
++            return False
++        if not any(w in _m for w in _PROJECT_PRICE_Q):
++            return False
++        return "عرض سعر لكل مشروع" in _a or "بيتحدد حسب المشروع" in _a
++    except Exception:  # noqa: BLE001 - a guard never fails a reply
++        return False
++
++
++def _own_service_named(msg) -> bool:
++    """True when the message names a service we sell. A price of ours is never a web price."""
++    try:
++        low = str(msg or "").lower()
++        if not low:
++            return False
++        for _r in SERVICE_CATALOG:
++            if str(_r.get("name") or "").lower() in low:
++                return True
++            if any(str(_w).lower() in low for _w in (_r.get("words") or ())):
++                return True
++        if any(w in low for w in _SERVICE_WORDS):
++            return True
++        return any(w in low for w in _PROJECT_SERVICES)
++    except Exception:  # noqa: BLE001 - a guard never fails a reply
++        return False
++
++
+ # 3.4.944 (Main 21:19, Omar's call «لا خليهم مجانا»): these four are free now, so they leave
+ # the paid table entirely. A free service keeps its own map: a price question about one of
+ # them is answered plainly here, and never falls through to a figure or to a refusal.
+@@ -40340,6 +40462,11 @@
+             return ""
+     # 3.4.594: a project service is quoted per project. No figure, in any wording.
+     if any(w in low for w in _PROJECT_PRICE_Q) and any(w in low for w in _PROJECT_SERVICES):
++        # 3.5.415: a project service with no catalogue row answers with the same per-project
++        # sentence the quoted rows print, naming the service that was asked about. A service
++        # the catalogue does carry keeps its row (the last net restores it by name).
++        if not _named:
++            return _project_quote_sentence(msg)
+         return _PROJECT_QUOTE_LINE
+     _rush = any(w in low for w in _RUSH_WORDS)
+     # 3.4.124: "مستعجل، عايز أترجم مستند 5 صفحات، بكام؟" answered with the 30% rule alone,
+@@ -42126,14 +42253,22 @@
+             return ""
+         if _ALREADY_REFUSED.search(a) or _NO_SRC_REFUSAL.search(a):
+             return ""
++        # 3.5.415: the line for a service the table does not carry is the answer to a price
++        # question, not an answer that dodged a figure. It carries no figure on purpose.
++        if a.strip() == _NO_ROW_PRICE_LINE:
++            return ""
+         # 3.5.072 (Main 19:40): a service we do not sell yet has no figure to give, and this
+         # guard was turning the honest line into «مش لاقي الرقم اللي سألت عنه في المصدر».
+         # A not-for-sale answer is the answer, not an answer around the question.
+         try:
++            # 3.5.415: every catalogue row's own sentence is the owner's answer, whatever its
++            # kind. The rows that carry no figure of their own - free, or inside a plan - were
++            # read as an answer that dodged the figure and replaced with the no-source line;
++            # «بكام الغلاف؟», «بكام المقال؟» and «بكام الترجمة؟» each lost their row, ran a live
++            # probe (0.9s to 16.6s) and only got it back at the last net.
+             if _SCAN_REFUSAL in a or any(
+                     str(_r.get("line") or "") and str(_r["line"]) in a
+-                    for _r in SERVICE_CATALOG
+-                    if str(_r.get("kind") or "") in ("soon", "plan")):
++                    for _r in SERVICE_CATALOG):
+                 return ""
+         except Exception:  # noqa: BLE001 - a figure check never costs a reply
+             pass
+@@ -45011,6 +45146,11 @@
+ 
+ def _anim_intent(msg: str) -> bool:
+     t = str(msg or "")
++    # 3.5.415: a price question is not an order for a video. «بكام موشن جرافيك؟» carries the
++    # animation noun «موشن جرافيك», so this gate read it as a request to make one and answered
++    # a sign-in line (or started the render flow) instead of quoting the service.
++    if _price_word(t) or any(w in t for w in _PROJECT_PRICE_Q):
++        return False
+     if _ANIM_NOUN.search(t):
+         return True
+     return bool(_ANIM_VERB.search(t) and _re.search(r"(فيديو|كليب|video|clip)", t, _re.I))

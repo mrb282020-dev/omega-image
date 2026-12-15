@@ -131,8 +131,7 @@ def _tool_run_ok(tid: str, who: str, plan: str, cap: int) -> int:
         except Exception as exc:  # noqa: BLE001 - the quota never takes the page down
             _tool_quota_note_fail("statement: " + repr(exc)[:160])
     else:
-        if not _TOOL_QUOTA_DIAG.get("fail"):
-            _tool_quota_note_fail("tool ddl unavailable")
+        _tool_quota_note_fail("tool ddl unavailable")
     # Fail-open, and visibly so: the response carries "quota": "unmetered" when this path runs.
     key = "%s|%s|%s" % (tid, who, day)
     if len(_TOOL_DAY) > 5000:

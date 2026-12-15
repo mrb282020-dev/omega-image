@@ -57,5 +57,5 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/omega-life-api:0.2.0
+            ghcr.io/${{ github.repository_owner }}/omega-life-api:0.4.0
             ghcr.io/${{ github.repository_owner }}/omega-life-api:sha-${{ github.sha }}

@@ -17,9 +17,7 @@ API = os.environ.get("OMEGA_API", "/app/omega/api.py")
 src = open(API, encoding="utf-8").read()
 orig = src
 
-if "_LIFE_KEY_OK" in src:
-    print("already applied")
-    sys.exit(0)
+_ALREADY = "_life_key_ok" in src
 
 HELPER = '''
 
@@ -35,17 +33,22 @@ def _life_key_ok(request) -> bool:
         return False
 '''
 
+if _ALREADY:
+    print("functional part already applied; stamping the version only")
+
 # 1. helper, filed just above the spend-door gate
-anchor = "def _door_origin_ok(request):"
-assert src.count(anchor) == 1, "door origin anchor moved"
-src = src.replace(anchor, HELPER.strip("\n") + "\n\n\n" + anchor, 1)
+if not _ALREADY:
+    anchor = "def _door_origin_ok(request):"
+    assert src.count(anchor) == 1, "door origin anchor moved"
+    src = src.replace(anchor, HELPER.strip("\n") + "\n\n\n" + anchor, 1)
 
 # 2. the gate itself: a keyed caller passes without an Origin
 gate = """    if _pth not in _DOOR_PATHS:
         return await call_next(request)
     _ok, _why = _door_origin_ok(request)"""
-assert src.count(gate) == 1, "gate anchor moved"
-src = src.replace(gate, """    if _pth not in _DOOR_PATHS:
+if not _ALREADY:
+    assert src.count(gate) == 1, "gate anchor moved"
+    src = src.replace(gate, """    if _pth not in _DOOR_PATHS:
         return await call_next(request)
     if _life_key_ok(request):
         # 3.5.410: a trusted service sends no Origin; the key is what it presents.
@@ -61,15 +64,18 @@ ident = """    _me_sub = str((_read_session(request) or {}).get("sub") or "")
                 _me_sub = "v:" + _vid0
         except Exception:  # noqa: BLE001 - no id is still a usable turn
             _me_sub = \"\""""
-assert src.count(ident) == 1, "identity anchor moved"
-src = src.replace(ident, ident + """
+if not _ALREADY:
+    assert src.count(ident) == 1, "identity anchor moved"
+    src = src.replace(ident, ident + """
     if _life_key_ok(request):
         # 3.5.410: the trusted service is its own identity and its own quota bucket.
         _me_sub = "service:life\"""", 1)
 
 ver = os.environ.get("OMEGA_PATCH_VERSION", "").strip()
 if ver:
-    src = re.sub(r'^VERSION = "3\\.5\\.[0-9]+"', 'VERSION = "%s"' % ver, src, count=1, flags=re.M)
+    src, n = re.subn(r'^VERSION = "3\.5\.[0-9]+"', 'VERSION = "%s"' % ver, src, count=1, flags=re.M)
+    if not n:
+        raise SystemExit("VERSION line not found; refusing to build an unstamped image")
 
 open(API, "w", encoding="utf-8").write(src)
 print("patched", len(src) - len(orig), "bytes; version", ver or "(unchanged)")

@@ -1,4 +1,4 @@
-# version 3.5.436
+# version 3.5.437
 # Base is the LIVE image pinned by digest; every gate is computed from the bytes we serve.
 # 3.5.418 db355206 -> 424 -> 425 -> 426 -> stamp 3.5.426 = 06fa97d9 (deployed 426 bytes)
 # -> 427 -> 429 -> stamp 3.5.429 = dc803760 (deployed 429 bytes) -> 430 = 24c0a18e
@@ -11,7 +11,7 @@ FROM ghcr.io/mrb282020-dev/omega@sha256:f512392686b8d4789655e3113cba0e9dcc35a182
 USER root
 RUN set -eux; apt-get update; apt-get install -y --no-install-recommends patch ca-certificates; rm -rf /var/lib/apt/lists/*
 RUN set -eux; cd /app/omega; \
-    fetch() { python -c "import urllib.request,sys;u='https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/'+sys.argv[1]+'?v=436a';open('/tmp/'+sys.argv[1],'wb').write(urllib.request.urlopen(u,timeout=60).read())" "$1"; python -c "import hashlib,sys;h=hashlib.md5(open('/tmp/'+sys.argv[1],'rb').read()).hexdigest();print('patch',sys.argv[1],h);sys.exit(0 if h==sys.argv[2] else 1)" "$1" "$2"; }; \
+    fetch() { python -c "import urllib.request,sys;u='https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/'+sys.argv[1]+'?v=437a';open('/tmp/'+sys.argv[1],'wb').write(urllib.request.urlopen(u,timeout=60).read())" "$1"; python -c "import hashlib,sys;h=hashlib.md5(open('/tmp/'+sys.argv[1],'rb').read()).hexdigest();print('patch',sys.argv[1],h);sys.exit(0 if h==sys.argv[2] else 1)" "$1" "$2"; }; \
     tree() { python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('tree',h);sys.exit(0 if h==sys.argv[1] else 1)" "$1"; }; \
     python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('base 418 md5',h);sys.exit(0 if h=='db3552064c55784a1d3fe2ed9498d151' else 1)"; \
     fetch api-3.5.424-ctx-split.patch cd735d1d6c40b5cbfffb356a9cb89272; patch -p1 --dry-run < /tmp/api-3.5.424-ctx-split.patch; patch -p1 < /tmp/api-3.5.424-ctx-split.patch; tree 8f52f62ca261934dd79ee32e3029dc11; \
@@ -34,7 +34,9 @@ RUN set -eux; cd /app/omega; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.434"/' api.py; tree 575c1a6151f819581a625c528e198c20; \
     fetch api-3.5.435-hedge-434base.patch f52671c3058c3f76a6ce7def858c58f2; patch -p1 --dry-run < /tmp/api-3.5.435-hedge-434base.patch; patch -p1 < /tmp/api-3.5.435-hedge-434base.patch; tree 541a0c86a388a0e68e35ed898371c8b9; \
     fetch api-3.5.435b-gaveup-counter.patch 28606de247177d4f605aba0849a98b9d; patch -p1 --dry-run < /tmp/api-3.5.435b-gaveup-counter.patch; patch -p1 < /tmp/api-3.5.435b-gaveup-counter.patch; tree ee2ab4f6e2f3cc056f68a9de5dea218b; \
-    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.436"/' api.py; \
-    grep -c 'VERSION = "3.5.436"' api.py; \
-    python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.436')"; \
-    tree d1c04f2fbe82053232156afc8281ac6b
+    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.436"/' api.py; tree d1c04f2fbe82053232156afc8281ac6b; \
+    fetch P4-437-cookie-sign.diff 87fe0acebed612ccb2c05237e2b8cbfe; cd /app; patch -p1 --dry-run < /tmp/P4-437-cookie-sign.diff; patch -p1 < /tmp/P4-437-cookie-sign.diff; cd /app/omega; tree 0580210a320b15490e6a90912eaf54b8; \
+    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.437"/' api.py; \
+    grep -c 'VERSION = "3.5.437"' api.py; \
+    python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.437')"; \
+    tree c010d2bf9298aa5c73a3ae2e4ffcf193

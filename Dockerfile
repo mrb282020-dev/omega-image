@@ -91,7 +91,7 @@ RUN set -eux; cd /app/omega; \
     grep -c 'VERSION = "3.5.451"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.451')"; \
     tree 21a8e012d1267c1b20ca88de2a9b9f2e; \
-    cd /app; fetch tools_387_standalone.py 6c7ff871c258e3bca363ea7b8c95e68d; fetch tools_cap_389.py 533fb6a7ec8d6d5634e64dfb050de2fe; cd /app/omega; python /tmp/tools_387_standalone.py; python /tmp/tools_cap_389.py; tree 20ab884ca1f654b6c9d529da3073251d; \
+    cd /app; fetch tools_387_standalone.py 6c7ff871c258e3bca363ea7b8c95e68d; fetch tools_cap_389.py 533fb6a7ec8d6d5634e64dfb050de2fe; python /tmp/tools_387_standalone.py; python /tmp/tools_cap_389.py; cd /app/omega; tree 20ab884ca1f654b6c9d529da3073251d; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.452"/' api.py; \
     grep -c 'VERSION = "3.5.452"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.452')"; \

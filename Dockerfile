@@ -65,8 +65,8 @@ RUN set -eux; cd /app/omega; \
     grep -c 'VERSION = "3.5.442"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.442')"; \
     tree 3e9cd2c44742b40e0bf87500d3dde1f2; \
-    fetch READY-v2-on-442-p1.diff 9f7fc5d25ec08dd3ba4b7770a8e5c1b4; patch -p1 --dry-run < /tmp/READY-v2-on-442-p1.diff; patch -p1 < /tmp/READY-v2-on-442-p1.diff; tree badfa1705d4a6b2a0e4005543b0a73cd; \
-    fetch 443-combined.diff b193ce05ea80a2c4c0a3f65a5f49b6fc; patch -p1 --dry-run < /tmp/443-combined.diff; patch -p1 < /tmp/443-combined.diff; tree c473b060a79d8bbc8a48bb00b98f440c; \
+    cd /app; fetch READY-v2-on-442-p1.diff 9f7fc5d25ec08dd3ba4b7770a8e5c1b4; patch -p1 --dry-run < /tmp/READY-v2-on-442-p1.diff; patch -p1 < /tmp/READY-v2-on-442-p1.diff; tree badfa1705d4a6b2a0e4005543b0a73cd; \
+    fetch 443-combined.diff b193ce05ea80a2c4c0a3f65a5f49b6fc; patch -p1 --dry-run < /tmp/443-combined.diff; patch -p1 < /tmp/443-combined.diff; cd /app/omega; tree c473b060a79d8bbc8a48bb00b98f440c; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.443"/' api.py; \
     grep -c 'VERSION = "3.5.443"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.443')"; \

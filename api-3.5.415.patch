@@ -1,0 +1,84 @@
+--- a/api.py
++++ b/api.py
+@@ -39248,7 +39248,12 @@
+             # one ask, no numbered parts.
+             _m2 = str(msg or "")
+             _multipart = bool(_re.search(r"(?:^|\s)(?:١|٢|٣|1\.|2\.|3\.)\s", _m2)) or _m2.count("\n") >= 2
+-            _nf = None if (_multipart or len(_m2) > 90) else _number_missing(msg, _a)
++            # 3.5.415: the per-project sentence is the answer to a price question about a
++            # project service, not an answer that dodged the figure. The figure guard turned it
++            # into «مش لاقي الرقم اللي سألت عنه في المصدر», which the no-source net then carried
++            # into a live probe and the refusal above.
++            _nf = None if (_multipart or len(_m2) > 90
++                           or _is_project_quote_answer(msg, _a)) else _number_missing(msg, _a)
+             if _nf:
+                 logging.getLogger("omega.style").warning(
+                     "answer did not carry the asked figure %s", _evt("answer_no_figure", "WC030"))
+@@ -39797,9 +39802,55 @@
+ _PROJECT_PRICE_Q = ("بكام", "السعر", "سعر", "كام", "تكلفة", "تكلفه", "عرض سعر", "أسعار",
+                     "اسعار", "price", "cost", "تكلفتها", "سعرها", "سعره")
+ _PROJECT_SERVICES = ("لوجو", "لوجوهات", "شعار", "logo", "هوية بصرية", "هويه بصريه",
++                     # 3.5.415: the same service with the definite article, which is how the
++                     # question is normally typed («بكام الهوية البصرية؟»).
++                     "الهوية البصرية", "الهويه البصريه",
+                      "موقع شركة", "موقع للشركة", "موقع ويب", "موقع الكتروني", "موقع إلكتروني",
+                      "الموقع", "موقع")
+ 
++# 3.5.415: the rows that are quoted per project print one sentence. A project service the
++# catalogue has no row for gets the same sentence, naming the service the client asked about.
++# Measured on 3.5.414 at 04:28: «عايز هوية بصرية بكام؟» left this path, waited on a live probe
++# and came back «محتاج أشوف المصدر، مش هخمّن» after fifteen seconds, while «عايز موقع شركة بكام؟»
++# printed «سعر موقع الشركة بيتحدد حسب المشروع…» at once. The sentence is the catalogue's own
++# template for a quoted row; no figure and no model are involved.
++_PROJECT_QUOTE_TPL = ("سعر %s بيتحدد حسب المشروع، ومش ثابت. ابعتلي اللي محتاجه وأنا أرتّبلك "
++                      "عرض سعر.")
++# The project services in _PROJECT_SERVICES that no catalogue row carries, and how the sentence
++# names each one. Anything else falls back to the pricing page's own project line.
++_PROJECT_QUOTE_NAMES = (("هوية بصرية", "الهوية البصرية"), ("هويه بصريه", "الهوية البصرية"),
++                        ("الهوية البصرية", "الهوية البصرية"), ("الهويه البصريه", "الهوية البصرية"),
++                        ("شعار", "الشعار"))
++
++
++def _project_quote_sentence(msg) -> str:
++    """The per-project sentence for the project service this message names."""
++    try:
++        low = str(msg or "").lower()
++        for _w, _name in _PROJECT_QUOTE_NAMES:
++            if _w in low:
++                return _PROJECT_QUOTE_TPL % _name
++    except Exception:  # noqa: BLE001 - a table lookup never fails a reply
++        pass
++    return _PROJECT_QUOTE_LINE
++
++
++def _is_project_quote_answer(msg, ans) -> bool:
++    """True when this answer is the per-project sentence, for a project service price ask."""
++    try:
++        _a = str(ans or "")
++        _m = str(msg or "")
++        if not _a.strip() or not _m:
++            return False
++        if not any(w in _m for w in _PROJECT_SERVICES):
++            return False
++        if not any(w in _m for w in _PROJECT_PRICE_Q):
++            return False
++        return "عرض سعر لكل مشروع" in _a or "بيتحدد حسب المشروع" in _a
++    except Exception:  # noqa: BLE001 - a guard never fails a reply
++        return False
++
++
+ # 3.4.944 (Main 21:19, Omar's call «لا خليهم مجانا»): these four are free now, so they leave
+ # the paid table entirely. A free service keeps its own map: a price question about one of
+ # them is answered plainly here, and never falls through to a figure or to a refusal.
+@@ -40340,6 +40391,11 @@
+             return ""
+     # 3.4.594: a project service is quoted per project. No figure, in any wording.
+     if any(w in low for w in _PROJECT_PRICE_Q) and any(w in low for w in _PROJECT_SERVICES):
++        # 3.5.415: a project service with no catalogue row answers with the same per-project
++        # sentence the quoted rows print, naming the service that was asked about. A service
++        # the catalogue does carry keeps its row (the last net restores it by name).
++        if not _named:
++            return _project_quote_sentence(msg)
+         return _PROJECT_QUOTE_LINE
+     _rush = any(w in low for w in _RUSH_WORDS)
+     # 3.4.124: "مستعجل، عايز أترجم مستند 5 صفحات، بكام؟" answered with the 30% rule alone,

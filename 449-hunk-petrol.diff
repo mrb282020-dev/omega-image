@@ -1,0 +1,18 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -38880,6 +38880,15 @@
+     m = str(msg or "")
+     if not _re.search(r"سعر|بكام|أسعار|اسعار|price", m, _re.I):
+         return {}
++    # 3.5.445: «كام سعر البنزين في مصر دلوقتي» was answered «على جوميا مصر النهاردة: أقل سعر ظاهر
++    # لـ «البنزين» 1,061 جنيه» - a fuel price taken from a shop listing for something whose name
++    # happens to contain the word. Fuel, gas, water and power are set by the state or the utility,
++    # not sold on a marketplace, so a listing is never their price.
++    if _re.search(r"بنزين|سولار|مازوت|كيروسين|بوتاجاز|أنبوبة|انبوبة|غاز طبيعي|غاز طبيعى|"
++                  r"كهرباء|عداد مياه|تعريفة المياة|تعريفة المياه|تذكرة المترو", m):
++        logging.getLogger("omega.core").info(
++            "merchant price skipped: utility or fuel ask %s", _evt("merchant_price", "NS007"))
++        return {}
+     words = [w for w in _re.split(r"\s+", _rel_norm(m)) if w and w not in _PRICE_FILLER]
+     q = " ".join(words).strip()
+     if not q:

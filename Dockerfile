@@ -530,18 +530,19 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.418-followup.patch" -o /tmp/418.patch \
  && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p1_health.diff" -o /tmp/p1.diff \
  && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p4_visitor_sign.py" -o /tmp/p4.py \
- && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p5_tool_quota.diff" -o /tmp/p5.diff \
+ && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p5_tool_quota_store.py" -o /tmp/p5.py \
  && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p6_neon_keepalive.diff" -o /tmp/p6.diff \
  && cd /app/omega && patch -p1 --dry-run < /tmp/417.patch && patch -p1 < /tmp/417.patch \
  && patch -p1 --dry-run < /tmp/418.patch && patch -p1 < /tmp/418.patch \
  && patch -p3 --dry-run < /tmp/p1.diff && patch -p3 < /tmp/p1.diff \
  && OMEGA_API=/app/omega/api.py python /tmp/p4.py \
- && patch -p3 --dry-run < /tmp/p5.diff && patch -p3 < /tmp/p5.diff \
+ && OMEGA_API=/app/omega/api.py python /tmp/p5.py \
  && patch -p3 --dry-run < /tmp/p6.diff && patch -p3 < /tmp/p6.diff \
  && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.419"/' api.py \
  && grep -c "3.5.388-health-fast" api.py \
  && grep -c "_anon_sid_of" api.py \
  && grep -c "omega_tool_usage" api.py \
+ && grep -c '"quota"' api.py \
  && grep -c "_NEON_POOL_MAX" api.py \
  && grep -c 'VERSION = "3.5.419"' api.py \
  && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.419')"

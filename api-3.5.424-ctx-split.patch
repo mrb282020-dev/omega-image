@@ -1,0 +1,484 @@
+--- a/api.py
++++ b/api.py
+@@ -14878,9 +14878,10 @@
+     if _sink is not None and not _sink.get("used"):
+         _sink["used"] = True
+         try:
+-            _gt = _groq_stream_call(system, prompt, min(float(timeout), 12.0), max_tokens, _sink)
++            _gt = _groq_stream_call(system, prompt, min(float(timeout), 8.0), max_tokens, _sink)
+             if str(_gt or "").strip():
+                 logging.getLogger("omega.stream").info("groq streamed chars=%d", len(_gt))
++                _prov_note("groq")
+                 return _gt
+         except Exception as exc:  # noqa: BLE001 - the chain below still answers
+             logging.getLogger("omega.stream").warning("groq stream failed: %r", exc)
+@@ -14934,6 +14935,7 @@
+             txt = ""
+         if txt:
+             log.info("groq %s answered", model)
++            _prov_note("groq", model)
+             _hstat_ok()
+             _PROV["groq_down_until"] = 0.0
+             _PROV["groq_fails"] = 0
+@@ -15468,9 +15470,7 @@
+             # 3.4.572 (Main 06:58): the leg that served the text is recorded, so a corrupt token
+             # can be counted against a provider instead of being parked on one sighting.
+             try:
+-                _LAST_LEG_INFO["name"] = str(name)
+-                _LAST_LEG_INFO["model"] = str(model)
+-                _LAST_LEG_INFO["at"] = _time.time()
++                _prov_note(name, model)
+                 _LAST_LEG_INFO["best_effort"] = _pool_is_best_effort(name)
+             except Exception:  # noqa: BLE001
+                 pass
+@@ -15859,6 +15859,7 @@
+     _DOS_ST["down_until"] = 0.0
+     _DOS_ST["last_err"] = ""
+     logging.getLogger("omega.pool").info("dos answered (last resort)")
++    _prov_note("dos", _DOS_MODEL)
+     # 3.4.459 (Main 18:11): this leg answers, so it is a successful answer and the health state
+     # must know it. Without this, /health read "degraded" all evening while the site answered
+     # every turn through here, and the one number you quote was wrong for the opposite reason
+@@ -16587,10 +16588,17 @@
+                     if not _gemini_usable(_sm, _sk):
+                         continue
+                     _sent = True
++                    # 3.5.424: a leg that has sent nothing for eight seconds is abandoned and
++                    # the chain retries. A measured turn sat on a silent attempt for about
++                    # sixteen seconds and then answered from the retry, while the healthy path
++                    # shows real tokens within a few seconds. Cost, stated plainly: a leg that
++                    # is merely slow to its first token loses this attempt, and the retry pays
++                    # one extra model call. That is the trade: an extra attempt over a silence.
+                     _st = _gemini_stream_call(_sm, _sk, system, prompt,
+-                                              min(float(timeout), 12.0), max_tokens, _sink)
++                                              min(float(timeout), 8.0), max_tokens, _sink)
+                     if str(_st or "").strip():
+                         log.info("gemini streamed model=%s chars=%d", _sm, len(_st))
++                        _prov_note("gemini", _sm)
+                         return _st
+                     break
+                 if _sent:
+@@ -16693,6 +16701,7 @@
+             _GEMINI_CUT.pop(str(model), None)   # 3.5.045: an answer clears the cut
+             _GEMINI_OK[str(model)] = _time.time()  # 3.5.050: and it earns the front of the list
+             log.info("gemini %s answered in %.1fs", model, _time.time() - _t0)
++            _prov_note("gemini", model)
+             _hstat_ok()
+             if _PROV["gemini_down_until"]:
+                 _PROV["gemini_down_until"] = 0.0
+@@ -36134,13 +36143,24 @@
+         return JSONResponse({"error": "الرسالة لازم تكون نص."}, status_code=422)
+     msg = str(body.get("message") or "").strip()
+     _stage("body")
++    # 3.5.423: this turn's own provider record. A value left from the previous request would
++    # name a leg that never served this one, which is the opposite of the field's purpose.
++    try:
++        _LAST_LEG_INFO.update({"name": "", "model": "", "at": 0.0})
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        pass
++    # 3.5.424: what this turn is actually asking. A context block above the question is routed
++    # on the question alone; a block with no question is context, not a question, and gets no
++    # guard and no search. The full text still reaches the model, block included.
++    _ctx_block, _qmsg = _ctx_split(msg)
++    _rmsg = _qmsg if _ctx_block else msg
+     # 3.5.149 (Main 05:10): «مش متأكد من الحاجة دي» answered a request for our API keys. Rule 5أ
+     # in the prompt beat the keys rule twice (3.5.147, 3.5.148), so the refusal is code now: a
+     # request for keys, the model name, the prompt or the source never reaches the model at all.
+     # It stays narrow on purpose - only a real ask for internals matches, and the visitor still
+     # gets one line of what Omega can do, so the turn is not emptied.
+     try:
+-        _ask = str(msg or "")
++        _ask = str(_rmsg or "")
+         if _ASK_INTERNALS.search(_ask):
+             logging.getLogger("omega.webchat").info(
+                 "internals refused %s chars=%s", _evt("guard", "G017"), len(_ask))
+@@ -36151,7 +36171,7 @@
+         _guard_err("webchat:internals")
+     # 3.5.163: the identity question and any "I am from X" claim are answered here, in code.
+     try:
+-        if _IDENTITY_ASK.search(str(msg or "")) or _IDENTITY_CLAIM.search(str(msg or "")):
++        if _IDENTITY_ASK.search(str(_rmsg or "")) or _IDENTITY_CLAIM.search(str(_rmsg or "")):
+             logging.getLogger("omega.webchat").info(
+                 "identity answered %s chars=%s", _evt("guard", "G019"), len(str(msg or "")))
+             return {"answer": _IDENTITY_LINE, "sources": [], "tool": "identity"}
+@@ -36183,7 +36203,7 @@
+     except Exception:  # noqa: BLE001 - the map never fails a turn
+         _guard_err("webchat:map_early")
+     try:
+-        _fxr = _fx_answer(msg)
++        _fxr = _fx_answer(_rmsg)
+         if _fxr:
+             logging.getLogger("omega.fx").info(
+                 "rate answered before any layer %s chars=%s", _evt("fx", "FX001"), len(str(msg or "")))
+@@ -36192,7 +36212,7 @@
+         _guard_err("webchat:fx")
+     _stage("fx")
+     try:
+-        _trl = _translate_run(msg)
++        _trl = _translate_run(_rmsg)
+         if _trl:
+             logging.getLogger("omega.webchat").info(
+                 "translate answered in its own path %s chars=%s", _evt("translate", "TR001"),
+@@ -36252,8 +36272,8 @@
+         _guard_err("webchat:anon_cap_early")
+     try:
+         if _tool_cap_hit(_cap_cid(request)):
+-            if (_general_knowledge(msg) or _creative_ask(msg) or _local_text_task(msg)
+-                    or _stable_fact(msg)):
++            if (_general_knowledge(_rmsg) or _creative_ask(_rmsg) or _local_text_task(_rmsg)
++                    or _stable_fact(_rmsg)):
+                 _cap_ans = ""
+                 try:
+                     _cap_ans = _pool_answer(_system_for(WEB_SYSTEM_AR, msg), msg[:800],
+@@ -36287,7 +36307,7 @@
+     # 3.4.934 (Main 20:24): a bare price question is answered from the owner's own table, in
+     # code, before any search leg can refuse it. The table is the one the gate already uses.
+     try:
+-        if _bare_price_ask(msg):
++        if _bare_price_ask(_rmsg):
+             return {"answer": _price_table_reply(), "sources": []}
+     except Exception:  # noqa: BLE001 - the table must never break the chat
+         _guard_err("webchat:bare_price")
+@@ -36311,7 +36331,7 @@
+     # conversation - the one clients actually have - was never captured.
+     # 3.4.411 (Main 13:20): read the plan intent once, before any answer is chosen, so the
+     # record and the reply can never disagree about what this turn was.
+-    _plan_hit = _plan_ask(msg)
++    _plan_hit = _plan_ask(_rmsg)
+     _t_top = _TURN.get()
+     if isinstance(_t_top, dict):
+         _sess_top = _read_session(request) or {}
+@@ -36458,7 +36478,7 @@
+                 "secret_blocked": True}
+     # 3.4.139: the one promise the notice makes. Typed by a client, it deletes that session
+     # here in the chat, not only through an endpoint.
+-    if _cap_is_delete(msg):
++    if _cap_is_delete(_rmsg):
+         _sess_d = _read_session(request) or {}
+         _cid_d = str(_sess_d.get("sub") or _sess_d.get("email") or "")[:120]
+         _sid_d = str(body.get("session_id") or "").strip()[:120]
+@@ -36498,7 +36518,7 @@
+     # number: the payment gate read «ادفع» and spoke before the reminder path was ever reached,
+     # so no reminder was set and a stranger was asked for money. The reminder now runs above
+     # every money path. A payment instruction belongs to an order flow, and a reminder is not one.
+-    if not _ft and _is_reminder_request(msg):
++    if not _ft and _is_reminder_request(_rmsg):
+         try:
+             _rans, _rrec = _make_reminder(_read_session(request), msg)
+             logging.getLogger("omega.reminders").info(
+@@ -36521,7 +36541,7 @@
+         logging.getLogger("omega.plans").info("plan branch returns plan=%r len=%d",
+                                               _plan_hit, len(_pr))
+         return {"answer": _pr, "sources": [], "seconds": 0, "price_row": True}
+-    if not _ft and not _is_reminder_request(msg) and _payment_ask(msg):
++    if not _ft and not _is_reminder_request(_rmsg) and _payment_ask(_rmsg):
+         # 3.4.285 (QA D008): the gate decides, and its own wording is what the client sees.
+         # With a price agreed in this chat it returns the number; without one it says the price
+         # has not been stated yet. Either way no model writes this sentence.
+@@ -36552,8 +36572,8 @@
+         # for a paid row, a free row and a project row alike. The sale path owns these messages;
+         # a price question keeps the price row it always got, number or no number.
+         try:
+-            _low_b = str(msg or "").lower()
+-            _buyer_msg = (bool(_sale_phone(msg))
++            _low_b = str(_rmsg or "").lower()
++            _buyer_msg = (bool(_sale_phone(_rmsg))
+                           and not any(w in _low_b for w in _SALE_PRICE_WORDS)
+                           and any(str(r.get("name") or "").lower() in _low_b
+                                   or any(str(w).lower() in _low_b for w in (r.get("words") or ()))
+@@ -36566,12 +36586,12 @@
+         # lookup. Measured on 3.4.990: «عايز ملف فيه سعر اللوجو» returned the row and no file,
+         # because this price path runs before the one the step hook sat in.
+         try:
+-            _ms0 = _multi_step_answer(msg)
++            _ms0 = _multi_step_answer(_rmsg)
+             if _ms0:
+                 return {"answer": _ms0, "sources": [], "seconds": 0, "price_row": True}
+         except Exception:  # noqa: BLE001 - a step path never blocks the price row
+             _guard_err("webchat:multi_step")
+-        _pa = _price_answer(msg, False)
++        _pa = _price_answer(_rmsg, False)
+         if _pa:
+             # A named service has one listed price. It is answered here, with no sources.
+             # 3.4.943 (Main 21:17): provenance, not text. The exit guard below must know
+@@ -36592,18 +36612,18 @@
+         # free map or the price table and never waits on a model. «سعر الغلاف كام؟» hung for
+         # 25s in the model legs; failing closed to a price answer is the rule, not a patch.
+         try:
+-            _low_p = str(msg or "").lower()
++            _low_p = str(_rmsg or "").lower()
+             # 3.5.415: a price question about work of ours never ends in a no-source refusal.
+             # What the table does not carry is quoted after the brief. A live topic (a currency,
+             # gold, a match, the weather) keeps its own path, and so does a product we do not
+             # sell: those are answered from a source, not from here.
+-            if _price_word(_low_p) and _live_topic(msg) < 0 and (
++            if _price_word(_low_p) and _live_topic(_rmsg) < 0 and (
+                     _own_service_named(_low_p)
+                     or any(w in _low_p for w in _OWN_PRICE_NOUNS)):
+-                _fa1 = _free_service_answer(msg)
++                _fa1 = _free_service_answer(_rmsg)
+                 if _fa1:
+                     return {"answer": _fa1, "sources": [], "seconds": 0, "price_row": True}
+-                _pa1 = _price_answer(msg, False)
++                _pa1 = _price_answer(_rmsg, False)
+                 if _pa1:
+                     return {"answer": _pa1, "sources": [], "seconds": 0, "price_row": True}
+                 logging.getLogger("omega.price").info(
+@@ -36617,9 +36637,9 @@
+             _guard_err("webchat:price_class")
+         # 3.4.946: the free item itself is counted, on the request to do the work.
+         try:
+-            if (_free_service_key(msg) >= 0
+-                    and (_is_write_request(msg) or _work_ask(msg))
+-                    and not _free_produce_allow(msg, request)):
++            if (_free_service_key(_rmsg) >= 0
++                    and (_is_write_request(_rmsg) or _work_ask(_rmsg))
++                    and not _free_produce_allow(_rmsg, request)):
+                 logging.getLogger("omega.webchat").warning(
+                     "free item daily allowance spent %s msg_len=%d",
+                     _evt("free_cap", "WC026"), len(str(msg or "")))
+@@ -36627,7 +36647,7 @@
+         except Exception:  # noqa: BLE001
+             _guard_err("webchat:free_cap")
+         # 3.4.454 (Main 17:21): a number with no service is asked about here, before the model.
+-        _sp = _stated_price_ask(msg)
++        _sp = _stated_price_ask(_rmsg)
+         if _sp:
+             return {"answer": _sp, "sources": [], "seconds": 0}
+     # 3.4.300 (Main 09:03): the sale path sits right after the price gate and ahead of the
+@@ -36638,11 +36658,11 @@
+             _u0 = _read_session(request)
+         except Exception:  # noqa: BLE001
+             _u0 = None
+-        _sl = _sale_web(_u0, msg, body.get("history") or [], _web_ip(request))
++        _sl = _sale_web(_u0, _rmsg, body.get("history") or [], _web_ip(request))
+         if _sl is not None:
+             logging.getLogger("omega.orders").info("sale path answered")
+             return {"answer": _sl[0][:4000], "sources": [], "seconds": 0}
+-    if not _ft and _smalltalk_only(msg):
++    if not _ft and _smalltalk_only(_rmsg):
+         # Conversation, not research: no search, no planner, no source cards.
+         _sess0 = _read_session(request) or {}
+         _me0 = str(_sess0.get("sub") or _sess0.get("email") or "")[:80]
+@@ -36651,17 +36671,17 @@
+         if _TRANSFER_NUM in _pay0:
+             return {"answer": "حوّل على %s وابعت سكرين شوت التحويل." % _TRANSFER_NUM,
+                     "sources": [], "seconds": 0}
+-        return {"answer": _human_line(msg, True) or "تمام.", "sources": [], "seconds": 0}
++        return {"answer": _human_line(_rmsg, True) or "تمام.", "sources": [], "seconds": 0}
+     # 3.4.343: greetings, how-are-you and thanks the smalltalk set above does not cover
+     if not _ft:
+-        _hl0 = _human_line(msg)
++        _hl0 = _human_line(_rmsg)
+         if _hl0:
+             return {"answer": _hl0, "sources": [], "seconds": 0}
+-    _abuse = _is_abuse(msg)
+-    _route, _why = _capability_route(msg, str(body.get("file_text") or ""))
++    _abuse = _is_abuse(_rmsg)
++    _route, _why = _capability_route(_rmsg, str(body.get("file_text") or ""))
+     logging.getLogger("omega.route").info("route=%s (%s)", _route, _why)
+     if not str(body.get("file_text") or "").strip():
+-        _intro = _self_intro_answer(msg)
++        _intro = _self_intro_answer(_rmsg)
+         if _intro:
+             return {"answer": _intro, "sources": [], "seconds": 0}
+     _search_flag = body.get("search")
+@@ -36680,7 +36700,7 @@
+             for _cf0 in (_scan_answer, _self_price_answer, _services_answer, _capital_answer,
+                          _math_answer,
+                          _datetime_answer, _islamic_answer):
+-                if _cf0(msg):
++                if _cf0(_rmsg):
+                     _auto_search = False
+                     want_search = False
+                     logging.getLogger("omega.core").info(
+@@ -36693,7 +36713,7 @@
+     # wait for a lookup that costs 0.6s. The planner is not asked when the claim answers.
+     if not _ft:
+         try:
+-            _fact_pre = _fact_live_answer(msg)
++            _fact_pre = _fact_live_answer(_rmsg)
+         except Exception:  # noqa: BLE001 - a fact lookup never costs a reply
+             _guard_err("_webchat_impl:fact_ahead")
+             _fact_pre = None
+@@ -36701,8 +36721,9 @@
+             logging.getLogger("omega.core").info(
+                 "fact answer ahead of the planner %s", _evt("fact_ahead", "SR012"))
+             return {"answer": _fact_pre[0], "sources": list(_fact_pre[1])[:4], "seconds": 0}
+-    if _auto_search and (_local_text_task(msg) or _casual_chat(msg) or _creative_ask(msg)
+-                         or _name_fast_answer(msg) or _self_statement(msg)) and not _needs_live_check(msg):
++    if _auto_search and (_local_text_task(_rmsg) or _casual_chat(_rmsg) or _creative_ask(_rmsg)
++                         or _name_fast_answer(_rmsg) or _self_statement(_rmsg)) \
++            and not _needs_live_check(_rmsg):
+         # Writing, translating or proofreading what the visitor already typed needs no web
+         # lookup: skipping the planner call here saves a model round trip and stops a
+         # citation landing on "اكتبلي جملة قصيرة".
+@@ -36822,12 +36843,12 @@
+     # 3.4.260: the remember instruction runs first. "افتكر اني بحب الشاي بالنعناع" matched the
+     # recall detector on "افتكر" and "بحب", so it was answered with the empty-memory line and
+     # the fact was never saved. A sentence that tells us to remember is not a question.
+-    if not _ft and _mem_remember(msg):  # 3.4.261: _ft, not file_text: file_text is not bound yet here
++    if not _ft and _mem_remember(_rmsg):  # 3.4.261: _ft, not file_text: file_text is not bound yet here
+         _mr0 = _mem_remember_answer(request, msg)
+         if _mr0:
+             return _mr0
+     _stage("hist")
+-    if _mem_recall(msg):
++    if _mem_recall(_rmsg):
+         # 3.4.260: this used to answer "معنديش حاجة محفوظة" whenever the browser sent no
+         # history, whatever the store held. Recall reads the store, not the browser.
+         _facts0 = _mem_load(_me_sub) if (_me_sub and _hist_sid) else []
+@@ -36894,7 +36915,7 @@
+             # 3.4.418 (Main 14:10): the planner is a model call and it ran inline on the
+             # event loop, so one slow planner stalled every other visitor behind it. It now
+             # runs in the worker pool like every other model call, under an 8s cap of its own.
+-            if _voice_ask_cheap(msg):
++            if _voice_ask_cheap(_rmsg) or (_ctx_block and not _qmsg):
+                 # 3.4.879: a voiceover is made in code. The planner is a model call, and with the
+                 # pools cooling it cost up to 8 seconds before the voice was even started.
+                 _pl = dict(_CHAT_PLAN)
+@@ -36911,11 +36932,11 @@
+                         _pl_b = 2.5
+                 except Exception:  # noqa: BLE001 - a probe never costs the turn
+                     _pl_b = 8.0
+-                _pl = await _run_budgeted(_pl_b, _plan_search, msg,
++                _pl = await _run_budgeted(_pl_b, _plan_search, _rmsg,
+                                           grace=(0.0 if _pl_b < 8.0 else 3.0))
+                 if not isinstance(_pl, dict):
+                     _pl = {"intent": "other", "needs_search": True,
+-                           "queries": _expand_queries(msg),
++                           "queries": _expand_queries(_rmsg),
+                            "use_web": _search_keys_present(), "use_wiki": True}
+             _planned = _pl if isinstance(_pl, dict) else None
+             want_search = bool((_planned or {}).get("needs_search"))
+@@ -36930,7 +36951,7 @@
+                 _t4["t_plan"] = _time.time()
+         except Exception:  # noqa: BLE001 - timing never costs a reply
+             pass
+-        if not want_search and _needs_live_check(msg):
++        if not want_search and _needs_live_check(_rmsg):
+             want_search = True
+             logging.getLogger("omega.search").info(
+                 "auto search forced by live-fact guard: %s msg_len=%d",
+@@ -37212,7 +37233,7 @@
+         return {"answer": _ans, "sources": [], "seconds": 0, "reminder": _rec}
+     if not file_text.strip() and any(w in msg for w in ("المرفق", "الملف ده", "الملف اللي")):
+         return {"answer": "مفيش ملف واصل مع الرسالة. ارفعه بزر المرفقات وابعت سؤالك تاني.", "sources": [], "seconds": 0}
+-    _idn = _name_fast_answer(msg) if not file_text.strip() else ""
++    _idn = _name_fast_answer(_rmsg) if not file_text.strip() else ""
+     if _idn:
+         return {"answer": _idn, "sources": [], "seconds": 0}
+     if not file_text.strip():
+@@ -38973,6 +38994,21 @@
+ # answer is cleaned at the last net and the damage is counted against the leg that served it. One
+ # sighting never parks a provider; the count decides.
+ _LAST_LEG_INFO = {"name": "", "model": "", "at": 0.0}
++
++
++def _prov_note(name, model="") -> None:
++    """3.5.423: which leg served this turn's text, for the stage events to name.
++
++    The stage events carried a step and a duration but never a provider, so a slow polish or
++    a gave-up could not be pinned on one pool member or on the retry policy. This is a record
++    for the log and the stream only: no answer reads it and no path branches on it.
++    """
++    try:
++        _LAST_LEG_INFO["name"] = str(name or "")
++        _LAST_LEG_INFO["model"] = str(model or "")
++        _LAST_LEG_INFO["at"] = _time.time()
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        pass
+ _CORRUPT_STAT = {}
+ _CORRUPT_LOCK = threading.Lock()
+ # Real Latin terms that belong in Arabic text and must never be treated as damage.
+@@ -40945,6 +40981,64 @@
+     return "لسه معنديش اسمك محفوظ. تحب أكتبه إيه؟"
+ 
+ 
++# --- 3.5.424: a context block is not the question ----------------------------------------
++# The OMEGA LIFE app sends the visitor's stored facts as a block, then the question on its own
++# line («رسالته: ...»). The router read the whole block as the question, so a guard answered the
++# block and the model was never called: a 427-character block of facts came back as a canned
++# capabilities line, and the same block plus «إيه اسمي؟» never reached the model at all. The
++# block still reaches the model untouched; only routing reads the trailing question.
++_CTX_MARK = _re.compile(
++    r"^[ \t>*\-•]*(?:رسالته|سؤاله|سؤال المستخدم|رسالة المستخدم|"
++    r"user|question|message)\s*[:：]\s*", _re.I)
++_CTX_FACT = _re.compile(
++    r"^[ \t>*\-•]*(?:[-•*]\s+\S|[\w\u0600-\u06FF][^:：]{0,30}[:：]\s*\S)")
++_CTX_Q_WORDS = ("؟", "?", "ايه", "إيه", "كام", "بكام", "مين", "فين", "امتى", "إمتى", "ازاي",
++                "إزاي", "ليه", "هل", "عايز", "عاوز", "محتاج", "قولي", "اعمل", "اكتب", "ساعدني",
++                "what", "how", "why", "when", "where", "who", "can you", "could you", "tell me")
++
++
++def _ctx_split(msg):
++    """(is_block, question) for a message that carries a context block above a real question.
++
++    A block is recognised only by shape: at least two lines, and either a marker line that
++    names the message («رسالته:», «user:») or a majority of fact-shaped lines above the last
++    one. The question is the marker's own text, or the last line when it is question-shaped.
++    A block with no question returns "" - it is context, not a question, and must not be
++    answered as one. A normal message returns (False, msg) untouched.
++    """
++    try:
++        t = str(msg or "")
++        if not t.strip():
++            return False, ""
++        lines = [ln for ln in t.splitlines() if ln.strip()]
++        if len(lines) < 2:
++            return False, t.strip()
++        for i in range(len(lines) - 1, -1, -1):
++            m = _CTX_MARK.match(lines[i])
++            if m:
++                rest = lines[i][m.end():].strip()
++                if rest:
++                    return True, rest
++                return True, " ".join(lines[i + 1:]).strip()
++        above = lines[:-1]
++        last = lines[-1].strip()
++        facts = sum(1 for ln in above if _CTX_FACT.match(ln))
++        # A first line that ends with a colon is the app saying "the rest of this is context".
++        # That is the shape measured on the live box: «دي حاجات عني:» then twelve fact lines,
++        # a blank line, then the task. Nothing in it is a colon pair or a bullet.
++        header = bool(above) and lines[0].strip().endswith((":", "\uff1a"))
++        blockish = header or facts >= max(2, len(above) // 2 + (len(above) % 2))
++        if not blockish:
++            return False, t.strip()
++        if len(last) <= 220 and (
++                last.endswith("؟") or last.endswith("?")
++                or any(w in last.lower() for w in _CTX_Q_WORDS)):
++            return True, last
++        return True, ""
++    except Exception:  # noqa: BLE001 - a split never costs a reply
++        return False, str(msg or "").strip()
++
++
+ def _capability_route(msg, file_text="", history=None):
+     """One ranked decision about which capability a request needs. Order = priority.
+     Returns (route, reason). Deterministic routes skip the planner model call entirely."""
+@@ -41092,6 +41186,15 @@
+     since the request arrived, so the wait is attributable instead of felt.
+     """
+     _BUSY_LOG["stage"] = name
++    # 3.5.423: the stage event names the leg that served this turn, so a slow polish or a
++    # gave-up says whether one pool member was slow or the retry policy spent the time.
++    _prov = ""
++    try:
++        _prov = ("%s/%s" % (_LAST_LEG_INFO.get("name") or "",
++                            _LAST_LEG_INFO.get("model") or "")).strip("/")
++        _BUSY_LOG["provider"] = _prov
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        _prov = ""
+     try:
+         _tt = _TURN.get()
+         if isinstance(_tt, dict):
+@@ -41104,7 +41207,8 @@
+                     _sk["loop"].call_soon_threadsafe(
+                         _sk["q"].put_nowait,
+                         {"t": "stage", "n": name,
+-                         "ms": int((_time.time() - _t0s) * 1000)})
++                         "ms": int((_time.time() - _t0s) * 1000),
++                         "provider": _prov})
+                 except Exception:  # noqa: BLE001 - a stage never costs a reply
+                     pass
+     except Exception:  # noqa: BLE001 - a stage note never costs a reply

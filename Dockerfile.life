@@ -1,0 +1,25 @@
+# OMEGA LIFE API image. The source tree arrives as one packed file (see life_server_pack.py),
+# so this build depends on one URL rather than on a directory of files.
+FROM --platform=linux/amd64 python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /app
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/life_server_pack.py" -o /tmp/pack.py \
+ && python /tmp/pack.py /app \
+ && python -c "import ast,glob;[ast.parse(open(p,encoding='utf-8').read()) for p in glob.glob('/app/app/**/*.py',recursive=True)];print('life server parses')" \
+ && test -f /app/app/main.py
+
+RUN pip install --quiet -r /app/requirements.txt
+
+ENV PORT=8000
+EXPOSE 8000
+
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]

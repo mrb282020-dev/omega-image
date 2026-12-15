@@ -1,0 +1,72 @@
+diff --git a/omega/api.py b/omega/api.py
+index 1225990..52aefbd 100644
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -10560,7 +10560,12 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
+             _day = str(r.get("published") or "")[:10]
+             _lead = (_srm_stamp(_day) + " \u2014 ") if _day else ""
+             out.append(_lead + (("%s [%d]" if _ends_q else "%s [%d].") % (_t3, len(cards) + 1)))
+-            cards.append(r)
++            # 3.5.443 (Main 08:51): the card keeps the headline exactly as the feed wrote it, so
++            # the exit check can verify a sentence against the row it came from. Cleaning is for
++            # the sentence the client reads; it must not be the only copy of the words.
++            _card = dict(r)
++            _card["title_raw"] = str(r.get("title") or "")
++            cards.append(_card)
+         if not out:
+             return _NO_SOURCE_LINE, []
+         body = " ".join(out)
+@@ -10774,8 +10779,11 @@ def _news_claim_backed(sentence, row) -> bool:
+     shared word is how a gold-price piece ended up as the card for a sentence about the
+     Strait of Hormuz; two content words is the bar, and a very short sentence needs one."""
+     try:
++        # 3.5.443 (Main 08:51): a sentence is checked against the row it cites, and the row now
++        # carries the feed's own headline beside the cleaned one. The align step must not drop a
++        # claim whose title was cleaned for display - it drops a claim with no row behind it.
+         blob = _rel_norm(" ".join(str((row or {}).get(k) or "")
+-                                 for k in ("title", "snippet", "answer")))
++                                 for k in ("title", "title_raw", "snippet", "answer")))
+         words = {w for w in _content_terms(_rel_norm(sentence)) if len(w) >= 4}
+         if not words or not blob:
+             return True
+@@ -17646,6 +17654,14 @@ def _map_first_answer(msg):
+     if len(line) < 15:
+         return None, []
+     day = str(r.get("date") or "").strip()
++    # 3.5.443 (Main 08:55): the map answered kind=match with date=-, so a score with no date
++    # was accepted as sourced and the client read «ملخص فوز سموحة على الزمالك 1-0 (المصدر:
++    # filgoal)». The result feed is the only path allowed to state a score: with no date there
++    # is no result to state, and a recency ask naming one club gets the approved refusal.
++    if kind == "match" and not day and _sports_recency_ask(msg):
++        logging.getLogger("omega.core").info(
++            "source map match refused: no date %s", _evt("sourcemap", "SM003"))
++        return (_sport_refusal(msg, []), [])
+     who = str(r.get("source") or "مصدر")
+     line = line + (" (المصدر: %s%s)" % (who, ("، " + day) if day else ""))
+     logging.getLogger("omega.core").info(
+@@ -44204,6 +44220,17 @@ def _word_typo_fix(a: str) -> str:
+     return a
+ 
+ 
++def _dangling_proclitic(t):
++    """3.5.443 (Main 08:51): a name removed from a headline left its proclitic behind -
++    «في تصريح ل،» where the outlet or the person had been. A lone proclitic before a comma is
++    that leftover; it and the space in front of it go, and the sentence keeps the rest.
++    """
++    try:
++        return _re.sub(r"(?<=\S)\s+([\u0644\u0628])\s*([\u060c,])", r"\2", str(t or ""))
++    except Exception:  # noqa: BLE001 - a cleanup never costs a reply
++        return t
++
++
+ def _final_clean(ans, msg="", srcs=None):
+     """Last pass on every reply: no citation tag without a real source behind it, and no
+     stray diacritics inside colloquial Arabic."""
+@@ -44214,6 +44241,7 @@ def _final_clean(ans, msg="", srcs=None):
+         return _v
+     try:
+         a = _fst('_strip_markers', _strip_markers(str(ans or "")))
++        a = _fst('_dangling_proclitic', _dangling_proclitic(a))
+         # 3.4.611 (Main 09:44): a model wrote the refusal and got one word wrong -
+         # «أجمدهولك» for «أجمعهولك». The refusal is read by the client, so it is fixed here.
+         a = _fst('_word_typo_fix', _word_typo_fix(a))

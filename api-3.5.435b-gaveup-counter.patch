@@ -1,0 +1,15 @@
+# optional, separate from 435: makes the 3.5.434 gave-up counter actually fire.
+# base md5 after 435: 541a0c86a388a0e68e35ed898371c8b9
+--- a/api.py
++++ b/api.py
+@@ -33925,7 +33925,9 @@
+         # that actually gave up. This is the one place the visitor's answer is final, so the
+         # count is real here: a dead answer leaves exactly one line, whatever path produced it.
+         try:
+-            if isinstance(resp, dict) and _dead_answer(resp.get("answer")):
++            # 3.5.435: _dead_answer does not know the gave-up line, so this counter could
++            # never fire on the case it was added for. Same predicate as every other guard.
++            if isinstance(resp, dict) and _is_failure_text(resp.get("answer")):
+                 _gave_up_log("final")
+         except Exception:  # noqa: BLE001 - a log line never costs the answer
+             pass

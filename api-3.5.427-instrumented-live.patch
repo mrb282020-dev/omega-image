@@ -1,0 +1,380 @@
+--- a/api.py
++++ b/api.py
+@@ -31312,6 +31312,7 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+             if not _press or not _psrc:
+                 logging.getLogger("omega.search").warning(
+                     "news answer dropped: no press source (%d results)", len(results))
++                _note_replace(None, "core_no_source")
+                 answer = _NO_SOURCE_LINE
+                 sources = []
+             # 3.4.774: no reassignment here. results and sources already hold only press
+@@ -31345,6 +31346,7 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+             if _ei_news(msg, plan):
+                 answer = _news_gate(answer, results)
+                 if not str(answer or "").strip():
++                    _note_replace(None, "core_no_source")
+                     answer = _NO_SOURCE_LINE
+                     sources = []
+             else:
+@@ -31357,6 +31359,7 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+                 logging.getLogger("omega.search").warning(
+                     "answer dropped: no sentence supported by %d sources (intent=%s)",
+                     len(results), _ei)
++                _note_replace(None, "core_no_source")
+                 answer = _NO_SOURCE_LINE
+                 sources = []
+             else:
+@@ -31440,6 +31443,7 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+             # fixed line - never the model's own text. Keeping the model answer here is what
+             # let a refusal-shaped model sentence through on 2 of 3 probes while the feed
+             # returned rows on all three.
++            _note_replace(None, "core_no_source")
+             answer = _NO_SOURCE_LINE
+             sources = []
+             try:
+@@ -33846,6 +33850,7 @@ async def _webchat_route_inner(request: Request):
+                     len(str((resp or {}).get("answer") or "")) if isinstance(resp, dict) else 0)
+                 if isinstance(resp, dict):
+                     # A reply the page cannot show is the same fault as an empty reply.
++                    _note_replace(resp, "empty_reply")
+                     resp["answer"] = _EMPTY_REPLY
+         except Exception:  # noqa: BLE001
+             _guard_err("webchat:no_answer_log")
+@@ -33884,12 +33889,14 @@ async def _webchat_route_inner(request: Request):
+                 except Exception:  # noqa: BLE001 - a feed that fails keeps the honest line
+                     _nb_fix, _nb_cards = "", []
+                 if _nb_fix and str(_nb_fix).strip() and str(_nb_fix).strip() != _NO_SOURCE_LINE:
++                    _note_replace(resp, "news_refill")
+                     resp["answer"] = _nb_fix
+                     resp["sources"] = list(_nb_cards or [])
+                     logging.getLogger("omega.webchat").info(
+                         "news barrier answered from the feed %s rows=%d",
+                         _evt("news_refill", "WC026"), _nb_n)
+                 else:
++                    _note_replace(resp, "news_barrier")
+                     resp["answer"] = _NO_SOURCE_LINE
+                     resp["sources"] = []
+         except Exception:  # noqa: BLE001
+@@ -33918,6 +33925,7 @@ async def _webchat_route_inner(request: Request):
+                 # deleted it, so the cap line reached the page as a bare URL with no number.
+                 # The cap line carries its own link and no citations, so it skips the cleaner.
+                 if str(resp.get("answer") or "").strip() == _ANON_CAP_MSG.strip():
++                    _note_replace(resp, "anon_cap")
+                     resp["answer"] = _ANON_CAP_MSG
+                 else:
+                     # 3.4.451: the last net before the page, whatever path produced the answer.
+@@ -34060,6 +34068,7 @@ async def _webchat_route_inner(request: Request):
+                             logging.getLogger("omega.tools").warning(
+                                 "cap line was rewritten on the way out; returned fixed %s",
+                                 _evt("cap_line_fixed", "WC035"))
++                        _note_replace(resp, "tool_limit_fixed")
+                         resp["answer"] = _TOOL_LIMIT_MSG
+                         resp["sources"] = []
+                 except Exception:  # noqa: BLE001 - never cost a reply
+@@ -34076,6 +34085,7 @@ async def _webchat_route_inner(request: Request):
+         try:
+             if (isinstance(resp, dict) and not str(resp.get("answer") or "").strip()
+                     and resp.get("error") is None):
++                _note_replace(resp, "empty_floor")
+                 resp["answer"] = _EMPTY_REPLY
+                 logging.getLogger("omega.webchat").warning(
+                     "empty answer replaced: %s", _evt("empty_answer", "WC002"))
+@@ -34237,6 +34247,20 @@ async def _webchat_route_inner(request: Request):
+         _web_gate_release(_gate)
+         _CHAT_INFLIGHT["n"] -= 1
+         _quota_set("")
++        # 3.5.427: a replacer below the route has no response to write to, so the names it
++        # recorded on the turn are carried onto the response here, before the turn is cleared.
++        try:
++            _rl0 = (_turn.get("replaced_by") or []) if isinstance(_turn, dict) else []
++            if _rl0 and isinstance(resp, dict):
++                _d0 = resp.get("replaced_by")
++                if not isinstance(_d0, list):
++                    _d0 = []
++                    resp["replaced_by"] = _d0
++                for _x0 in _rl0:
++                    if _x0 not in _d0:
++                        _d0.append(_x0)
++        except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++            pass
+         _TURN.reset(_tok)
+         try:
+             # "Was anyone else on the site at 20:40?" answered from the log in ten seconds.
+@@ -34266,6 +34290,7 @@ async def _webchat_route_inner(request: Request):
+             # its first message. A tool line says which tool and stays as it is.
+             _caps_b = (str(_MODEL_LIMIT_MSG).strip().translate(_AR_DIAC),)
+             if _a_b in _caps_b and not _read_session(request):
++                _note_replace(resp, "busy_exit")
+                 resp["answer"] = _BUSY_MSG
+                 resp["sources"] = []
+                 logging.getLogger("omega.webchat").info(
+@@ -34308,6 +34333,7 @@ async def _webchat_route_inner(request: Request):
+         # for a message that is not text), and replacing that with a 200 refusal would hide a
+         # real error behind a friendly line.
+         if isinstance(resp, dict) and _visible_len(resp.get("answer")) == 0:
++            _note_replace(resp, "empty_answer")
+             resp["answer"] = _EMPTY_REPLY
+             resp["sources"] = []
+             logging.getLogger("omega.webchat").warning(
+@@ -34354,6 +34380,7 @@ async def _webchat_route_inner(request: Request):
+                                    str(_turn.get("msg") or "")):
+                 logging.getLogger("omega.webchat").warning(
+                     "hours answer without a card replaced %s", _evt("hours_no_card", "WC037"))
++                _note_replace(resp, "hours_no_card")
+                 resp["answer"] = _LIVE_REFUSAL + _where_to_look(str(_turn.get("msg") or ""))
+         except Exception:  # noqa: BLE001 - a guard never costs a reply
+             _guard_err("webchat:hours_card")
+@@ -34381,10 +34408,12 @@ async def _webchat_route_inner(request: Request):
+                 logging.getLogger("omega.webchat").warning(
+                     "unsourced claim kept and hedged at the exit %s",
+                     _evt("unsourced_hedged", "WC011"))
++                _note_replace(resp, "unsourced_hedged")
+                 resp["answer"] = _hedge_answer(str(resp.get("answer")))
+             else:
+                 logging.getLogger("omega.webchat").warning(
+                     "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))
++                _note_replace(resp, "unsourced_claim")
+                 resp["answer"] = _NO_SOURCE_LINE
+                 resp["sources"] = []
+         # 3.5.366 (Main 16:33): a price, a rate or a measurement with no card behind it is
+@@ -34409,6 +34438,7 @@ async def _webchat_route_inner(request: Request):
+                 logging.getLogger("omega.webchat").warning(
+                     "unsourced price replaced at the exit %s",
+                     _evt("unsourced_price", "WC037"))
++                _note_replace(resp, "price_exit")
+                 resp["answer"] = _NO_SOURCE_LINE
+         except Exception:  # noqa: BLE001 - a guard never fails a reply
+             _guard_err("webchat:price_exit")
+@@ -34438,8 +34468,20 @@ async def _webchat_route_inner(request: Request):
+         if isinstance(resp, dict):
+             resp.pop("clock", None)
+             resp.pop("price_row", None)
++            resp.pop("replaced_by", None)   # 3.5.427: the guard names never reach the page
+     except Exception:  # noqa: BLE001 - a flag never fails a reply
+         pass
++    # 3.5.427: one line per touched turn, so the log answers "which guard ate this turn"
++    # without inference. Untouched turns log nothing; the names never reach the page.
++    try:
++        _rb_log = (resp.get("replaced_by") or []) if isinstance(resp, dict) else []
++        _rb_log = list(_rb_log) + [n for (_t, n) in list(_REPL_DEEP) if _t >= _t0
++                                   and n not in _rb_log]
++        if _rb_log:
++            logging.getLogger("omega.webchat").info(
++                "turn replacers %s", ",".join(str(x) for x in _rb_log))
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        pass
+     # 3.5.229 (Main 22:15): the response's own seconds field was 0 or missing on all twenty
+     # sampled questions while the wall clock ran 1.0 to 27.8s, so anything reading it read
+     # nothing. The whole request is timed here, the last frame before the client sees it.
+@@ -37471,6 +37513,7 @@ async def _webchat_impl_inner(request: Request):
+                 # IP with someone who did - so they never read a cap line. They fall through to
+                 # the honest busy line. Only a session that spent its own turns gets the
+                 # WhatsApp line.
++                _note_replace(None, "busy_impl")
+                 answer = _BUSY_MSG
+             else:
+                 return {"answer": _ANON_CAP_MSG, "sources": [], "seconds": 0}
+@@ -37482,6 +37525,7 @@ async def _webchat_impl_inner(request: Request):
+         # every dead line, diacritics included.
+         _was_busy = _dead_answer(answer)
+         if _SINGLE_LEG and (_was_busy or not str(answer or "").strip()):
++            _note_replace(None, "gave_up_pool")
+             answer, sources = _GAVE_UP_LINE, []
+             _stage("gave_up")
+         if (_was_busy or not str(answer or "").strip()) and not _SINGLE_LEG:
+@@ -37574,6 +37618,7 @@ async def _webchat_impl_inner(request: Request):
+                 and str(answer or "").strip() != _BUSY_MSG):
+             answer = _dead_turn_line(msg)
+         if _SINGLE_LEG and _cut_answer(answer, msg):
++            _note_replace(None, "gave_up_pool")
+             answer, sources = _GAVE_UP_LINE, []
+         if _cut_answer(answer, msg) and not _SINGLE_LEG:
+             _stage("cut_retry")
+@@ -37646,6 +37691,7 @@ async def _webchat_impl_inner(request: Request):
+             # only bidi or zero-width marks looked like a blank bubble on the page. A reply
+             # is always a sentence a person can read.
+             _raw_len = len(str(answer or ""))
++            _note_replace(None, "busy_impl")
+             answer = _BUSY_MSG
+             _note_client_failure("empty_after_polish", "invisible answer len=%d" % _raw_len)
+         if _abuse:
+@@ -38709,6 +38755,23 @@ _ABSENCE_MENU = ("مفيش روايه", "مفيش كتاب", "مفيش حاجه
+                  "لا توجد", "لو قصدك", "لو تقصد", "اقرب حاجه", "does not exist", "no such")
+ 
+ 
++# 3.5.427: the absence guard refuses one shape only - an answer that denies the existence of
++# a named thing while carrying no source card. «مفيش رواية بالاسم ده» about a named book with no
++# card is that shape; an absence word inside a sentence that answers something else is not.
++_NAMED_THING = _re.compile(
++    r"[\u00ab\u201c][^\u00bb\u201d]{2,60}[\u00bb\u201d]|"
++    r"(?:بالاسم|اسمه|اسمها|اسم الكتاب|اسم الفيلم)\s+\S+|"
++    r"\b[A-Za-z][A-Za-z0-9'\-]{2,}\b")
++
++
++def _names_a_thing(a) -> bool:
++    """True when the answer names the specific thing it is talking about."""
++    try:
++        return bool(_NAMED_THING.search(str(a or "")))
++    except Exception:  # noqa: BLE001
++        return False
++
++
+ def _menu_or_absence(ans) -> bool:
+     """3.4.487 (Main 20:40): the answer says the work does not exist, or offers other works.
+ 
+@@ -39564,7 +39627,8 @@ def _prune_sources(ans, srcs, msg=""):
+                 _lg.info("cards attribution grounded work=%s raw=%d kept=%d",
+                          _work, len(srcs), len(_about))
+                 srcs = _about
+-            elif _menu_or_absence(ans) and not _answer_has_content(ans):
++            elif _menu_or_absence(ans) and _names_a_thing(ans):
++                _note_replace(None, "prune_menu_absence")
+                 _lg.info("cards none attribution raw=%d work=%s why=menu-or-absence",
+                          len(srcs or []), _work)
+                 return _NO_SOURCE_LINE, []
+@@ -39573,6 +39637,7 @@ def _prune_sources(ans, srcs, msg=""):
+                 # with no source at all - confident and wrong, which is the worst shape there
+                 # is. With no page about the asked work, the turn names nobody: it says it has
+                 # no source, in one line, and the wrong name never reaches the client.
++                _note_replace(None, "prune_attrib_nosrc")
+                 _lg.info("cards none attribution raw=%d work=%s no-grounding-line",
+                          len(srcs or []), _work)
+                 try:
+@@ -39654,6 +39719,7 @@ def _prune_sources(ans, srcs, msg=""):
+                                             "hosts": ",".join(_host_of_url(x.get("url"))
+                                                               for x in (srcs or [])[:3])}
+                 if _live_need:
++                    _note_replace(None, "prune_no_overlap")
+                     try:
+                         _SEARCH_DIAG["gate"] = {
+                             "why": "no_overlap", "raw": len(srcs), "at": int(_time.time()),
+@@ -41274,6 +41340,68 @@ def _egy_polish(ans, msg=""):
+ 
+ 
+ _BUSY_LOG = {"stage": "start", "t0": 0.0}
++# 3.5.427: a leg that runs on the worker pool has no turn in scope (the pool does not carry
++# the context), so a replacer there has nothing to write its name to. These are kept with the
++# time they were recorded, and the exit keeps the ones that fall inside this turn.
++_REPL_DEEP = []
++
++
++def _note_replace(resp, name) -> None:
++    """3.5.427: every replacer that changes an answer names itself, in order, on the turn.
++
++    Diagnostic only. It appends to a per-turn list that the stage event carries and that the
++    response strips before the page sees it, so a guard can be found by reading the log
++    instead of by reading the file. It never raises and never touches the answer.
++    """
++    try:
++        _nm = str(name or "")[:40]
++        if not _nm:
++            return
++        if isinstance(resp, dict):
++            _r = resp.get("replaced_by")
++            if not isinstance(_r, list):
++                _r = []
++                resp["replaced_by"] = _r
++            if len(_r) < 12:
++                _r.append(_nm)
++        _t = _TURN.get()
++        if isinstance(_t, dict):
++            _l = _t.get("replaced_by")
++            if not isinstance(_l, list):
++                _l = []
++                _t["replaced_by"] = _l
++            if len(_l) < 12:
++                _l.append(_nm)
++        else:
++            # below the route, on a worker thread: no turn to write to, so the name is kept
++            # with its time and the exit claims the ones inside this turn's window
++            _REPL_DEEP.append((_time.time(), _nm))
++            if len(_REPL_DEEP) > 40:
++                del _REPL_DEEP[:-20]
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        pass
++
++
++def _watch_str_guard(fn, name, idx=0):
++    """3.5.427: wrap a guard that returns text, so a change it makes is recorded by name.
++
++    `idx` is the position of the answer in the guard's own arguments: most take the answer
++    first, and _content_guard takes the question first.
++    """
++    def _w(*a, **k):
++        _before = a[idx] if len(a) > idx else ""
++        _r = fn(*a, **k)
++        try:
++            if isinstance(_r, str) and isinstance(_before, str) and _r != _before:
++                _note_replace(None, name)
++        except Exception:  # noqa: BLE001
++            pass
++        return _r
++    try:
++        _w.__name__ = getattr(fn, "__name__", name)
++    except Exception:  # noqa: BLE001
++        pass
++    return _w
+ 
+ 
+ def _stage(name: str) -> None:
+@@ -41292,6 +41420,14 @@ def _stage(name: str) -> None:
+         _BUSY_LOG["provider"] = _prov
+     except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
+         _prov = ""
++    # 3.5.427: which replacers have touched this answer so far, oldest first. Empty on a turn
++    # no guard has touched, and never sent to the page (the response strips it below).
++    _repl = ""
++    try:
++        _rl = (_TURN.get() or {}).get("replaced_by") or []
++        _repl = ",".join(str(x) for x in _rl[-6:])
++    except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
++        _repl = ""
+     try:
+         _tt = _TURN.get()
+         if isinstance(_tt, dict):
+@@ -41305,7 +41441,8 @@ def _stage(name: str) -> None:
+                         _sk["q"].put_nowait,
+                         {"t": "stage", "n": name,
+                          "ms": int((_time.time() - _t0s) * 1000),
+-                         "provider": _prov})
++                         "provider": _prov,
++                         **({"replaced_by": _repl} if _repl else {})})
+                 except Exception:  # noqa: BLE001 - a stage never costs a reply
+                     pass
+     except Exception:  # noqa: BLE001 - a stage note never costs a reply
+@@ -43504,6 +43641,7 @@ def _final_clean(ans, msg="", srcs=None):
+             try:
+                 if not (srcs or []) and any(w in str(mm or "") for w in _OFFICE_WORDS):
+                     if str(a or "").strip() and str(a or "").strip() != _NO_SOURCE_LINE:
++                        _note_replace(None, "office_nosrc")
+                         logging.getLogger("omega.cards").warning(
+                             "office claim with no source replaced by the honest line %s",
+                             _evt("office_nosrc", "WC016"))
+@@ -43534,6 +43672,7 @@ def _final_clean(ans, msg="", srcs=None):
+                         _txt = _txt + " " + _MEMORY_TAG
+                     a = _txt
+                 elif _txt and _txt != _NO_SOURCE_LINE and not _NO_SRC_REFUSAL.search(_txt):
++                    _note_replace(None, "attrib_nosrc")
+                     logging.getLogger("omega.cards").warning(
+                         "attribution answer with no source replaced by the honest line %s",
+                         _evt("attrib_nosrc", "WC014"))
+@@ -55760,3 +55899,19 @@ async def api_avatar_put(request: Request):
+     return _auth_json({"ok": True, "profile": row.get("profile") or profile,
+                        "rev": int(row.get("rev") or 0),
+                        "updated_at": str(row.get("updated_at") or "")})
++
++
++# --- 3.5.427: the guards that rewrite text are watched here, once, so no call site has to
++# remember to report itself. The wrapper compares what went in with what came out and records
++# the name only when the guard actually changed the answer.
++for _gfn, _gname, _gidx in ((_mark_uncertain_person, "person", 0),
++                     (_memory_claim_guard, "mem_claim", 0),
++                     (_no_source_net, "no_source_net", 0),
++                     (_stale_today_guard, "stale_today", 0),
++                     (_content_guard, "content_guard", 1),
++                     (_no_total_wording, "no_total_wording", 0),
++                     (_tidy_fences, "tidy_fences", 0)):
++    try:
++        globals()[_gfn.__name__] = _watch_str_guard(_gfn, _gname, _gidx)
++    except Exception:  # noqa: BLE001 - a diagnostic never costs an import
++        pass

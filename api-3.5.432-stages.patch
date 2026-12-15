@@ -1,0 +1,162 @@
+--- a/api.py
++++ b/api.py
+@@ -14631,7 +14631,16 @@ _WIKI_UA = ("OmegaAI/1.0 (https://omega-ai-z5fx.onrender.com; contact: support@o
+ # Search answers need a model that can actually read a source and answer from it; the
+ # free 1.5B chat model refuses even when the sources contain the answer. Gemini free tier
+ # handles that step, and the chat model stays as the fallback when no key is configured.
+-_GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-3.5-flash-lite"] if m]
++# 3.5.432: the base list was one model, gemini-3.5-flash-lite, so the chain had nothing to
++# rotate over and one exhausted daily bucket took the whole leg down. Each Gemini model is its
++# own 500-a-day bucket in the same project, and the audit measured these three answering on
++# every key in 0.5 to 4.2 seconds. The exhausted one stays last: its bucket refills daily, and
++# with the chain now key-major it costs one fast refusal to find out it is dry again.
++_GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""),
++                              "gemini-3.1-flash-lite",
++                              "gemini-3-flash-preview",
++                              "gemini-3.1-flash-lite-preview",
++                              "gemini-3.5-flash-lite"] if m]
+ 
+ # 3.5.045 (Main 15:40): a model cut by our own deadline is not a provider failure, but it is not
+ # a free pass either. Measured at 13:39: gemini-3.5-flash-lite answered 429 on all eleven keys
+@@ -14724,7 +14733,10 @@ _GEMINI_SKIP = ("tts", "image", "live", "audio", "embedding", "native", "robotic
+ # Retired for this key (live probe: 404 "no longer available to new users"). Google still
+ # lists them, so the name filter alone keeps re-adding them.
+ _GEMINI_NEVER = ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
+-                 "gemini-flash-latest", "gemini-2.5-flash-preview-tts")
++                 "gemini-flash-latest", "gemini-2.5-flash-preview-tts",
++                 # 3.5.432: measured at 20 requests a day each, not 500. Asking them is a
++                 # wasted call and a 429 that teaches the log nothing.
++                 "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash")
+ 
+ 
+ def _dur_secs(v) -> float:
+@@ -14960,7 +14972,8 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+     for model, _gk in [(m, k) for m in _GROQ_MODELS for k in _GROQ_KEYS]:
+         if _remaining() < 1.5:
+             return ""
+-        if float(_GROQ_DRY.get((model, _gk)) or 0.0) > _time.time():
++        if float(_GROQ_DRY.get((model, _gk)) or 0.0) > _time.time() \
++                or _pair_dead("groq", model, _gk):
+             continue
+         if _asked >= 10:
+             log.warning("groq chain capped at %d attempt(s)", _asked)
+@@ -15002,6 +15015,7 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int
+                     _code_g = int(getattr(exc, "code", 0) or 0)
+                 except Exception:  # noqa: BLE001
+                     _code_g = 0
++                _pair_note("groq", model, _gk)
+                 if _code_g in (429, 402):
+                     _GROQ_DRY[(model, _gk)] = _time.time() + max(5.0, min(float(_last_wait or 20.0), 60.0))
+                     log.info("groq %s dry for %.0fs (this key only)", model,
+@@ -15453,7 +15467,11 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
+             _models.sort(key=lambda _m: int(
+                 _POOL_MODEL_DOWN.get(("streak", name, idx, _m)) or 0))
+         for model in _models:
+-            if model in st["dead_models"]:
++            # 3.5.432: the groq-extra leg and Groq's own chain are the same host, the same
++            # models and the same keys, so they share one cache name. Otherwise a pair refused
++            # by the leg is asked again by the chain two seconds later in the same turn.
++            _pk = "groq" if "api.groq.com" in str(url or "") else name
++            if model in st["dead_models"] or _pair_dead(_pk, model, key):
+                 continue
+             if _model_down(name, idx, model) > _time.time():
+                 # this id is cooling; the provider is not
+@@ -15491,6 +15509,7 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
+             except Exception as exc:  # noqa: BLE001 - next model, next provider
+                 _guard_err("_pool_answer:2807")
+                 code = getattr(exc, "code", 0)
++                _pair_note(_pk, model, key)
+                 st["fail"] += 1
+                 st["last_err"] = "%s %s" % (code or type(exc).__name__, model)
+                 _body = str(getattr(exc, "omega_body", "") or "")
+@@ -16771,7 +16790,7 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+         # at 10 attempt(s)" while /selftest/providers answered ok:true on gemini-3-flash-preview
+         # in the same minute: the chain never reached the model that works. Only a real request
+         # counts toward the cap now.
+-        if not _gemini_usable(model, _gk):
++        if not _gemini_usable(model, _gk) or _pair_dead("gemini", model, _gk):
+             continue
+         _chain_tried += 1
+         # 3.4.473 (Main 19:10): every key is marked dry per key (3.4.74), so ten exhausted
+@@ -16808,6 +16827,7 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+                             _gemini_cut_note(model))
+             else:
+                 _chain_fail = True
++                _pair_note("gemini", model, _gk)
+                 _gemini_note(model, exc, _gk)
+                 # 3.5.050 (Main 17:10): a 503 "high demand" is not a quota problem and it was
+                 # not marked down either, so the model that answered 503 stayed first on every
+@@ -22743,7 +22763,7 @@ def _gemini_file(mime: str, b64: str, prompt: str = FILE_PROMPT, timeout: float
+     for model, _gk in [(m, k) for m in _gemini_models_now() for k in _gkeys()]:
+         if _remaining() < 3.0:
+             break
+-        if not _gemini_usable(model, _gk):
++        if not _gemini_usable(model, _gk) or _pair_dead("gemini", model, _gk):
+             continue
+         url = ("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent"
+                % urllib.parse.quote(model))
+@@ -33807,6 +33827,12 @@ async def _webchat_route_inner(request: Request):
+         pass
+     _turn = {}
+     _turn["t_req"] = _t0
++    # 3.5.432: a new turn starts with nothing refused in it.
++    try:
++        _PAIR_DEAD["t"] = _t0
++        _PAIR_DEAD["dead"] = set()
++    except Exception:  # noqa: BLE001 - a cache never costs a reply
++        pass
+     try:
+         _turn["stream"] = _stream_sink()
+     except Exception:  # noqa: BLE001 - a turn without a stream is the normal turn
+@@ -34605,6 +34631,23 @@ async def _webchat_route_inner(request: Request):
+                 pass
+     except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
+         pass
++    # 3.5.432: the three stages in one line, from the turn's own timestamps, so the log answers
++    # "where did the 36 seconds go" without archaeology. pre is everything before the answer
++    # legs (gate, store, preparation), core is the legs themselves, tail is everything after
++    # the legs - the guards, the clean, and anything the tail starts on its own.
++    try:
++        _tr = float((_turn or {}).get("t_req") or _t0 or 0.0)
++        _c0 = float((_turn or {}).get("t_core0") or 0.0)
++        _c1 = float((_turn or {}).get("t_core1") or 0.0)
++        _nw = _time.time()
++        logging.getLogger("omega.webchat").info(
++            "turn stages pre=%.2fs core=%.2fs tail=%.2fs total=%.2fs",
++            (_c0 - _tr) if _c0 else -1.0,
++            (_c1 - _c0) if (_c0 and _c1) else -1.0,
++            (_nw - _c1) if _c1 else -1.0,
++            _nw - _tr)
++    except Exception:  # noqa: BLE001 - timing never costs a reply
++        pass
+     # 3.5.229 (Main 22:15): the response's own seconds field was 0 or missing on all twenty
+     # sampled questions while the wall clock ran 1.0 to 27.8s, so anything reading it read
+     # nothing. The whole request is timed here, the last frame before the client sees it.
+@@ -41480,6 +41523,27 @@ _REPL_DEEP = []
+ # this says which guard is frequent and which fired once, which is the question that decides
+ # what gets fixed next.
+ _REPL_COUNT = {"n": {}, "log_at": 0.0}
++# 3.5.432: what this turn has already refused, so no leg asks the same (provider, model, key)
++# twice in one turn. The per-pair dry state is global and lasts a minute; this is the narrower
++# promise - inside a single turn, a refusal is final. A leg that answers, a model that is dry
++# and a key that is benched are three different facts, and only the first should cost a call.
++_PAIR_DEAD = {"t": 0.0, "dead": set()}
++
++
++def _pair_dead(provider, model, key="") -> bool:
++    try:
++        return (str(provider), str(model), str(key)) in _PAIR_DEAD["dead"]
++    except Exception:  # noqa: BLE001 - a cache never costs a reply
++        return False
++
++
++def _pair_note(provider, model, key="") -> None:
++    try:
++        _PAIR_DEAD["dead"].add((str(provider), str(model), str(key)))
++        if len(_PAIR_DEAD["dead"]) > 400:
++            _PAIR_DEAD["dead"].clear()
++    except Exception:  # noqa: BLE001 - a cache never costs a reply
++        pass
+ 
+ 
+ def _note_replace(resp, name) -> None:

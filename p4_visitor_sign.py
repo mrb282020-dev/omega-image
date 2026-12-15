@@ -310,7 +310,7 @@ _value = _parts[1].strip()
 if _name != "_ANON_COOKIE" or not _value:
     raise SystemExit("unexpected set_cookie arguments: name=%r value=%r" % (_name, _value))
 _reissue_call = _call_text.replace(_value, "_anon_sign(_reissue)", 1)
-_signed_call = _call_text.replace(_value, "_anon_sign(%s)" % _value, 1)
+_signed_call = _call_text.replace(_value, "_anon_sign((%s) or _anon_new_sid())" % _value, 1)
 s = s[:_i] + _signed_call + s[_k:]
 
 _lines = s.splitlines(True)
@@ -336,6 +336,14 @@ BLOCK = (
     _pad + "# " + MARK + ": a legacy id the store knows, or a forged/unknown value that was\n"
     + _pad + "# replaced, gets its signed cookie here. An absent cookie still mints below.\n"
     + _pad + "_reissue = str(getattr(request.state, \"omega_anon_reissue\", \"\") or \"\")\n"
+    + _pad + "_raw_v = str(request.cookies.get(_ANON_COOKIE) or \"\")\n"
+    + _pad + "if not _reissue and _raw_v:\n"
+    + _pad + "    try:\n"
+    + _pad + "        _sid_v, _state_v = _anon_verify(_raw_v)\n"
+    + _pad + "    except Exception:  # noqa: BLE001 - an unreadable cookie is not an identity\n"
+    + _pad + "        _sid_v, _state_v = \"\", \"bad\"\n"
+    + _pad + "    if _state_v != \"signed\":\n"
+    + _pad + "        _reissue = _anon_sid_of(request) or _anon_new_sid()\n"
     + _pad + "if _reissue:\n"
     + _pad + "    " + _reissue_call.strip() + "\n"
 )

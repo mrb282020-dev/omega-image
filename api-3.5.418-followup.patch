@@ -1,0 +1,77 @@
+--- a/api.py
++++ b/api.py
+@@ -12461,6 +12461,10 @@
+ # prompt's price list is generated from it, and the chat answers from it. A service that is
+ # not in this table is never given a figure by the chat.
+ # 3.5.398 (Main 22:10): one row per service, and no quota stapled to a service line.
++# 3.5.415: image generation is a capability inside the plans, not a project service, so it has
++# a row of its own that says exactly that. «بكام الصورة؟» and «بكام الرسمة؟» were answered with
++# the generic no-row line; this is the honest answer, and it is written once.
++_IMAGE_GEN_LINE = "توليد الصور جوه الخطط، مش خدمة بسعر منفصل."
+ _CATALOG_DEDUPE = 1
+ _VIDEO_PRICE = 200
+ SERVICE_CATALOG = (
+@@ -12545,11 +12549,17 @@
+      # question went to a web price for the word.
+      "words": ("فحص ثغرات", "فحص الثغرات", "فحص امني", "فحص أمني", "ثغرات", "الفحص"),
+      "order": "", "kind": "plan"},
++    # 3.5.415: a plan feature with no price of its own. The words are the ways the service is
++    # named, never the bare «صورة»: a request to draw one is work, not a price question.
++    {"name": "توليد الصور", "price_text": "جوه الخطط، مفيش سعر منفصل.",
++     "line": _IMAGE_GEN_LINE,
++     "words": ("توليد الصور", "توليد صور", "توليد صورة"), "order": "", "kind": "plan"},
+ )
+ 
+ # The order the chat matches in: most specific first, so «باكج 5 بوستات» is never read as «بوست».
+ _CHAT_PRICE_ORDER = ("باكج 5 بوستات", "باكج 4 فيديوهات", "بوت خدمة عملاء", "فحص الثغرات",
+-                     "موقع شركة", "مراجعة لغوية", "وصف منتج", "فيديو", "لوجو", "بوست", "ترجمة")
++                     "موقع شركة", "مراجعة لغوية", "وصف منتج", "فيديو", "لوجو", "بوست", "ترجمة",
++                     "توليد الصور")
+ 
+ 
+ # 3.5.393 (Main 21:51): the catalogue's line, in the visitor's language.
+@@ -36599,7 +36609,9 @@
+                 logging.getLogger("omega.price").info(
+                     "price ask with no table row: quote line %s msg_len=%d",
+                     _evt("price_fallback", "PR002"), len(str(msg or "")))
+-                return {"answer": _NO_ROW_PRICE_LINE,
++                _nl = (_IMAGE_GEN_LINE if any(w in _low_p for w in _IMAGE_ASK)
++                       else _NO_ROW_PRICE_LINE)
++                return {"answer": _nl,
+                         "sources": [], "seconds": 0, "price_row": True}
+         except Exception:  # noqa: BLE001 - the rule never blocks a reply
+             _guard_err("webchat:price_class")
+@@ -38189,6 +38201,13 @@
+     _price = bool(_re.search(r"سعر|بكام|أسعار|اسعار|كام|price", str(msg or ""), _re.I))
+     _tk = [t for t in _q_tokens(msg) if not t.isdigit()]
+     _log = logging.getLogger("omega.core")
++    # 3.5.415: a price of ours never comes off a page, in any language or currency. This path
++    # runs ahead of _price_from_pages and could still hand back a shop's figure for our own
++    # service: «بكام موشن جرافيك؟» read «جوميا موشن جرافيك — موشن جرافيك احترافي بسعر 1,500
++    # جنيه مصري». The guard is keyed on the message, so the page's language cannot matter.
++    if _price and _own_service_named(msg):
++        _log.info("answer row rejected reason=own_service_price")
++        return ""
+     for r in rows or []:
+         _snip = str(r.get("snippet") or r.get("desc") or "").strip()
+         _txt = _snip or str(r.get("title") or "")
+@@ -39866,14 +39885,17 @@
+ # Words that name work of ours even when the catalogue has no row for it. The catch-all below
+ # answers a price question that carries one of them from _NO_ROW_PRICE_LINE.
+ _OWN_PRICE_NOUNS = ("صورة", "صور", "رسمة", "رسم", "بروشور", "كارت", "موشن", "جرافيك",
+-                    "انفوجرافيك", "إنفوجرافيك", "باليت", "لاندنج", "3d", "براند")
++                    "انفوجرافيك", "إنفوجرافيك", "باليت", "لاندنج", "3d", "براند", "توليد")
++# 3.5.415: a price question about drawing something is answered with the image-generation line,
++# not with the generic no-row one.
++_IMAGE_ASK = ("صورة", "صور", "رسمة", "رسم", "توليد")
+ 
+ 
+ def _is_own_price_sentence(s) -> bool:
+     """True for one of the owner's own price sentences: a quote line, or the no-row line."""
+     _s = str(s or "")
+     return ("بيتحدد حسب المشروع" in _s or "عرض سعر لكل مشروع" in _s
+-            or _s.strip() == _NO_ROW_PRICE_LINE)
++            or _s.strip() in (_NO_ROW_PRICE_LINE, _IMAGE_GEN_LINE))
+ 
+ 
+ def _project_quote_sentence(msg) -> str:

@@ -1,0 +1,102 @@
+# base: 3.5.439 deployed, md5 2aaae2790e6d491d7eb75daaf277dcb4 (3482426 bytes)
+--- a/api.py
++++ b/api.py
+@@ -21919,8 +21919,37 @@
+         return False
+ 
+ 
+-def _plan_search(msg: str) -> dict:
++def _free_plan(msg: str) -> dict:
++    """3.5.437: the plan without a model call - keyword queries, search on.
++
++    It is what the planner returns anyway when its providers are down, measured: with every
++    leg failing, _plan_search's answer was identical to this dict on three questions. So a
++    capped planner loses nothing a failing one had.
++    """
++    qs = []
++    try:
++        for q in (_search_query(msg), str(msg or "").strip()[:80]):
++            if q and q not in qs:
++                qs.append(q)
++    except Exception:  # noqa: BLE001 - an empty query list is still a plan
++        qs = []
++    try:
++        return {"intent": "other", "needs_search": True, "queries": qs[:2],
++                "use_web": _search_keys_present(), "use_wiki": True}
++    except Exception:  # noqa: BLE001 - a plan never costs the turn
++        return {"intent": "other", "needs_search": True, "queries": qs[:2],
++                "use_web": False, "use_wiki": True}
++
++
++def _plan_search(msg: str, budget: float = 3.0) -> dict:
+     """Decide intent, whether to search, and which queries and sources to use."""
++    # 3.5.437: one deadline for the whole plan. Before this, the two calls inside it each
++    # carried their own ceiling and nothing bounded the pair, so a slow provider walked one
++    # chain after the other.
++    try:
++        _dl = _time.time() + max(0.6, float(budget))
++    except Exception:  # noqa: BLE001 - no budget means the old shape
++        _dl = _time.time() + 3.0
+     if _advice_ask(msg):
+         logging.getLogger("omega.search").info(
+             "advice plan, no search %s", _evt("advice_plan", "SR009"))
+@@ -21954,8 +21983,11 @@
+                     "use_web": _search_keys_present(), "use_wiki": True}
+     except Exception:  # noqa: BLE001 - the fast plan never blocks a turn
+         _guard_err("_plan_search:fast")
+-    default = {"intent": "other", "needs_search": True, "queries": _expand_queries(msg),
+-               "use_web": _search_keys_present(), "use_wiki": True}
++    # 3.5.437: this line called _expand_queries, a model call, before the planner's own model
++    # call: two serial chains per plan on every question that was not plain. The planner
++    # already returns queries, and its fallback is the keyword plan, so the expand call here
++    # bought a second chain and nothing else.
++    default = _free_plan(msg)
+     raw = ""
+     try:
+         # 3.4.924 (Main 19:08): a turn must never spend 23 seconds deciding what kind of
+@@ -21974,13 +22006,14 @@
+             def _plan_call():
+                 try:
+                     _pbox["v"] = _gemini_answer(
+-                        _PLAN_SYSTEM, "سؤال الزائر: " + msg, timeout=5.0, wall=_pt0 + 5.0)
++                        _PLAN_SYSTEM, "سؤال الزائر: " + msg,
++                        timeout=max(0.5, min(2.5, _dl - _time.time())), wall=_dl)
+                 except Exception:  # noqa: BLE001 - the worker never raises into the turn
+                     _pbox["v"] = ""
+ 
+             _pth = threading.Thread(target=_plan_call, daemon=True)
+             _pth.start()
+-            _pth.join(5.0)
++            _pth.join(max(0.2, _dl - _time.time()))
+             raw = str(_pbox.get("v") or "")
+             if _pth.is_alive():
+                 logging.getLogger("omega.search").warning(
+@@ -37476,18 +37509,21 @@
+                 # plan=8638-12020ms, 12:13-12:20). A plan that lands that late is worthless, so
+                 # while the leg is down the planner gets 2.5s and no grace, and the code default
+                 # plan - search on - stands in. Facts still get their live source.
+-                _pl_b = 8.0
++                # 3.5.437 (Main 07:50): the plan was 16314ms of a 24470ms turn whose model
++                # answer took 345ms, and the 8s budget did not bound it: the budget only
++                # bounded the await, a 3s late-answer grace was added on top, and each of the
++                # plan's own two model calls walked a full provider chain. A plan that costs
++                # more than the answer is not a plan. Three seconds, no grace, and the cut
++                # lands on the free plan rather than on another model call.
++                _pl_b = 3.0
+                 try:
+                     if float(_PROV.get("gemini_down_until") or 0) > _time.time():
+                         _pl_b = 2.5
+                 except Exception:  # noqa: BLE001 - a probe never costs the turn
+-                    _pl_b = 8.0
+-                _pl = await _run_budgeted(_pl_b, _plan_search, _rmsg,
+-                                          grace=(0.0 if _pl_b < 8.0 else 3.0))
++                    _pl_b = 3.0
++                _pl = await _run_budgeted(_pl_b, _plan_search, _rmsg, _pl_b, grace=0.0)
+                 if not isinstance(_pl, dict):
+-                    _pl = {"intent": "other", "needs_search": True,
+-                           "queries": _expand_queries(_rmsg),
+-                           "use_web": _search_keys_present(), "use_wiki": True}
++                    _pl = _free_plan(_rmsg)
+             _planned = _pl if isinstance(_pl, dict) else None
+             want_search = bool((_planned or {}).get("needs_search"))
+             _stage("plan")

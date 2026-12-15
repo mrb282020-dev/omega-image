@@ -53,11 +53,31 @@ if MARK in s:
     raise SystemExit("already applied: " + MARK)
 
 # ---------------------------------------------------------------- 1. helpers, after _anon_new_sid
-ANCHOR_NEW_SID = '''def _anon_new_sid() -> str:
-    """A random, opaque visitor id. Nothing about the person is encoded in it."""
-'''
-if s.count(ANCHOR_NEW_SID) != 1:
-    raise SystemExit("anchor _anon_new_sid matched %d times" % s.count(ANCHOR_NEW_SID))
+# The helpers go after the END of _anon_new_sid, never inside it. Anchoring on the def line plus
+# its docstring and inserting there swallows the rest of the body: the function then returns None,
+# _anon_sign(None) writes an empty cookie, and a visitor's memory is lost. A parse check cannot see
+# that, which is why the self-check below calls the functions instead.
+_DEF_NEW_SID = "def _anon_new_sid() -> str:"
+if s.count(_DEF_NEW_SID) != 1:
+    raise SystemExit("anchor _anon_new_sid matched %d times" % s.count(_DEF_NEW_SID))
+_ls = s.splitlines(True)
+_def_i = None
+for _idx, _ln in enumerate(_ls):
+    if _ln.startswith(_DEF_NEW_SID):
+        _def_i = _idx
+        break
+if _def_i is None:
+    raise SystemExit("could not locate the _anon_new_sid definition line")
+_end_i = None
+for _idx in range(_def_i + 1, len(_ls)):
+    _ln = _ls[_idx]
+    if not _ln.strip():
+        continue
+    if (len(_ln) - len(_ln.lstrip())) <= 0:
+        _end_i = _idx
+        break
+if _end_i is None:
+    raise SystemExit("could not find the end of the _anon_new_sid block")
 
 HELPERS = '''
 
@@ -129,7 +149,7 @@ def _anon_known(sid: str):
     return False
 '''
 HELPERS = HELPERS.replace("{MARK}", MARK)
-s = s.replace(ANCHOR_NEW_SID, ANCHOR_NEW_SID + HELPERS, 1)
+s = "".join(_ls[:_end_i]) + HELPERS + "".join(_ls[_end_i:])
 
 # ---------------------------------------------------------------- 2. _anon_sid_of
 OLD_SID_OF = '''def _anon_sid_of(request) -> str:
@@ -354,11 +374,62 @@ s = "".join(_lines[:_hdr]) + BLOCK + "".join(_lines[_hdr:])
 import ast  # noqa: PLC0415
 
 try:
-    ast.parse(s)
+    _tree = ast.parse(s)
     compile(s, p, "exec")
 except SyntaxError as exc:
     raise SystemExit("refusing to write: the patched tree does not parse (%s at line %s)"
                      % (exc.msg, exc.lineno))
 
+# A parse check only proves the file is a file: a function whose body was swallowed still parses
+# and returns None. Call them.
+import hmac as _hmac_check  # noqa: PLC0415
+
+
+def _src_of(_name):
+    for _node in _tree.body:
+        if isinstance(_node, ast.FunctionDef) and _node.name == _name:
+            return ast.get_source_segment(s, _node)
+    return None
+
+
+_parts = [_src_of("_anon_new_sid"), _src_of("_anon_sign"), _src_of("_anon_verify"),
+          _src_of("_anon_known"), _src_of("_anon_sid_of")]
+if any(_x is None for _x in _parts):
+    raise SystemExit("refusing to write: one of the visitor functions is missing from the result")
+_g = {"hmac": _hmac_check}
+exec("\n\n".join(_parts), _g)
+_g["_session_secret"] = lambda: "selfcheck-secret"
+_g["_sign"] = lambda _sec, _msg: _hmac_check.new(
+    str(_sec).encode(), str(_msg).encode(), "sha256").hexdigest()
+_g["_ANON_COOKIE"] = "_selfcheck_visitor"
+_g["_anon_msg_count"] = lambda _sid: 1
+_g["_kv_get"] = lambda _k: ""
+_g["_neon_sql"] = lambda _q, _p: {"rows": []}
+
+
+class _R:
+    def __init__(self, _cookie=None):
+        self.cookies = {} if _cookie is None else {"_selfcheck_visitor": _cookie}
+        self.state = type("S", (), {})()
+
+
+_sid = _g["_anon_new_sid"]()
+if not isinstance(_sid, str) or not _sid:
+    raise SystemExit("refusing to write: _anon_new_sid() returned %r - the insertion ate its body"
+                     % (_sid,))
+_cookie = _g["_anon_sign"](_sid)
+if not isinstance(_cookie, str) or not _cookie or "." not in _cookie:
+    raise SystemExit("refusing to write: _anon_sign() returned %r" % (_cookie,))
+_back, _state = _g["_anon_verify"](_cookie)
+if _back != _sid or _state != "signed":
+    raise SystemExit("refusing to write: a signed cookie does not round-trip (%r, %r)"
+                     % (_back, _state))
+if _g["_anon_sid_of"](_R(_cookie)) != _sid:
+    raise SystemExit("refusing to write: _anon_sid_of() did not return the signed id")
+_fresh = _g["_anon_sid_of"](_R(None))
+if not isinstance(_fresh, str) or not _fresh:
+    raise SystemExit("refusing to write: _anon_sid_of() returned %r for a cookie-less request"
+                     % (_fresh,))
+
 open(p, "w", encoding="utf-8").write(s)
-print("applied " + MARK + " (signed value: " + _value + "; reissue branch added; result parses)")
+print("applied " + MARK + " (signed value: " + _value + "; reissue branch added; parses; _anon_new_sid/_anon_sign/_anon_sid_of exercised)")

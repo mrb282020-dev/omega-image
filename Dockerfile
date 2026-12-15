@@ -3,7 +3,7 @@
 # 3.5.418 db355206 -> 424 -> 425 -> 426 -> stamp 3.5.426 = 06fa97d9 (deployed 426 bytes)
 # -> 427 -> 429 -> stamp 3.5.429 = dc803760 (deployed 429 bytes) -> 430 = 24c0a18e
 # -> [reference check: 431 on the 430-only tree = 47be2293, Main's own number]
-# -> gave-up log = 3afd560b -> 431 = 58505d92 -> 432 = aebd083d -> 433 = b5bbb978 -> 434 = 6769ece2 -> stamp 3.5.434 = 575c1a61, the file that ships.
+# -> gave-up log = 3afd560b -> 431 = 58505d92 -> 432 = aebd083d -> 433 = b5bbb978 -> 434 = e9d353b3 -> stamp 3.5.434 = 575c1a61, the file that ships.
 # 431's reference differs from ours only because our tree also carries the gave-up line, which
 # the patch agent did not have when it generated 431. The reference check above proves the 431
 # patch content is byte-identical to that reference on the tree it was built against.
@@ -30,7 +30,7 @@ RUN set -eux; cd /app/omega; \
     patch -p1 --dry-run < /tmp/api-3.5.431-groq-keys.patch; patch -p1 < /tmp/api-3.5.431-groq-keys.patch; tree 58505d9267874e3e7c8d3c5a0006e774; \
     patch -p1 --dry-run < /tmp/api-3.5.432-stages.patch; patch -p1 < /tmp/api-3.5.432-stages.patch; tree aebd083d3b9e3e7362b41a0adddce4a9; \
     patch -p1 --dry-run < /tmp/api-3.5.433-flatten.patch; patch -p1 < /tmp/api-3.5.433-flatten.patch; tree b5bbb9787e293a8e40364c5ad4da7bf8; \
-    fetch api-3.5.434-search-and-gaveup.patch e43c8ad2cc21b94bcc0b6a355fc3e89d; patch -p1 --dry-run < /tmp/api-3.5.434-search-and-gaveup.patch; patch -p1 < /tmp/api-3.5.434-search-and-gaveup.patch; tree 6769ece2ac4fed5ad41f969e6b508c76; \
+    fetch api-3.5.434-search-and-gaveup.patch e43c8ad2cc21b94bcc0b6a355fc3e89d; patch -p1 --dry-run < /tmp/api-3.5.434-search-and-gaveup.patch; patch -p1 < /tmp/api-3.5.434-search-and-gaveup.patch; tree e9d353b3c7708b9086eae0c0f4b44230; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.434"/' api.py; \
     grep -c 'VERSION = "3.5.434"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.434')"; \

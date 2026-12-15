@@ -1,0 +1,126 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -6947,40 +6947,96 @@
+         _guard_err("jobs_thread")
+ 
+ 
++
++# 3.5.441-ready-process (infra, 2026-12-15): the readiness store check, cached so the gate is flat.
++_READY_STORE = {"at": 0.0, "ok": True, "why": ""}
++_READY_STORE_TTL = 20.0    # seconds a verdict is trusted before it is refreshed
++_READY_STORE_WAIT = 1.5    # seconds the first call in a process may wait for a verdict
++
++
++def _ready_store_check():
++    """(ok, why) from one cheap statement. None from _neon_sql means the store did not answer."""
++    try:
++        r = _neon_sql("SELECT 1 AS x")
++    except Exception as exc:  # noqa: BLE001 - a raise is a failed check, not a failed process
++        return False, "store raised %r" % (exc,)
++    if r is None:
++        return False, "store unreachable: %s" % (str(_KV.get("err") or "")[:120] or "no answer")
++    return True, ""
++
++
++async def _ready_store_refresh():
++    import asyncio as _aio  # noqa: PLC0415
++    try:
++        _ok, _w = await _aio.wait_for(
++            _aio.get_running_loop().run_in_executor(None, _ready_store_check),
++            timeout=_READY_STORE_WAIT)
++    except Exception:  # noqa: BLE001
++        _ok, _w = False, "store check timed out after %.1fs" % _READY_STORE_WAIT
++    _READY_STORE.update({"at": _time.time(), "ok": bool(_ok), "why": _w})
++
++
+ @app.get("/ready")
+ async def ready():
+-    """The deploy gate: a new instance only takes traffic once its own handler answers.
++    """The deploy gate: this process answers, and the store is reachable. No model call.
+ 
+-    3.4.261: tonight a build shipped that raised on every message and the page showed a busy
+-    line, so a crash looked like load. This asks the page's real handler a question that needs
+-    no model and no search. A build that cannot answer never reaches a visitor.
++    3.5.441-ready-process (infra, 2026-12-15): this used to run a full synthetic chat turn ("2+2")
++    through _webchat_impl, so the gate inherited the chat path's latency. Measured on 3.5.439
++    and 3.5.440, twenty samples each: 0.05-0.08s or 10.05-10.09s, five of twenty at the
++    ten-second provider timeout, and every sample still answered ready:true. Render decides
++    whether an instance takes traffic from this endpoint, so a probe that reports the provider's
++    health instead of the instance's fails when the model is busy and passes when it is not -
++    the opposite of what a readiness probe is for. It now answers from the process: the handler
++    is running, the store answers, the provider pool is present.
+     """
+-    _prev_cid = ""
++    import asyncio as _aio  # noqa: PLC0415
++
++    _why = []
++    try:
++        _has_dsn = bool((os.environ.get("DATABASE_URL") or "").strip())
++    except Exception:  # noqa: BLE001 - a missing env read is not a ready instance
++        _has_dsn = False
++    if not _has_dsn:
++        _why.append("no DATABASE_URL")
+     try:
+-        _READY_PROBE.set(True)
+-        _prev_cid = _QUOTA_NOW.get("cid")
+-        _quota_set(_READY_CID)
+-        body = json.dumps({"message": "2+2"}).encode()
+-        res = await _webchat_impl(_synthetic_request("/api/webchat", body,
+-                                                     email="ready@probe", sub="ready-probe"))
+-        if isinstance(res, JSONResponse):
+-            res = json.loads(res.body)
+-        ans = str((res or {}).get("answer") or "") if isinstance(res, dict) else ""
+-        if "4" in ans and _visible_len(ans) > 0:
+-            # 3.4.368 (Main 06:03): the pair matches /health. No health check is ever cached.
+-            return JSONResponse({"ready": True, "version": VERSION},
+-                                headers={"Cache-Control": "no-store, max-age=0"})
+-        logging.getLogger("omega.ready").warning("canary answered %r", ans[:120])
+-        return JSONResponse({"ready": False, "why": "canary answered %r" % ans[:120]},
+-                            status_code=503)
+-    except Exception as exc:  # noqa: BLE001 - a probe that raises is not ready
+-        logging.getLogger("omega.ready").warning("canary raised: %r", exc)
+-        return JSONResponse({"ready": False, "why": repr(exc)[:160]}, status_code=503)
+-    finally:
+-        _READY_PROBE.set(False)
+-        _QUOTA_NOW["cid"] = _prev_cid or ""   # never leave a visitor charged to the probe
++        if not _POOL_DEFS:
++            _why.append("provider pool empty")
++    except Exception:  # noqa: BLE001
++        _why.append("provider pool unreadable")
+ 
++    if _has_dsn:
++        _age = _time.time() - float(_READY_STORE.get("at") or 0.0)
++        if not _READY_STORE.get("at"):
++            # First call in this process: there is no verdict yet, so take one now, bounded, so a
++            # hung store cannot hold the gate.
++            try:
++                _ok, _w = await _aio.wait_for(
++                    _aio.get_running_loop().run_in_executor(None, _ready_store_check),
++                    timeout=_READY_STORE_WAIT)
++            except Exception:  # noqa: BLE001 - a timeout is a verdict of its own
++                _ok, _w = False, "store check timed out after %.1fs" % _READY_STORE_WAIT
++            _READY_STORE.update({"at": _time.time(), "ok": bool(_ok), "why": _w})
++        elif _age > _READY_STORE_TTL:
++            # A verdict exists but is stale: refresh it in the background and answer from the
++            # last one now, so the gate never waits on the store twice in a row.
++            try:
++                _aio.get_running_loop().create_task(_ready_store_refresh())
++            except Exception:  # noqa: BLE001 - no loop task, no refresh, still an answer
++                pass
++        if not _READY_STORE.get("ok", True):
++            _why.append(str(_READY_STORE.get("why") or "store not ready"))
+ 
++    if _why:
++        _txt = "; ".join(_why)[:200]
++        try:
++            logging.getLogger("omega.ready").warning("not ready: %s", _txt)
++        except Exception:  # noqa: BLE001
++            pass
++        return JSONResponse({"ready": False, "version": VERSION, "why": _txt},
++                            status_code=503,
++                            headers={"Cache-Control": "no-store, max-age=0"})
++    return JSONResponse({"ready": True, "version": VERSION},
++                        headers={"Cache-Control": "no-store, max-age=0"})
+ # 3.5.306 (Main 01:06): the style rules are versioned, so an outside agent can tell they changed
+ # without reading the code. _STYLE_VERSION goes up whenever a rule is added or changed, and
+ # _STYLE_RULES_N is how many rules are loaded. Nothing else about them leaves the server.

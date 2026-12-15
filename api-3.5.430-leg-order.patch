@@ -1,0 +1,195 @@
+--- a/api.py
++++ b/api.py
+@@ -15341,7 +15341,8 @@ def _pool_call(url, key, model, system, prompt, timeout, max_tokens, meta=None):
+     return str((_ch.get("message") or {}).get("content") or "").strip()
+ 
+ 
+-def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 320) -> str:
++def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: int = 320,
++                 budget: float = 0.0) -> str:
+     # 3.4.237: a pool call is a model call like any other. Uncounted, the daily number meant
+     # nothing: Gemini and Groq hit their caps and the pool kept answering for free.
+     if not _model_charge("pool"):
+@@ -15369,13 +15370,25 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
+     # answer in thirty is not. The walk now plans to stop at ten seconds, and every call gets
+     # only the time that is left, so no leg can overrun the plan on its own.
+     deadline = now + max(min(timeout * 1.5, 10.0), 6.0)
++    if budget:
++        # 3.5.430: the caller's slice for this walk, when it has one. The floor of six seconds
++        # above is right for a walk that owns the turn and wrong for a walk that is the last of
++        # three legs, so a caller that names a budget gets exactly that budget.
++        deadline = min(deadline, now + max(2.0, float(budget)))
+     _dl = getattr(_TL, "dl", None)
+     if _dl is not None:
+         deadline = min(deadline, _dl)
+     _legs_tried = 0
++    _skipped_cooling = 0
++    # 3.5.430: how many legs are still live, so each call gets a fair share of what is left
++    # instead of the first one taking all of it. A cooling leg costs nothing and is not counted
++    # here: it is skipped before any time is spent on it.
++    _live_left = sum(1 for (_n2, _u2, _i2, _k2, _m2) in order
++                     if _pool_st(_n2, _i2)["down_until"] <= now)
+     for name, url, idx, key, models in order:
+         st = _pool_st(name, idx)
+         if st["down_until"] > _time.time():
++            _skipped_cooling += 1
+             continue
+         _legs_tried += 1
+         _tried = 0      # models actually asked on this leg this turn
+@@ -15400,8 +15413,9 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
+                 break
+             _tried += 1
+             if _time.time() > deadline:
+-                log.info("pool walk stopped at the %.0fs deadline after %d legs; answering fast",
+-                         _time.time() - _t0_walk, _legs_tried)
++                log.info("pool walk stopped at the %.0fs deadline after %d legs "
++                         "(%d cooling, skipped free); answering fast",
++                         _time.time() - _t0_walk, _legs_tried, _skipped_cooling)
+                 return ""
+             if name == "kilo":
+                 # 3.5.063 (Main 19:42): kilo answered in 5.8s alone and was cut by a walk
+@@ -15410,7 +15424,13 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
+                 deadline = max(deadline, _time.time() + 12.0)
+                 _eff = 12.0
+             else:
+-                _eff = _cap(min(timeout, 20.0, max(2.0, deadline - _time.time())))
++                _left = max(0.0, deadline - _time.time())
++                # 3.5.430: one call gets at most its share of what is left, so a provider that
++                # never answers costs the walk its share and not the whole walk. With three
++                # live legs and ten seconds left that is about 3.3s each, not 10s for the first.
++                _share = _left / float(max(1, _live_left))
++                _eff = _cap(min(timeout, 20.0, max(2.0, min(_left, _share))))
++            _live_left = max(0, _live_left - 1)
+             _t0 = _time.time()
+             _meta = {}
+             if name == "cloudflare":
+@@ -16769,7 +16789,7 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
+     if _chain_fail:
+         _PROV["gemini_fails"] += 1
+         _PROV["gemini_down_until"] = _time.time() + 60.0
+-        log.warning("gemini degraded for 5 min (%d fails)", _PROV["gemini_fails"])
++        log.warning("gemini degraded for 60s (%d fails)", _PROV["gemini_fails"])
+         _hstat_fail("gemini exhausted")
+     else:
+         # Every attempt was cut by our own deadline: the provider is not marked down.
+@@ -31232,34 +31252,34 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+                 _guard_err("_core_answer:8015")
+                 logging.getLogger("omega.search").warning("gemini failed: %r", exc)
+         if not answer and not (want_search and sources):
+-            # 3.4.417 (Main 13:57): the fast leg answers first. A plain chat turn used to open
+-            # with the 25 second Gemini chain, so an ordinary "how do I start" waited behind
+-            # every model on every key before the turn's budget ran out and the fallbacks took
+-            # over. Groq at 6 seconds, then Gemini at 10, both inside the turn's own budget.
+-            # 3.4.471 (Main 18:51): the pool is asked BEFORE Groq's own chain. Groq's daily
+-            # tokens are spent by the evening and its refusal is slow, so asking it first ate
+-            # the whole first-leg budget and the turn was cut before Cloudflare - the one leg
+-            # with capacity left - was ever reached. The pool is counted, ordered, cools a leg
+-            # that fails, and stays silent when every leg is out, so the turn still ends on the
+-            # honest busy line. Groq remains the next leg, exactly as before.
++            # 3.5.430: the order was the defect. The pool opened the turn and could spend ten
++            # of the core's twelve seconds, which left the two legs with the most capacity two
++            # seconds each. Measured on 3.5.429: "pool walk stopped at the 10s deadline after 3
++            # legs" five times in thirteen minutes, and 4 of 14 ordinary questions ending on
++            # the gave-up line. The strongest leg goes first with the most room, and each leg
++            # has its own ceiling, so one slow provider can no longer eat the turn: Gemini 6s,
++            # Groq 3s, the pool 3s, all inside the same 12 second core.
+             try:
+-                answer = str(_pool_answer(WEB_SYSTEM, prompt, timeout=_LEG_FIRST_PLAIN,
+-                                          max_tokens=700) or "").strip()
++                answer = str(_gemini_answer(WEB_SYSTEM, prompt, timeout=6.0, max_tokens=700) or "").strip()
+             except Exception as exc:  # noqa: BLE001 - the next leg is tried
+-                _guard_err("_core_answer:pool_plain")
+-                logging.getLogger("omega.search").warning("plain pool failed: %r", exc)
++                _guard_err("_core_answer:gemini_first")
++                logging.getLogger("omega.search").warning("plain gemini failed: %r", exc)
+         if not answer and not (want_search and sources):
+             try:
+-                answer = str(_groq_only(WEB_SYSTEM, prompt, timeout=_LEG_FIRST_PLAIN, max_tokens=700) or "").strip()
++                answer = str(_groq_only(WEB_SYSTEM, prompt, timeout=3.0, max_tokens=700) or "").strip()
+             except Exception as exc:  # noqa: BLE001 - the next leg is tried
+-                _guard_err("_core_answer:groq_first")
++                _guard_err("_core_answer:groq_second")
+                 logging.getLogger("omega.search").warning("plain groq failed: %r", exc)
+         if not answer and not (want_search and sources):
++            # 3.4.471 kept the pool for the case where it is the only capacity left; it is now
++            # the last model leg before the local one, and its walk is given its own three
++            # seconds instead of the ten it used to take from the front of the turn.
+             try:
+-                answer = str(_gemini_answer(WEB_SYSTEM, prompt, timeout=10.0, max_tokens=700) or "").strip()
+-            except Exception as exc:  # noqa: BLE001 - falls back to the local model
+-                _guard_err("_core_answer:8022")
+-                logging.getLogger("omega.search").warning("plain gemini failed: %r", exc)
++                answer = str(_pool_answer(WEB_SYSTEM, prompt, timeout=3.0,
++                                          max_tokens=700, budget=3.0) or "").strip()
++            except Exception as exc:  # noqa: BLE001 - the next leg is tried
++                _guard_err("_core_answer:pool_plain")
++                logging.getLogger("omega.search").warning("plain pool failed: %r", exc)
+         if not answer:
+             raw = get_llm().generate(_sys_prompt(WEB_SYSTEM, msg), prompt)
+             try:
+@@ -34487,6 +34507,21 @@ async def _webchat_route_inner(request: Request):
+         if _rb_log:
+             logging.getLogger("omega.webchat").info(
+                 "turn replacers %s", ",".join(str(x) for x in _rb_log))
++            try:
++                # 3.5.430: counted once per turn per name, here, so the ranking counts turns a
++                # guard touched rather than calls it made.
++                _cn = _REPL_COUNT["n"]
++                for _nm2 in _rb_log:
++                    _cn[_nm2] = int(_cn.get(_nm2) or 0) + 1
++                _now2 = _time.time()
++                if _now2 - float(_REPL_COUNT.get("log_at") or 0.0) > 900.0:
++                    _REPL_COUNT["log_at"] = _now2
++                    logging.getLogger("omega.webchat").info(
++                        "replacers since boot %s",
++                        " ".join("%s=%d" % (k, v) for k, v in
++                                 sorted(_cn.items(), key=lambda kv: (-kv[1], kv[0]))))
++            except Exception:  # noqa: BLE001 - a count never costs a reply
++                pass
+     except Exception:  # noqa: BLE001 - a diagnostic never costs a reply
+         pass
+     # 3.5.229 (Main 22:15): the response's own seconds field was 0 or missing on all twenty
+@@ -37537,6 +37572,9 @@ async def _webchat_impl_inner(request: Request):
+             _stage("gave_up")
+         if (_was_busy or not str(answer or "").strip()) and not _SINGLE_LEG:
+             _RETRY["retried"] += 1
++            # 3.5.430: nothing in this block runs while _SINGLE_LEG is True (3.5.306). It is
++            # kept because the reasoning below is the record of why the retry existed at all;
++            # read it as history, not as behaviour.
+             # 3.4.128: the retry used to be skipped when the first attempt ate the budget,
+             # which is how a client got "busy" with healthy providers. It always runs now.
+             _left = _turn_deadline - _time.time() - _LEG_LAST
+@@ -40856,12 +40894,17 @@ def _shed_note(why: str) -> None:
+ # upper bounds inside it, not separate budgets: a provider that answers in 20s must win.
+ # 3.4.437 (Main 16:09): a real client turn took 47.79s and answered correctly - and that is a
+ # failed first impression, not a slow answer. One leg gets 12 seconds; if nothing has answered
+-# by 20, the client reads the busy line. A busy line at 20s is survivable, a right answer at
+-# 47s is not.
++# by 30, the client reads the busy line (the constants below are 30; an earlier note here said
++# 20, and 3.5.430 corrected the note to the number the code uses). A busy line at 30s is
++# survivable, a right answer at 47s is not.
+ _TURN_PLAIN = 30.0
+ _TURN_SEARCH = 30.0
+-# 3.5.306 (Main 13:52): one model attempt per turn, no retry chain. A visitor waits at
+-# most this deadline and then reads a short line instead of watching a third leg run.
++# 3.5.306 (Main 13:52): no retry pass. A visitor waits at most this deadline and then reads a
++# short line instead of watching a third leg run.
++# 3.5.430: the sentence above used to say "one model attempt per turn", which was never true of
++# this code: the first attempt itself walks several legs (Gemini, Groq, the pool, then the local
++# model), and each leg can make more than one call. What is switched off here is only the second
++# pass over all of them.
+ _SINGLE_LEG = True
+ _GAVE_UP_LINE = "مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني."
+ _LEG_FIRST_PLAIN = 12.0
+@@ -41351,6 +41394,11 @@ _BUSY_LOG = {"stage": "start", "t0": 0.0}
+ # the context), so a replacer there has nothing to write its name to. These are kept with the
+ # time they were recorded, and the exit keeps the ones that fall inside this turn.
+ _REPL_DEEP = []
++# 3.5.430: how many turns each replacer touched, cumulative since boot, written to the log as
++# one ranking line every fifteen minutes. The per-turn line says what happened on one question;
++# this says which guard is frequent and which fired once, which is the question that decides
++# what gets fixed next.
++_REPL_COUNT = {"n": {}, "log_at": 0.0}
+ 
+ 
+ def _note_replace(resp, name) -> None:

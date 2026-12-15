@@ -1,0 +1,169 @@
+# base: 3.5.434 deployed, md5 575c1a6151f819581a625c528e198c20 (3472860 bytes)
+# target md5 after apply: 541a0c86a388a0e68e35ed898371c8b9  (VERSION stays 3.5.434)
+--- a/api.py
++++ b/api.py
+@@ -12245,6 +12245,43 @@
+                   "مرحبا", "هاي"}
+ 
+ 
++def _is_failure_text(a) -> bool:
++    """True when the reply is the product saying it failed, with or without a clause after it.
++
++    3.5.435: «مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني. من معرفتي، مش من بحث لحظي.» - the
++    product admitted it failed and then stamped a confidence tag onto the failure. _dead_answer
++    did not know the gave-up line and _is_refusal_text did not either, so the person guard and
++    the hedge both treated a failure as an answer worth qualifying.
++    """
++    try:
++        s = str(a or "").strip()
++        if not s:
++            return True
++        if _dead_answer(s) or _is_refusal_text(s):
++            return True
++        _g = str(_GAVE_UP_LINE).strip().translate(_AR_DIAC)
++        return s.translate(_AR_DIAC).startswith(_g)
++    except Exception:  # noqa: BLE001 - a predicate never costs a reply
++        return False
++
++
++def _tag_answer(a) -> str:
++    """The memory tag, appended only to something that is actually an answer.
++
++    3.5.435: every place that appends the tag goes through here, so no guard can stamp a
++    confidence line onto a failure.
++    """
++    try:
++        s = str(a or "")
++        if not s.strip() or _MEMORY_TAG in s:
++            return s
++        if _is_failure_text(s):
++            return s
++        return s.rstrip() + " " + _MEMORY_TAG
++    except Exception:  # noqa: BLE001 - a tag never costs a reply
++        return a
++
++
+ def _answer_has_content(a) -> bool:
+     """True when the answer carries something a reader can use: a name, a figure, a clause.
+ 
+@@ -12270,7 +12307,7 @@
+     """The answer, kept, with the one line that says how much it is worth."""
+     try:
+         s0 = str(a or "").strip()
+-        if not s0 or _MEMORY_TAG in s0 or _ALREADY_REFUSED.search(s0):
++        if not s0 or _MEMORY_TAG in s0 or _ALREADY_REFUSED.search(s0) or _is_failure_text(s0):
+             return s0
+         return s0 + " " + _MEMORY_TAG
+     except Exception:  # noqa: BLE001
+@@ -30853,8 +30890,7 @@
+                 _cur0 = None
+             if _cur0:
+                 _cur0 = str(_cur0).strip()
+-                if _MEMORY_TAG not in _cur0:
+-                    _cur0 = _cur0 + " " + _MEMORY_TAG
++                _cur0 = _tag_answer(_cur0)
+                 logging.getLogger("omega.core").info(
+                     "owner ask answered from the curated table: %s msg_len=%d",
+                     _evt("curated_owner", "SF004"), len(str(msg or "")))
+@@ -40155,7 +40191,10 @@
+     ans, srcs = _core_answer_base(msg, history, want_search, planned, file_text, file_name)
+     ans, srcs = _prune_sources(ans, srcs, msg)
+     try:
+-        if ans and "```" not in ans and _formal_ask(msg) and "[الاسم]" not in ans[-60:]:
++        # 3.5.435: a signature belongs under an answer, never under a failure. This appended
++        # «[الاسم]» to whatever came back, including a dead line.
++        if ans and "```" not in ans and _formal_ask(msg) and "[الاسم]" not in ans[-60:] \
++                and not _is_failure_text(ans):
+             ans = ans.rstrip() + "\n\n[الاسم]"
+     except Exception:  # noqa: BLE001 - never break an answer over a signature
+         _guard_err("_core_answer:9272")
+@@ -42972,7 +43011,7 @@
+             return s
+         # 3.4.455 (Main 17:48): a dead turn is one sentence. The busy line was taking this
+         # caveat and read as broken and unsure at the same time.
+-        if _dead_answer(s):
++        if _dead_answer(s) or _is_failure_text(s):
+             return s
+         # 3.4.260: "مين انا" is about the person being asked, and the answer comes from what
+         # they told us. Hanging "مش متأكد من مصدر دلوقتي" on it teaches them to ignore the
+@@ -42995,16 +43034,14 @@
+                 _curx = _curated_fact(m)
+                 if _curx:
+                     _curx = str(_curx).strip()
+-                    if _MEMORY_TAG not in _curx:
+-                        _curx = _curx + " " + _MEMORY_TAG
++                    _curx = _tag_answer(_curx)
+                     logging.getLogger("omega.cards").warning(
+                         "person guard answered a stable fact from the table %s msg_len=%d",
+                         _evt("guard_person_table", "WC028"), len(m))
+                     return _curx
+                 if not _ALREADY_REFUSED.search(s) and not _NO_SRC_REFUSAL.search(s):
+                     _keep_s = s.strip()
+-                    if _MEMORY_TAG not in _keep_s:
+-                        _keep_s = _keep_s + " " + _MEMORY_TAG
++                    _keep_s = _tag_answer(_keep_s)
+                     logging.getLogger("omega.cards").warning(
+                         "person guard kept a stable-fact answer %s msg_len=%d",
+                         _evt("guard_person_stable", "WC029"), len(m))
+@@ -43035,8 +43072,7 @@
+         _words = [w for w in _re.sub(r"[\s.،,؛;:!?…\"'()\[\]]+", " ", s).split() if len(w) >= 2]
+         if _words:
+             _keep = s.strip()
+-            if _MEMORY_TAG not in _keep:
+-                _keep = _keep + " " + _MEMORY_TAG
++            _keep = _tag_answer(_keep)
+             try:
+                 logging.getLogger("omega.cards").warning(
+                     "person guard kept the answer and hedged it %s msg_len=%d",
+@@ -43927,7 +43963,7 @@
+             # attribution asks and this is not one.
+             try:
+                 if not (srcs or []) and any(w in str(mm or "") for w in _OFFICE_WORDS):
+-                    if str(a or "").strip() and str(a or "").strip() != _NO_SOURCE_LINE:
++                    if str(a or "").strip() and not _is_failure_text(a):
+                         _note_replace(None, "office_nosrc")
+                         logging.getLogger("omega.cards").warning(
+                             "office claim with no source replaced by the honest line %s",
+@@ -43942,7 +43978,7 @@
+                 if (not (srcs or []) and _stable_fact(mm) and not _moving_fact(mm)
+                         and str(a or "").strip() and str(a or "").strip() != _NO_SOURCE_LINE
+                         and _MEMORY_TAG not in str(a or "")):
+-                    a = str(a or "").rstrip() + " " + _MEMORY_TAG
++                    a = _tag_answer(a)
+             except Exception:  # noqa: BLE001
+                 pass
+             if _attribution_ask(mm) and not (srcs or []):
+@@ -43955,10 +43991,10 @@
+                                "مش متأكد.", "من غير مصدر.", "مش لاقي مصدر دلوقتي.")
+                     for _h in _hedges:
+                         _txt = _txt.replace(_h, "").strip()
+-                    if _txt and _MEMORY_TAG not in _txt:
+-                        _txt = _txt + " " + _MEMORY_TAG
++                    if _txt:
++                        _txt = _tag_answer(_txt)
+                     a = _txt
+-                elif _txt and _txt != _NO_SOURCE_LINE and not _NO_SRC_REFUSAL.search(_txt):
++                elif _txt and not _is_failure_text(_txt) and not _NO_SRC_REFUSAL.search(_txt):
+                     _note_replace(None, "attrib_nosrc")
+                     logging.getLogger("omega.cards").warning(
+                         "attribution answer with no source replaced by the honest line %s",
+@@ -43972,8 +44008,7 @@
+         try:
+             _cur = _curated_fact(mm)
+             if _cur:
+-                if _MEMORY_TAG not in _cur:
+-                    _cur = _cur + " " + _MEMORY_TAG
++                _cur = _tag_answer(_cur)
+                 if str(a or "").strip() != _cur:
+                     logging.getLogger("omega.cards").warning(
+                         "curated fact answered in place of the model %s", _evt("curated", "WC017"))
+@@ -46965,8 +47000,7 @@
+             _cur_pre = ""
+         if _cur_pre:
+             _cur_pre = str(_cur_pre).strip()
+-            if _MEMORY_TAG not in _cur_pre:
+-                _cur_pre = _cur_pre + " " + _MEMORY_TAG
++            _cur_pre = _tag_answer(_cur_pre)
+             try:
+                 logging.getLogger("omega.core").info(
+                     "curated answer before any search %s msg_len=%d",

@@ -1,4 +1,4 @@
-# version 3.5.450
+# version 3.5.451
 # Base is the LIVE image pinned by digest; every gate is computed from the bytes we serve.
 # 3.5.418 db355206 -> 424 -> 425 -> 426 -> stamp 3.5.426 = 06fa97d9 (deployed 426 bytes)
 # -> 427 -> 429 -> stamp 3.5.429 = dc803760 (deployed 429 bytes) -> 430 = 24c0a18e
@@ -85,4 +85,9 @@ RUN set -eux; cd /app/omega; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.450"/' api.py; \
     grep -c 'VERSION = "3.5.450"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.450')"; \
-    tree b9899fcef187fa1b44c96cfcfd4f85be
+    tree b9899fcef187fa1b44c96cfcfd4f85be; \
+    cd /app; fetch 38-gate-full-bleed.py e52339fd93007bd3c340b8da09be4031; cd /app/omega; python /tmp/38-gate-full-bleed.py api.py; tree 218ef61dd71e76619515dd2bb203ac63; \
+    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.451"/' api.py; \
+    grep -c 'VERSION = "3.5.451"' api.py; \
+    python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.451')"; \
+    tree 21a8e012d1267c1b20ca88de2a9b9f2e

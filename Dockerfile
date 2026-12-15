@@ -1,4 +1,4 @@
-# version 3.5.445
+# version 3.5.446
 # Base is the LIVE image pinned by digest; every gate is computed from the bytes we serve.
 # 3.5.418 db355206 -> 424 -> 425 -> 426 -> stamp 3.5.426 = 06fa97d9 (deployed 426 bytes)
 # -> 427 -> 429 -> stamp 3.5.429 = dc803760 (deployed 429 bytes) -> 430 = 24c0a18e
@@ -11,7 +11,7 @@ FROM ghcr.io/mrb282020-dev/omega@sha256:f512392686b8d4789655e3113cba0e9dcc35a182
 USER root
 RUN set -eux; apt-get update; apt-get install -y --no-install-recommends patch ca-certificates; rm -rf /var/lib/apt/lists/*
 RUN set -eux; cd /app/omega; \
-    fetch() { python -c "import urllib.request,sys;u='https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/'+sys.argv[1]+'?v=445a';open('/tmp/'+sys.argv[1],'wb').write(urllib.request.urlopen(u,timeout=60).read())" "$1"; python -c "import hashlib,sys;h=hashlib.md5(open('/tmp/'+sys.argv[1],'rb').read()).hexdigest();print('patch',sys.argv[1],h);sys.exit(0 if h==sys.argv[2] else 1)" "$1" "$2"; }; \
+    fetch() { python -c "import urllib.request,sys;u='https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/'+sys.argv[1]+'?v=446a';open('/tmp/'+sys.argv[1],'wb').write(urllib.request.urlopen(u,timeout=60).read())" "$1"; python -c "import hashlib,sys;h=hashlib.md5(open('/tmp/'+sys.argv[1],'rb').read()).hexdigest();print('patch',sys.argv[1],h);sys.exit(0 if h==sys.argv[2] else 1)" "$1" "$2"; }; \
     tree() { python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('tree',h);sys.exit(0 if h==sys.argv[1] else 1)" "$1"; }; \
     python -c "import hashlib,sys;h=hashlib.md5(open('api.py','rb').read()).hexdigest();print('base 418 md5',h);sys.exit(0 if h=='db3552064c55784a1d3fe2ed9498d151' else 1)"; \
     fetch api-3.5.424-ctx-split.patch cd735d1d6c40b5cbfffb356a9cb89272; patch -p1 --dry-run < /tmp/api-3.5.424-ctx-split.patch; patch -p1 < /tmp/api-3.5.424-ctx-split.patch; tree 8f52f62ca261934dd79ee32e3029dc11; \
@@ -75,4 +75,9 @@ RUN set -eux; cd /app/omega; \
     sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.445"/' api.py; \
     grep -c 'VERSION = "3.5.445"' api.py; \
     python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.445')"; \
-    tree 84b32fa3fdcb3e29845564a9c786c67f
+    tree 84b32fa3fdcb3e29845564a9c786c67f; \
+    cd /app; fetch 446-price-guard-p1.diff 5b03237c1278bfdb94e5f0dfc1242829; patch -p1 --dry-run < /tmp/446-price-guard-p1.diff; patch -p1 < /tmp/446-price-guard-p1.diff; cd /app/omega; tree 920865467e11656afdcd16d697048c8a; \
+    sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.446"/' api.py; \
+    grep -c 'VERSION = "3.5.446"' api.py; \
+    python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses 3.5.446')"; \
+    tree fcd723223e8ed89575677f497cf20b66

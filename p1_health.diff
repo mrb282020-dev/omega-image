@@ -1,0 +1,25 @@
+--- /tmp/tree/step0.py	2026-12-15 05:07:37.728628048 +0200
++++ /tmp/tree/api.py	2026-12-15 05:07:37.868468346 +0200
+@@ -5906,6 +5906,22 @@
+ 
+ @app.get("/health")
+ def health(request: Request):
++    # 3.5.388-health-fast (infra, 2026-12-14): the public body is five cheap fields, so it
++    # is answered before _health_state(), caps, jobs, secrets and capture are built. Before
++    # this, a stranger paid ~1s (tail 12s) on the endpoint Render's own check uses, for a
++    # body that was then cut to the same five fields. The owner session still falls through
++    # to the full body below, unchanged.
++    try:
++        _pub_sess = _read_session(request) or {}
++        if not _is_owner_email(str(_pub_sess.get("email") or "")):
++            return JSONResponse({"status": str(_HEAL.get("state") or "ok"),
++                                 "service": get_settings().app_name,
++                                 "version": VERSION,
++                                 "style_version": _STYLE_VERSION,
++                                 "style_rules": _STYLE_RULES_N},
++                                headers={"Cache-Control": "no-store, max-age=0"})
++    except Exception:  # noqa: BLE001 - a public health check must never fail on this
++        pass
+     # self_ping is when this instance last called itself: a quick way to see the
+     # keep-awake thread is alive without reading logs.
+     st = _health_state()

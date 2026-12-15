@@ -1,0 +1,129 @@
+# base: 3.5.437 deployed, md5 c010d2bf9298aa5c73a3ae2e4ffcf193 (3479743 bytes)
+--- a/api.py
++++ b/api.py
+@@ -2342,7 +2342,30 @@
+         return []
+     if r is None:
+         return []
+-    return [(row.get("key"), row.get("value")) for row in (r.get("rows") or []) if row.get("key")]
++    out = [(row.get("key"), row.get("value")) for row in (r.get("rows") or []) if row.get("key")]
++    # 3.5.438 (Main 08:01): 3.5.436 signed the visitor cookie, and every path that still read
++    # the raw cookie wrote its facts under "v:<sid>.<sig>" while the resolver hands out
++    # "v:<sid>". One hour of writes sits under the dotted key. Reading the bare key first and
++    # the dotted one second, then writing what it found forward, recovers them without a
++    # migration and without a name anyone gave us going missing.
++    if not out:
++        try:
++            _cid = str(client_id or "")
++            if _cid.startswith("v:") and "." not in _cid[2:]:
++                _dotted = "v:" + _anon_sign(_cid[2:])
++                if _dotted != _cid:
++                    _r2 = _neon_sql("SELECT key, value FROM omega_memory WHERE client_id=$1 "
++                                    "ORDER BY updated DESC LIMIT %d" % _MEM_MAX_FACTS, [_dotted[:120]])
++                    if _r2 is not None:
++                        out = [(row.get("key"), row.get("value"))
++                               for row in (_r2.get("rows") or []) if row.get("key")]
++                        if out:
++                            _mem_save(_cid, dict(out), source="fallback")
++                            logging.getLogger("omega.memory").info(
++                                "memory read under the pre-436 dotted key: rows=%d", len(out))
++        except Exception:  # noqa: BLE001 - a fallback that fails is the old behaviour
++            _guard_err("_mem_load:dotted")
++    return out
+ 
+ 
+ # 3.4.333: a client who comes back hears their own name and their last real order, one short
+@@ -2546,11 +2569,11 @@
+     except Exception:  # noqa: BLE001
+         cid = ""
+     if not cid:
+-        # 3.5.306: the visitor's own id is an identity for memory, the same one history uses.
++        # 3.5.438 (Main 08:01): 3.5.306 read the raw cookie here, which since 3.5.436 is
++        # "<sid>.<sig>", so this path wrote facts under a key nothing reads. The resolver is
++        # the one identity the write, the block and the name reader all share.
+         try:
+-            _vid2 = str(request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
+-            if _vid2:
+-                cid = "v:" + _vid2
++            cid = str(_mem_ident(request)[0] or "")[:120]
+         except Exception:  # noqa: BLE001
+             cid = ""
+     if not cid:
+@@ -34031,6 +34054,13 @@
+     except Exception:  # noqa: BLE001 - counting never fails a reply
+         pass
+     _turn = {}
++    # 3.5.438 (Main 08:01): the resolver's answer went to request.scope and never onto this
++    # dict, which is the dict the facts writer reads, so _mem_save was called with None for
++    # every visitor, signed in or not: the product could not remember anyone's name.
++    try:
++        _turn["sub"] = str(_sub0 or "")[:120]
++    except Exception:  # noqa: BLE001 - an identity that cannot be set is the old behaviour
++        _turn["sub"] = ""
+     _turn["t_req"] = _t0
+     # 3.5.432: a new turn starts with nothing refused in it.
+     try:
+@@ -36584,8 +36614,11 @@
+     # ever written down for the next message to read.
+     _me_sub = str((_read_session(request) or {}).get("sub") or "")
+     if not _me_sub:
++        # 3.5.438: the raw cookie is "<sid>.<sig>" since 3.5.436, so this was a second
++        # identity for the same visitor. The resolver verifies the signature and returns the
++        # bare id, the one the writer uses.
+         try:
+-            _vid0 = str(request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++            _vid0 = str(_mem_vid(request) or "").strip()[:120]
+             if _vid0:
+                 _me_sub = "v:" + _vid0
+         except Exception:  # noqa: BLE001 - no id is still a usable turn
+@@ -36835,7 +36868,10 @@
+     _t_top = _TURN.get()
+     if isinstance(_t_top, dict):
+         _sess_top = _read_session(request) or {}
+-        _t_top["sub"] = str(_sess_top.get("sub") or _sess_top.get("email") or "")[:120]
++        # 3.5.438: an empty session used to overwrite the visitor id the resolver had just
++        # set, which is why the writer and the facts block disagreed about the key.
++        _t_top["sub"] = str(_sess_top.get("sub") or _sess_top.get("email")
++                            or _t_top.get("sub") or "")[:120]
+         # 3.4.403 (Main 12:49): a test identity must measure a stranger's path, not the
+         # owner's account. Its personalisation and greeting are not what a client sees.
+         if (str(_t_top.get("sid") or "").startswith(ANON_TEST_PREFIX)
+@@ -37254,7 +37290,7 @@
+     # another's, because the id travels in that browser's own cookie.
+     if not _me_sub:
+         try:
+-            _vid = str(request.cookies.get(_ANON_COOKIE) or "").strip()[:120]
++            _vid = str(_mem_vid(request) or "").strip()[:120]
+             if _vid:
+                 _me_sub = "v:" + _vid
+         except Exception:  # noqa: BLE001 - no id is still a usable turn
+@@ -37725,7 +37761,8 @@
+     _mr = _mem_remember_answer(request, msg)
+     if _mr:
+         return _mr
+-    _nm = _name_question_answer(_read_session(request), msg, history)
++    _nm = _name_question_answer(_read_session(request), msg, history,
++                                sub=str((request.scope or {}).get("omega_sub") or ""))
+     if _nm:
+         return {"answer": _nm, "sources": [], "seconds": 0}
+     if _is_reminder_request(msg):
+@@ -41543,7 +41580,7 @@
+ _NAME_COMPOUND = _re.compile(r"(?:وامتى|ومتى|وفين|وكام|وليه|ولماذا|وازاي|وإزاي|وايه|وإيه|\band\s+(?:when|where|why|how))", _re.I)
+ 
+ 
+-def _name_question_answer(session, msg, history=None) -> str:
++def _name_question_answer(session, msg, history=None, sub="") -> str:
+     """A question about the visitor's own name is answered from their account, never by a model.
+ 
+     "اسمي إيه؟" once came back as "أحمد": no name was stored, and the only name the model had
+@@ -41565,7 +41602,9 @@
+     # 3.4.173: a name the client told us in an earlier conversation is still a stored fact,
+     # and this path used to say "I do not have your name" while the store held it.
+     try:
+-        _sub = str((session or {}).get("sub") or "")[:120]
++        # 3.5.438: the session is empty for every signed-out visitor, so this looked under ""
++        # while the writer wrote under "v:<id>". The turn's own identity is passed in.
++        _sub = str(sub or (session or {}).get("sub") or "")[:120]
+         for _k, _v in _mem_load(_sub):
+             if _k == "name" and str(_v or "").strip():
+                 return "اسمك %s." % str(_v).strip()

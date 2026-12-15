@@ -1,0 +1,46 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -17663,6 +17663,30 @@
+         return str(s or "")
+ 
+ 
++def _match_row_names_team(line, msg):
++    """3.5.444 SM004: is this "match" row about the club that was asked for?
++
++    The map's match leg falls through to Bing when its own source is silent, and a Bing row that
++    merely contains the word «نتيجة» was taken as the result - «نتيجة مباراة ليفربول امبارح» was
++    answered with a university exam-results page, and the same page later answered the Zamalek
++    question. A row that never names the club is not a result for that club. An ask that names no
++    club is left alone.
++    """
++    try:
++        low = str(msg or "")
++        named = [(_ar, _en) for _ar, _en in _SPORT_TEAMS.items() if _ar in low]
++        if not named:
++            return True
++        text = str(line or "")
++        flat = text.lower()
++        for _ar, _en in named:
++            if _ar in text or (_en and _en.lower() in flat):
++                return True
++        return False
++    except Exception:  # noqa: BLE001 - an unknown ask keeps the old path
++        return True
++
++
+ def _map_first_answer(msg):
+     """The source map's own line for a local price or a match result, before any calculation.
+ 
+@@ -17722,6 +17746,12 @@
+     if len(line) < 15:
+         return None, []
+     day = str(r.get("date") or "").strip()
++    # 3.5.444 SM004: a match row is a result only if it is about the club that was asked for. A
++    # row about something else is not an answer, whatever date it carries.
++    if kind == "match" and not _match_row_names_team(line, msg):
++        logging.getLogger("omega.core").info(
++            "source map match refused: row not about the club %s", _evt("sourcemap", "SM004"))
++        return (_sport_refusal(msg, []), [])
+     who = str(r.get("source") or "مصدر")
+     line = line + (" (المصدر: %s%s)" % (who, ("، " + day) if day else ""))
+     logging.getLogger("omega.core").info(

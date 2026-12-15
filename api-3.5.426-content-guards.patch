@@ -1,0 +1,180 @@
+--- a/api.py
++++ b/api.py
+@@ -2543,6 +2543,14 @@
+         return None
+     key = "note:" + _mem_slug(rest)[:40]
+     n = _mem_save(cid, {key: rest}, source="remember")
++    if n:
++        try:
++            _tw = _TURN.get()
++            if isinstance(_tw, dict):
++                _tw["mem_keys"] = [key]
++                _tw["sub"] = str(cid)[:80]
++        except Exception:  # noqa: BLE001
++            pass
+     try:
+         _TL.mem = bool(n)
+     except Exception:  # noqa: BLE001
+@@ -12229,6 +12237,45 @@
+ 
+ _AR_DIAC = dict.fromkeys(range(0x064B, 0x0653))
+ 
++# 3.5.426: the words that answer nothing on their own. Everything else, one word or twenty,
++# is text a reader can use, and the guards below judge content instead of length.
++_DEAD_ONE_WORD = {"قادر", "قادرة", "ممكن", "حاضر", "أوكي", "اوكي", "okay", "طب", "طيب",
++                  "أه", "أها", "اي", "إي", "هو", "هي", "ده", "دي", "كده", "حلو", "جميل",
++                  "معلش", "مش", "لسه", "بس", "اتفضل", "اتفضلي", "أهلاً", "اهلا",
++                  "مرحبا", "هاي"}
++
++
++def _answer_has_content(a) -> bool:
++    """True when the answer carries something a reader can use: a name, a figure, a clause.
++
++    One rule for every guard in this pass: an answer with content is never replaced by a
++    refusal. A guard that refuses has to be refusing nothing.
++    """
++    try:
++        t = str(a or "").strip()
++        if not t:
++            return False
++        if len(t) < 80 and _REFUSAL_SHAPE.search(t) and not _re.search(r"\d", t):
++            return False
++        if _re.search(r"\d", t):
++            return True
++        _w = [w for w in _re.split(r"[\s.،,؛;:!?…\"'()\[\]]+", t)
++              if len(w) >= 3 and w not in _DEAD_ONE_WORD]
++        return bool(_w)
++    except Exception:  # noqa: BLE001 - a content check never costs a reply
++        return True
++
++
++def _hedge_answer(a) -> str:
++    """The answer, kept, with the one line that says how much it is worth."""
++    try:
++        s0 = str(a or "").strip()
++        if not s0 or _MEMORY_TAG in s0 or _ALREADY_REFUSED.search(s0):
++            return s0
++        return s0 + " " + _MEMORY_TAG
++    except Exception:  # noqa: BLE001
++        return a
++
+ 
+ def _dead_answer(a) -> bool:
+     """An answer that is really "no answer": empty, or one of the fallback lines.
+@@ -12244,8 +12291,17 @@
+     # router leg answered «قادر.» - one nonsense token, sent to the visitor as an answer.
+     # A bare affirmative is still a real answer, so those are listed and kept.
+     _bare = s.strip(" .،؟!…:؛\"'").strip()
+-    if _bare and " " not in _bare and _bare.translate(_AR_DIAC) not in _SHORT_OK:
+-        return True
++    if _bare and " " not in _bare:
++        _w = _bare.translate(_AR_DIAC)
++        if _w in _SHORT_OK:
++            return False
++        # 3.5.426: a one-word answer that names something is an answer. Length was standing in
++        # for "usable text", so «السيسي.» for «مين رئيس مصر؟» counted as dead: the turn was
++        # retried for an extra model call and could end on the gave-up line. Dead now means a
++        # word that answers nothing - a filler, or a word that already refuses.
++        if _w in _DEAD_ONE_WORD or _ALREADY_REFUSED.search(_w):
++            return True
++        return False
+     s = s.translate(_AR_DIAC)
+     for _d in _DEAD_LINES:
+         _t = str(_d).strip().translate(_AR_DIAC)
+@@ -34145,6 +34201,13 @@
+                 if _mf:
+                     _saved_n = _mem_save(_turn.get("sub"), _mf)
+                     if _saved_n:
++                        # 3.5.426: the write record the claim guard reads.
++                        try:
++                            _tw = _TURN.get()
++                            if isinstance(_tw, dict):
++                                _tw["mem_keys"] = list(_mf.keys())[:8]
++                        except Exception:  # noqa: BLE001
++                            pass
+                         # 3.5.408: the same reply that stored the fact told the visitor
+                         # «لسه معنديش اسمك محفوظ». A stored fact is never denied in the
+                         # breath that stores it; the visitor's own words are the answer.
+@@ -34311,10 +34374,19 @@
+                 and not _turn_prov \
+                 and _unsourced_claim(
+                 _msg_txt, resp.get("answer"), resp.get("sources")):
+-            logging.getLogger("omega.webchat").warning(
+-                "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))
+-            resp["answer"] = _NO_SOURCE_LINE
+-            resp["sources"] = []
++            # 3.5.426: an answer with content keeps it and says what it is worth. The refusal
++            # is for an answer that carries nothing - the rule this guard now shares with
++            # every other one in this pass.
++            if _answer_has_content(resp.get("answer")):
++                logging.getLogger("omega.webchat").warning(
++                    "unsourced claim kept and hedged at the exit %s",
++                    _evt("unsourced_hedged", "WC011"))
++                resp["answer"] = _hedge_answer(str(resp.get("answer")))
++            else:
++                logging.getLogger("omega.webchat").warning(
++                    "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))
++                resp["answer"] = _NO_SOURCE_LINE
++                resp["sources"] = []
+         # 3.5.366 (Main 16:33): a price, a rate or a measurement with no card behind it is
+         # refused here, where the answer and the final sources are both in hand. With a
+         # card it is left exactly as written, which is the case that was broken before.
+@@ -38380,6 +38452,10 @@
+     a = str(answer or "").strip()
+     if not a or not _NOSOURCE_RE.search(a):
+         return answer
++    # 3.5.426: a refusal is the answer, not a phrase inside one. The net fired on any reply
++    # that QUOTED «مش لاقي» - the visitor's own words included - and replaced the whole thing.
++    if _answer_has_content(a):
++        return answer
+     # 3.5.383 (Main 20:19): a question about the visitor's own detail is answered from the
+     # conversation or refused. It is never probed for and never searched: the web cannot know
+     # their exam date, and a probe that answers anyway is both slow and wrong.
+@@ -39488,7 +39564,7 @@
+                 _lg.info("cards attribution grounded work=%s raw=%d kept=%d",
+                          _work, len(srcs), len(_about))
+                 srcs = _about
+-            elif _menu_or_absence(ans):
++            elif _menu_or_absence(ans) and not _answer_has_content(ans):
+                 _lg.info("cards none attribution raw=%d work=%s why=menu-or-absence",
+                          len(srcs or []), _work)
+                 return _NO_SOURCE_LINE, []
+@@ -43026,7 +43102,14 @@
+ 
+ 
+ def _memory_claim_guard(a):
+-    """3.4.516: a claim that something was remembered stands only when a row was written."""
++    """3.4.516 / 3.5.426: a claim that something was remembered stands only when a row was
++    written - and this reads the write itself, then the store, never a flag alone.
++
++    A guard that depends on another subsystem setting a flag correctly is a guard that will
++    one day deny a save that happened. `_TL.mem` is still honoured first, but it is no longer
++    the only witness: the turn records the keys the store actually accepted, and with a client
++    id in hand the guard asks the store for the row.
++    """
+     try:
+         s = str(a or "")
+         if not s.strip():
+@@ -43035,6 +43118,22 @@
+             return s
+         if getattr(_TL, "mem", False):
+             return s
++        _t = _TURN.get() or {}
++        try:
++            if _t.get("mem_keys"):
++                return s
++        except Exception:  # noqa: BLE001
++            pass
++        _sub = str(_t.get("sub") or "")[:120]
++        if _sub:
++            try:
++                _flat = " ".join(s.split())
++                for _k, _v in _mem_load(_sub):
++                    _val = " ".join(str(_v or "").split())
++                    if len(_val) >= 3 and _val[:16] in _flat:
++                        return s
++            except Exception:  # noqa: BLE001 - a store read never costs the reply
++                pass
+         return _MEM_HONEST
+     except Exception:  # noqa: BLE001 - a guard must never cost the reply
+         return a

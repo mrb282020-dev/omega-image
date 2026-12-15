@@ -1,0 +1,27 @@
+--- a/api.py
++++ b/api.py
+@@ -24631,7 +24631,11 @@ def _ground_numbers(msg: str, ans: str, results: list, intent: str = "price") ->
+         # A score is the one thing a paraphrase must never touch: quoting the source
+         # is the only version that cannot be a wrong score. "3-1" was invented once.
+         return _result_answer(results)
+-    if intent not in _LIVE_INTENTS and not any(w in low for w in _PRICE_HINTS):
++    # 3.5.429: the real intent closed the gate for every "other" turn, which would disarm the
++    # guard on questions that do ask for a figure («كام سكان مصر؟» is stamped "other"). The
++    # message decides: a figure-asking shape keeps the guard, a biography does not.
++    if intent not in _LIVE_INTENTS and not any(w in low for w in _PRICE_HINTS) \
++            and not _FACT_ASK.search(str(msg or "")):
+         return ans
+     src_text = " ".join(str(r.get("snippet") or "") + " " + str(r.get("title") or "") +
+                         " " + str(r.get("answer") or "") for r in results[:5])
+@@ -31350,7 +31354,10 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
+                     answer = _NO_SOURCE_LINE
+                     sources = []
+             else:
+-                answer = _ground_numbers(msg, answer, results, "price")
++                # 3.5.429: the guard was handed the literal "price" for every turn, so its
++                # gate («is this a live intent?») was always open and the question was never
++                # read. A numbers guard fired on a biography because the answer held a year.
++                answer = _ground_numbers(msg, answer, results, _ei)
+             # 3.4.607 (Main 08:42): every sentence in a sourced answer has to be backed by a
+             # source in that same answer. A sentence the sources do not carry is dropped; if
+             # nothing survives, the honest line comes back and the cards go with it.

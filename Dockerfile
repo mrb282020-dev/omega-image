@@ -1,6 +1,6 @@
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
-# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.417.
+# Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.418.
 # No secrets: every key is read from Render's environment at runtime.
 FROM --platform=linux/amd64 python:3.12-slim
 
@@ -527,9 +527,11 @@ RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main
  && python -c "import omega.api as _a;print('fix33 imports',_a.VERSION)" \
  && grep -c "_catalog_price_ok" omega/api.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.417.patch" -o /tmp/417.patch \
+ && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/api-3.5.418-followup.patch" -o /tmp/418.patch \
  && cd /app/omega && patch -p1 --dry-run < /tmp/417.patch && patch -p1 < /tmp/417.patch \
- && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.417"/' api.py \
+ && patch -p1 --dry-run < /tmp/418.patch && patch -p1 < /tmp/418.patch \
+ && sed -i -E 's/^VERSION = "3\.5\.[0-9]+"/VERSION = "3.5.418"/' api.py \
  && grep -c "_own_service_named" api.py \
  && grep -c "_NO_ROW_PRICE_LINE" api.py \
- && grep -c 'VERSION = "3.5.417"' api.py \
+ && grep -c 'VERSION = "3.5.418"' api.py \
  && python -c "import ast;ast.parse(open('api.py',encoding='utf-8').read());print('api parses')"

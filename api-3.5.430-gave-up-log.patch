@@ -1,0 +1,53 @@
+--- a/api.py
++++ b/api.py
+@@ -37570,6 +37570,7 @@
+             _note_replace(None, "gave_up_pool")
+             answer, sources = _GAVE_UP_LINE, []
+             _stage("gave_up")
++            _gave_up_log("pool")
+         if (_was_busy or not str(answer or "").strip()) and not _SINGLE_LEG:
+             _RETRY["retried"] += 1
+             # 3.5.430: nothing in this block runs while _SINGLE_LEG is True (3.5.306). It is
+@@ -37665,6 +37666,7 @@
+         if _SINGLE_LEG and _cut_answer(answer, msg):
+             _note_replace(None, "gave_up_pool")
+             answer, sources = _GAVE_UP_LINE, []
++            _gave_up_log("cut")
+         if _cut_answer(answer, msg) and not _SINGLE_LEG:
+             _stage("cut_retry")
+             logging.getLogger("omega.busy").warning(
+@@ -40906,6 +40908,34 @@
+ # model), and each leg can make more than one call. What is switched off here is only the second
+ # pass over all of them.
+ _SINGLE_LEG = True
++def _gave_up_log(why: str) -> None:
++    """3.5.430 (Main 07:19): a visitor's dead answer left no trace in the log.
++
++    One line per gave-up turn: why it gave up, how much of the turn budget was already
++    spent, the stage it was in, the last leg that answered or failed, how many pool models
++    are cooling right now, and the turn's own event id, so a dead answer can be found
++    afterwards. Names, seconds and counts only - never the visitor's text.
++    """
++    try:
++        _t = _TURN.get() or {}
++        _t0 = float(_t.get("t_req") or 0.0)
++        _spent = round(_time.time() - _t0, 2) if _t0 else 0.0
++        _now = _time.time()
++        _cooling = 0
++        try:
++            _cooling = sum(1 for _k, _until in list(_POOL_MODEL_DOWN.items())
++                           if float(_until or 0.0) > _now)
++        except Exception:  # noqa: BLE001 - a count never costs the line
++            _cooling = -1
++        logging.getLogger("omega.webchat").warning(
++            "gave_up why=%s spent=%.2fs stage=%s leg=%s/%s cooling_models=%d %s",
++            why, _spent, str(_BUSY_LOG.get("stage") or ""),
++            str(_LAST_LEG_INFO.get("name") or ""), str(_LAST_LEG_INFO.get("model") or ""),
++            _cooling, _evt("gave_up", "WC040"))
++    except Exception:  # noqa: BLE001 - a log line never costs the answer
++        pass
++
++
+ _GAVE_UP_LINE = "مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني."
+ _LEG_FIRST_PLAIN = 12.0
+ _LEG_FIRST_SEARCH = 14.0

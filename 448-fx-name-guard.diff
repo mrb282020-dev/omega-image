@@ -1,0 +1,26 @@
+--- a/omega/api.py
++++ b/omega/api.py
+@@ -17626,6 +17626,23 @@
+         except Exception:  # noqa: BLE001 - the map never fails a turn
+             pass
+         kind = _SM.classify(msg)
++        # 3.5.448 (Main 09:39): «ريال مدريد» is a club, not the Saudi riyal. The map classified
++        # «نتيجة مباراة ريال مدريد امبارح» as fx, so the central bank's table answered a
++        # football question - confidently, and with a card. A currency word inside a club name
++        # is not a currency: the fx leg stands down here and the turn goes on to the match path.
++        # An ask with no club name («سعر الريال السعودي النهاردة») keeps its row.
++        try:
++            _fxn = str(msg or "")
++            _fxclubs = ("ريال مدريد", "ريال سوسيداد", "ريال بيتيس", "ريال مايوركا",
++                        "ريال بلد الوليد", "ريال سرقسطة")
++            if kind in ("fx", "gold") and any(
++                    _c in _fxn or _c in _rel_norm(_fxn) for _c in _fxclubs):
++                logging.getLogger("omega.core").info(
++                    "source map stood down: currency word is a club name %s",
++                    _evt("sourcemap", "SM005"))
++                return None, []
++        except Exception:  # noqa: BLE001 - a name check never blocks a rate
++            pass
+         if kind == "official":
+             # 3.5.261 (Main 10:17): «مواعيد مصلحة الجوازات» was answered «من 8 لـ 4، من السبت
+             # للسبت» with no card at all - confident hours that were also wrong. An hours or

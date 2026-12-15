@@ -1,0 +1,313 @@
+--- a/omega/api.py	2026-12-15 09:41:20.094569580 +0200
++++ b/omega/api.py	2026-12-15 09:45:10.569009281 +0200
+@@ -420,6 +420,9 @@
+                  # both are public; everything that reads an account (orders, config,
+                  # approvals, account) stays behind the session gate untouched.
+                  "/", "/chat", "/api/webchat", "/api/webchat/stream",
++                 # 3.5.448: the photo a chat turn carries is prepared on this door,
++                 # before the question is asked, so the chat body stays small.
++                 "/api/chat/image",
+                  # 3.4.663: the background cutter is for clients, and a client is not signed in.
+                  # It ran behind the session gate, so a stranger got the login redirect instead.
+                  "/photo-tool",
+@@ -588,6 +591,7 @@
+ _RL_RULES = (
+     ("/api/webchat", 40, 3600.0),
+     ("/api/webchat/stream", 40, 3600.0),
++    ("/api/chat/image", 60, 3600.0),
+     ("/api/voice", 30, 3600.0),
+     ("/api/tts", 30, 3600.0),
+     ("/api/file", 30, 3600.0),
+@@ -601,7 +605,7 @@
+ # more than a couple of megabytes. No sentence is invented for this: it answers an error code.
+ _BODY_MAX_BYTES = 2 * 1024 * 1024
+ _BODY_MAX_UPLOAD = 24 * 1024 * 1024
+-_BODY_UPLOAD_PATHS = ("/api/file", "/api/voice", "/api/kb/upload")
++_BODY_UPLOAD_PATHS = ("/api/file", "/api/voice", "/api/kb/upload", "/api/chat/image")
+ _RL_LOGIN = 40          # login and sign-in starts per address per hour
+ _RL_LOGIN_WINDOW = 3600.0
+ _RL_STATE = {}
+@@ -9014,6 +9018,9 @@
+   }
+ 
+   var attachedFile = null;
++  /* 3.5.448: the photo for the next turn, already downscaled by the server. It is prepared
++     when it is picked and travels with the question; nothing keeps it after the turn. */
++  var attachedImage = null;
+   var filePending = false;
+   var uploadSeq = 0;
+ 
+@@ -9153,13 +9160,19 @@
+       try{ send.disabled=false; }catch(e){}
+     }, 90000);
+     try{
++      /* 3.5.448: the photo travels with the question, in the same turn. */
++      var _imgBody = null;
++      if(attachedImage && attachedImage.data){
++        _imgBody = {mime: attachedImage.mime || 'image/jpeg', data: attachedImage.data};
++      }
+       var _opts = {
+         method:'POST', headers:{'content-type':'application/json'},
+         body: JSON.stringify({message:text, style: replyLength(), search: searchOn, auto: !searchTouched,
+           session_id: SID, notice: NOTICE_AT ? 'v2' : '', notice_at: NOTICE_AT,
+           history: messages.slice(-13,-1).map(function(m){ return {role:m.role, text:m.text}; }),
+           file_text: attachedFile ? attachedFile.text : '',
+-          file_name: attachedFile ? attachedFile.name : ''})
++          file_name: attachedFile ? attachedFile.name : '',
++          image: _imgBody})
+       };
+       // 3.5.331: stream first, whole answer second. A dropped connection or a deploy
+       // restart still gets one silent retry before the visitor sees anything.
+@@ -9205,8 +9218,8 @@
+           }catch(e){}
+         }, 1500);
+         saveHistory();
+-        if(attachedFile){
+-          attachedFile=null;
++        if(attachedFile || attachedImage){
++          attachedFile=null; attachedImage=null;
+           var _fc=document.getElementById('fchip'), _fn=document.getElementById('fname'), _fi=document.getElementById('fileInput');
+           if(_fc){ _fc.style.display='none'; } if(_fn){ _fn.textContent=''; } if(_fi){ _fi.value=''; }
+         }
+@@ -9253,6 +9266,49 @@
+     inp.onchange=function(){
+       var f=inp.files&&inp.files[0]; if(!f){ return; }
+       if((f.type||'').indexOf('audio')===0&&window.omegaVoice){ inp.value=''; window.omegaVoice(f); return; }
++      if(/^image\/(jpeg|png|webp)$/i.test(f.type||'')){
++        /* 3.5.448: a photo is prepared on its own door, so the turn carries a small jpeg and
++           the question together. Nothing is written down: the bytes live in this page. */
++        chip.style.display='flex';
++        var _pv=document.getElementById('privfile'); if(_pv){ _pv.style.display='block'; }
++        if(f.size > 10*1024*1024){ attachedImage=null; nm.textContent='الصورة كبيرة، أقصى حجم 10 ميجا.'; return; }
++        var _iseq=++uploadSeq; filePending=true; if(send){send.disabled=true;}
++        attachedFile=null; attachedImage=null; nm.textContent='بجهّز الصورة…';
++        var _iwd=setTimeout(function(){
++          if(_iseq!==uploadSeq||!filePending){ return; }
++          uploadSeq++; filePending=false; if(send){send.disabled=false;}
++          attachedImage=null; inp.value='';
++          nm.textContent='تجهيز الصورة أخد وقت أطول من اللازم. اختارها تاني وجرّب.';
++        },45000);
++        var _ihdr={'content-type':f.type||'image/jpeg',
++                   'x-file-name':encodeURIComponent(f.name||'photo'),
++                   'x-file-type':f.type||''};
++        f.arrayBuffer().then(function(buf){
++          return fetch('/api/chat/image',{method:'POST',credentials:'same-origin',headers:_ihdr,body:buf})
++            .then(function(r){ return r.json().catch(function(){ return {}; }); });
++        }).then(function(d){
++          clearTimeout(_iwd);
++          if(_iseq!==uploadSeq){ return; }
++          filePending=false; if(send){send.disabled=false;}
++          if(d && d.ok && d.data){
++            attachedImage={mime:d.mime||'image/jpeg', data:d.data, name:f.name||'صورة'};
++            var _ikb=Math.max(1,Math.round((d.bytes||0)/1024));
++            nm.textContent='🖼️ '+(f.name||'صورة')+' — '+_ikb+' كيلو';
++          } else {
++            attachedImage=null;
++            var _ie=(d&&d.error)||'';
++            if(_ie==='login_required'){ _ie='الصور بتحتاج تسجيل دخول. سجّل بجوجل وارجع ارفع.'; }
++            nm.textContent=_ie||'مقدرتش أجهّز الصورة دي. جرّب صورة تانية.';
++          }
++        }).catch(function(){
++          clearTimeout(_iwd);
++          if(_iseq!==uploadSeq){ return; }
++          filePending=false; if(send){send.disabled=false;} attachedImage=null;
++          nm.textContent='مشكلة في رفع الصورة. جرّب تاني.';
++        });
++        return;
++      }
++      attachedImage=null;
+       chip.style.display='flex';
+       var _pf=document.getElementById('privfile'); if(_pf){ _pf.style.display='block'; }
+       if(f.size > 15*1024*1024){ attachedFile=null; nm.textContent='الملف كبير، أقصى حجم 15 ميجا.'; return; }
+@@ -9291,7 +9347,7 @@
+       }).then(_done)
+         .catch(function(e){ clearTimeout(_wd); if(_seq!==uploadSeq){ return; } filePending=false; if(send){send.disabled=false;} attachedFile=null; if(window.console){console.error('upload',e);} nm.textContent='مشكلة في رفع الملف ('+((e&&e.message)||'شبكة')+').'; });
+     };
+-    if(clr){ clr.onclick=function(){ uploadSeq++; filePending=false; if(send){send.disabled=false;} attachedFile=null; inp.value=''; chip.style.display='none'; nm.textContent=''; }; }
++    if(clr){ clr.onclick=function(){ uploadSeq++; filePending=false; if(send){send.disabled=false;} attachedFile=null; attachedImage=null; inp.value=''; chip.style.display='none'; nm.textContent=''; }; }
+   })();
+ 
+   (function(){
+@@ -34134,6 +34190,168 @@
+         return False
+ 
+ 
++# --- 3.5.448: a photo in the chat -----------------------------------------------------
++# The visitor attaches a photo and asks about it in their own words. The photo is prepared
++# on its own door (/api/chat/image: validated, straightened, downscaled to 1024px), and the
++# small jpeg it returns rides in the same chat turn as the question, so the vision model
++# gets the picture and the words together and answers about the picture.
++#
++# Nothing is stored. The bytes are locals of these two calls: no image is written to the
++# memory store, none is kept after the turn, and no image bytes reach a log line - the one
++# line per call carries pixel counts and kb only. The text, PDF and media paths in /api/file
++# are untouched; this is a separate door on the same conversation.
++_VISION_MAX_BYTES = 10 * 1024 * 1024
++_VISION_EDGE = 1024
++_VISION_MIMES = ("image/jpeg", "image/png", "image/webp")
++_VISION_FAIL_LINE = ("وصلتني صورة، بس مقدرتش أفتحها وأشوف اللي فيها دلوقتي. "
++                     "ابعت الصورة تاني بعد شوية، أو قوللي اللي فيها وأنا أساعدك.")
++_VISION_PROMPT = (
++    "الصورة دي باعتها مع السؤال. بص على الصورة الأول، وبعدين جاوب على سؤال المستخدم من "
++    "اللي شايفه فيها فعلاً.\n"
++    "- اتكلم بلهجة مصرية بسيطة، من غير مقدمات ومن غير «بالتأكيد».\n"
++    "- اذكر تفاصيل من الصورة نفسها (أشكال، ألوان، نصوص، أعداد، مكان) عشان يبان إنك بصيت عليها.\n"
++    "- لو السؤال بيسأل عن حاجة مش ظاهرة في الصورة، قول صريح إنها مش ظاهرة فيها، "
++    "ومتخترعش أي تفصيلة مش شايفها.\n"
++    "- متقولش إنك مش قادر تشوف الصور، انت شايفها.\n"
++    "سؤال المستخدم: %s"
++)
++
++
++def _vision_prep(raw: bytes, mime: str):
++    """Straighten and downscale one attached photo. (b64, mime, w, h, in_b, out_b) or None."""
++    try:
++        if not raw or len(raw) > _VISION_MAX_BYTES:
++            return None
++        kind = _img_kind(raw)
++        if kind not in _VISION_MIMES:
++            return None
++        import io as _io  # noqa: PLC0415
++        from PIL import Image, ImageOps  # noqa: PLC0415 - shipped in this image
++        im = Image.open(_io.BytesIO(raw))
++        im = ImageOps.exif_transpose(im)
++        w0, h0 = im.size
++        if int(w0) < 8 or int(h0) < 8:
++            return None
++        im.thumbnail((_VISION_EDGE, _VISION_EDGE), Image.LANCZOS)
++        out = _io.BytesIO()
++        im.convert("RGB").save(out, format="JPEG", quality=82, optimize=True)
++        data = out.getvalue()
++        if not data:
++            return None
++        return (base64.b64encode(data).decode("ascii"), "image/jpeg",
++                int(im.size[0]), int(im.size[1]), len(raw), len(data))
++    except Exception:  # noqa: BLE001 - an unreadable photo is a refusal, not a crash
++        _guard_err("vision:prep")
++        return None
++
++
++@app.post("/api/chat/image")
++async def chat_image(request: Request):
++    """One photo for the next chat turn, prepared here and sent back small.
++
++    The browser posts the file once, this answers with the downscaled jpeg it will carry
++    into the turn, and the chat body stays the few hundred kilobytes it always was. Open to
++    a visitor the way the chat itself is; the per-address limit in _RL_RULES is the ceiling.
++    """
++    raw = b""
++    try:
++        raw = await request.body()
++    except Exception:  # noqa: BLE001 - an unreadable upload is a refusal
++        raw = b""
++    if not raw:
++        return JSONResponse({"ok": False, "error": "الصورة فاضية."}, status_code=400)
++    if len(raw) > _VISION_MAX_BYTES:
++        return JSONResponse({"ok": False, "error": "الصورة كبيرة، أقصى حجم 10 ميجا. صغّرها وجرّب."},
++                            status_code=413)
++    mime = (request.headers.get("x-file-type") or "").split(";")[0].strip().lower()[:40]
++    prep = _vision_prep(raw, mime)
++    if not prep:
++        return JSONResponse({"ok": False,
++                             "error": "مقدرتش أقرا الملف ده كصورة. ابعت JPG أو PNG أو WebP."},
++                            status_code=415)
++    b64, kind, w, h, in_b, out_b = prep
++    try:
++        logging.getLogger("omega.webchat").info(
++            "chat image prepared: px=%dx%d in_kb=%d out_kb=%d", w, h, in_b // 1024, out_b // 1024)
++    except Exception:  # noqa: BLE001 - a log line never costs an upload
++        pass
++    return JSONResponse({"ok": True, "mime": kind, "data": b64, "w": w, "h": h,
++                         "bytes": out_b, "in_bytes": in_b},
++                        headers={"cache-control": "no-store"})
++
++
++def _vision_turn_job(mime: str, b64: str, question: str):
++    """One image turn, off the event loop: decode, downscale, then one vision call."""
++    try:
++        raw = base64.b64decode(str(b64 or ""), validate=False)
++    except Exception:  # noqa: BLE001 - not an image we can read
++        _guard_err("vision:b64")
++        return "", {"why": "b64"}
++    prep = _vision_prep(raw, str(mime or ""))
++    if not prep:
++        return "", {"why": "prep"}
++    sb64, smime, w, h, in_b, out_b = prep
++    text = _gemini_file(smime, sb64, prompt=_VISION_PROMPT % str(question or "")[:800],
++                        timeout=45.0)
++    return str(text or ""), {"w": w, "h": h, "in": in_b, "out": out_b,
++                             "chars": len(str(text or ""))}
++
++
++def _vision_turn_pick(body) -> dict:
++    """The one image this turn carries: {"mime": ..., "data": ...}, or {} for a text turn."""
++    try:
++        if not isinstance(body, dict):
++            return {}
++        img = body.get("image")
++        if isinstance(img, str) and img.strip():
++            return {"mime": "image/jpeg", "data": img.strip()}
++        if isinstance(img, dict):
++            data = str(img.get("data") or "").strip()
++            if data:
++                mime = str(img.get("mime") or "image/jpeg").split(";")[0].strip().lower()[:40]
++                return {"mime": mime or "image/jpeg", "data": data}
++        return {}
++    except Exception:  # noqa: BLE001 - a malformed field is a text turn
++        return {}
++
++
++async def _vision_turn_answer(request, body, img):
++    """Answer a turn that carries a photo. The photo is never stored and never logged."""
++    q = ""
++    try:
++        q = str((body or {}).get("message") or "").strip()[:1000]
++    except Exception:  # noqa: BLE001 - the photo is still worth looking at
++        q = ""
++    t0 = _time.time()
++    res = await _run_budgeted(60.0, _vision_turn_job, img.get("mime"), img.get("data"), q)
++    text, meta = "", {}
++    if res == _BUSY_MSG:
++        meta = {"why": "budget"}
++    elif isinstance(res, (tuple, list)) and len(res) == 2:
++        text = str(res[0] or "")
++        meta = res[1] if isinstance(res[1], dict) else {}
++    text = text.strip()
++    if text:
++        try:
++            logging.getLogger("omega.webchat").info(
++                "image turn: px=%sx%s in_kb=%d out_kb=%d chars=%d secs=%.1f",
++                meta.get("w"), meta.get("h"), int(meta.get("in") or 0) // 1024,
++                int(meta.get("out") or 0) // 1024, len(text), _time.time() - t0)
++        except Exception:  # noqa: BLE001 - a log line never costs an answer
++            pass
++        return {"answer": text, "sources": [], "seconds": round(_time.time() - t0, 2),
++                "vision": True}
++    try:
++        logging.getLogger("omega.webchat").warning(
++            "image turn could not be read: why=%s mime=%s secs=%.1f",
++            str(meta.get("why") or "model"), str(img.get("mime") or "")[:40],
++            _time.time() - t0)
++    except Exception:  # noqa: BLE001 - a log line never costs an answer
++        pass
++    return {"answer": _VISION_FAIL_LINE, "sources": [], "seconds": round(_time.time() - t0, 2),
++            "vision": False}
++
++
+ @app.post("/api/webchat")
+ async def webchat(request: Request):
+     """3.5.352: the handler runs inside a finally that writes the turn."""
+@@ -34219,6 +34437,13 @@
+     _stage("gate")
+     resp = None  # 3.4.261: if the impl raises before it answers, the handler below still has a value to return
+     try:
++        # 3.5.448: a turn that carries a photo is answered from the photo, before any of the
++        # text-only branches inside the impl can speak. Those branches read the words and
++        # never look at a picture, so a question about an image used to be answered as if no
++        # image had been sent. The finally below still releases the gate and the turn.
++        _vimg = _vision_turn_pick(_body0)
++        if _vimg:
++            return await _vision_turn_answer(request, _body0, _vimg)
+         resp = await _webchat_impl(request)
+         _stage("impl_done")
+         # 3.5.434 (Main 07:34): the gave-up line was wired to two branches and missed the turn

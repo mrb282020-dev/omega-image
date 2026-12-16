@@ -24,13 +24,15 @@ SKIP_DIRS = {"build", "dist", "__pycache__", ".git", "node_modules", "venv", ".v
 def measure(root: Path):
     """(duplicate definitions with their lines, urlopen calls, swallowed exceptions)."""
     dups, urlopen, swallow = [], collections.defaultdict(list), collections.defaultdict(list)
+    parse_errors = []
     for p in sorted(root.rglob("*.py")):
         rel = str(p.relative_to(root))
         if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in Path(rel).parts):
             continue
         try:
             tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+        except SyntaxError as exc:
+            parse_errors.append((rel, exc.lineno, exc.msg))
             continue
         names = collections.defaultdict(list)
         for n in tree.body:
@@ -46,7 +48,7 @@ def measure(root: Path):
                 urlopen[rel].append(n.lineno)
             if isinstance(n, ast.ExceptHandler) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
                 swallow[rel].append(n.lineno)
-    return dups, urlopen, swallow, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+    return dups, urlopen, swallow, parse_errors, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                                            if not any(part in SKIP_DIRS or part.endswith(".egg-info")
                                                       for part in p.relative_to(root).parts))
 
@@ -57,7 +59,7 @@ def main() -> int:
         return 2
     root, base_path = Path(sys.argv[1]), Path(sys.argv[2])
     base = json.loads(base_path.read_text(encoding="utf-8"))
-    dups, urlopen, swallow, files = measure(root)
+    dups, urlopen, swallow, parse_errors, files = measure(root)
     problems = []
 
     known = {("%s:%s" % (d[0], d[1])) for d in (base.get("duplicates") or [])}
@@ -82,6 +84,20 @@ def main() -> int:
             extra = lines[allowed:] if allowed else lines
             problems.append("new `except Exception: pass` in %s at %s (%d, baseline %d)"
                             % (rel, ", ".join("line %d" % n for n in extra[:5]), len(lines), allowed))
+
+    totals = base.get("totals") or {}
+    for rule, seen in (("urlopen", sum(len(v) for v in urlopen.values())),
+                       ("swallow", sum(len(v) for v in swallow.values()))):
+        stored = int(totals.get(rule, sum(int((base.get(rule) or {}).get(k, 0)) for k in (base.get(rule) or {}))))
+        if seen > stored:
+            problems.append("total %s went up: %d now, baseline %d - the baseline is a ratchet and only goes down"
+                            % (rule, seen, stored))
+        elif seen < stored:
+            print("ratchet: %s is down to %d from %d - lower \"totals\":{\"%s\":%d} in ci_baseline.json in this same commit"
+                  % (rule, seen, stored, rule, seen))
+
+    for rel, lineno, msg in sorted(parse_errors):
+        problems.append("cannot parse %s at line %s: %s" % (rel, lineno, msg))
 
     print("ci guard: %d source files, urlopen %d, swallowed exceptions %d, duplicate definitions %d"
           % (len(files), sum(len(v) for v in urlopen.values()),

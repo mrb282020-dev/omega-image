@@ -54,7 +54,7 @@ new = '''def _run_code(code: str, lang: str) -> dict:
                         _TOOL_DAILY_PER_TOOL.get("run_code"),
                         hashlib.sha256(str(_cid).encode()).hexdigest()[:8])
         except Exception:  # noqa: BLE001 - logging never blocks a refusal
-            pass
+            _cls = "unknown"
         return {"stdout": "", "stderr": "", "status": "cap", "provider": "none",
                 "error": _CODE_CAP_MSG, "blocked": "run_code_daily_cap"}'''
 assert src.count(old) == 1, "run_code head anchor"

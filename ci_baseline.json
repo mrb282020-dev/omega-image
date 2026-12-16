@@ -28,6 +28,10 @@
   "omega/source_map.py": 1,
   "omega/tools.py": 1
  },
+ "totals": {
+  "swallow": 471,
+  "urlopen": 109
+ },
  "urlopen": {
   "omega/adapters/whatsapp.py": 1,
   "omega/api.py": 93,

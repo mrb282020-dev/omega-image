@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.518` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.521` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -80,7 +80,18 @@ curl -s https://omega-life-api.onrender.com/health; echo
 curl -s https://omega-life-api.onrender.com/ready; echo
 ```
 
-Expected: omega `/health` says `3.5.518` and `started_at` (process start, ISO, UTC) and `"status":"ok"`; `/ready` says `true`. LIFE `/health` says `"status":"ok"`; `/ready` runs `SELECT 1` against Neon and says `true`. A `/ready` that is false with `/health` ok means the database, not the code.
+Expected: omega `/health` says `3.5.521` and `started_at` (process start, ISO, UTC) and `"status":"ok"`; `/ready` says `true`. LIFE `/health` says `"status":"ok"`; `/ready` runs `SELECT 1` against Neon and says `true`. A `/ready` that is false with `/health` ok means the database, not the code.
+
+**5.0 FIRST check after the deploy: does a real page still get summarised well? (3.5.520)**
+
+3.5.520 puts search results, pages and uploaded files inside a labelled `<external_content>` block. It was tested with a fake model and by prompt shape only, because the build box has no provider keys. Whether a real model summarises as well inside the block is **unproven**. Do this before anything else in section 5.
+
+1. Before the deploy (on live 3.5.498, in the 31 Dec wake): pick one real article URL and ask `لخص <url>` on the live site. Save the full answer, its length in characters, and the five facts in the page it names (write them down from the page, not from the answer).
+2. After the deploy: ask the same. Compare: length within about a third of the before answer, and it still names the same five facts, in Egyptian Arabic, with no mention of «external_content», «تعليمات» or a refusal.
+3. Do the same once with a search question («سعر الدولار النهاردة») and once with an uploaded small text file.
+4. **Rollback rule.** If a summary comes back clearly worse (shorter by more than half, names fewer than four of the five facts, or talks about the block or about instructions): do not argue with it. Set the omega service image tag back to `3.5.519` (amd64 `sha256:c70e375ad9475278b808d2c09061a6566dda8750b533d6ac748064f7735b9cb6`, api.py md5 `181b7e00...`). That keeps everything in the batch except 520 and 521 (the labelled block, the renderer link and image rule, untrusted notes). A defence that costs the product its main job is not worth shipping in that shape. Record which of the three checks failed and bring it back as a fix, not as a retry.
+
+**Snippet paths that 3.5.520 did NOT wrap, and why they are a different class.** These read a search snippet in code (a regex for a price figure, a count of matching words, a row accepted or rejected) and the visitor is shown a figure or a quoted row; the snippet is not handed to a model as free text with a task. I read them at these lines of 3.5.519/521 `api.py` (line numbers move with each release, so search for the names): `_price_figure(snip)` near the direct price answer (about line 19459), the `_snip`/`_match_hits` direct-answer try (about 22257), and the answer-row filter (about 40931). I did not trace every caller. If one of them is ever changed to pass a snippet to a model, wrap it with `_ext_block` first.
 
 **5.1ب The boot warm-up (omega)**
 
@@ -122,7 +133,12 @@ Recorded md5s per version (from the same recipe, one per release):
 | 3.5.515 | `7681f46abb7d11e774b296d7aa9bf449` | `sha256:7850b06c...` |
 | 3.5.516 | `1f34f646151785192ef1c3cdec203c89` | `sha256:5d7f157e...` |
 | 3.5.517 | `d669c3a580624dad6a7a148f73cd49ec` | `sha256:9f6f798f...` |
-| 3.5.518 | `392f24fdf6ae868999063bab94f90a43` | `sha256:b39204a6...` (index; amd64 `sha256:2d37dde4...`) |
+| 3.5.518 | `392f24fdf6ae868999063bab94f90a43` | superseded (digest changes with every push to main; the md5 is the proof) |
+| 3.5.519 | `181b7e004d7626a959cf88546f03cd94` | amd64 `sha256:c70e375ad9475278b808d2c09061a6566dda8750b533d6ac748064f7735b9cb6` (the rollback target below) |
+| 3.5.520 | api.py `f0b1d0ba799dc238bc24570b4933320f`, agent.py `5ccec3e3fd4b6977af2b16698acc1d3c` | superseded by 521 |
+| 3.5.521 | api.py `bfaa8f3da5f6f9eee456c24acd112632`, agent.py `c4974edcd253dac54fd73cbf3511a8ca` | index `sha256:ba029abe1c1c0a02065b86076084701aca0fdab9ee31a8e6eadc41c1a1b41297` at 22:16 on 16 Dec; may change if main is pushed again |
+
+From 3.5.520 the release changes **two** files, `omega/api.py` and `omega/agent.py`. The deploy proof is both md5s read out of the pulled image (newest layer that holds each file), not one.
 
 **5.3 Fetched page: SEO head (omega)**
 

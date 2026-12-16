@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.516` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.518` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -80,7 +80,17 @@ curl -s https://omega-life-api.onrender.com/health; echo
 curl -s https://omega-life-api.onrender.com/ready; echo
 ```
 
-Expected: omega `/health` says `3.5.511` and `"status":"ok"`; `/ready` says `true`. LIFE `/health` says `"status":"ok"`; `/ready` runs `SELECT 1` against Neon and says `true`. A `/ready` that is false with `/health` ok means the database, not the code.
+Expected: omega `/health` says `3.5.518` and `started_at` (process start, ISO, UTC) and `"status":"ok"`; `/ready` says `true`. LIFE `/health` says `"status":"ok"`; `/ready` runs `SELECT 1` against Neon and says `true`. A `/ready` that is false with `/health` ok means the database, not the code.
+
+**5.1ب The boot warm-up (omega)**
+
+```bash
+curl -s https://omega-ai-z5fx.onrender.com/selftest/warm; echo
+```
+
+Expected: `done: true` and three steps - `db`, `catalogue`, `page` - each with `ok: true` and a millisecond figure. A step that is `ok: false` still means the instance serves; it means that path will pay its cost on the first real request. Read this on a cold instance (the first request after a sleep) and again warm; the difference is the whole point of the change, and if it is small the honest answer is that the warm-up earned nothing.
+
+3.5.518: the model probe no longer runs at boot. It runs once, in a background thread, on the first real request (not /health, /ready, /selftest, static). `/selftest/warm` shows its state (`started`, `done`, `ok`). A second request must not probe again. `/health` also carries `started_at`; read it to see whether the instance restarted since the last check.
 
 **5.2 The served code matches the tag (registry proof)**
 
@@ -111,6 +121,8 @@ Recorded md5s per version (from the same recipe, one per release):
 | 3.5.514 | `c3389e43d7d64831e651ed0e543b1170` | `sha256:18e3cfb7...` |
 | 3.5.515 | `7681f46abb7d11e774b296d7aa9bf449` | `sha256:7850b06c...` |
 | 3.5.516 | `1f34f646151785192ef1c3cdec203c89` | `sha256:5d7f157e...` |
+| 3.5.517 | `d669c3a580624dad6a7a148f73cd49ec` | `sha256:9f6f798f...` |
+| 3.5.518 | `392f24fdf6ae868999063bab94f90a43` | `sha256:b39204a6...` (index; amd64 `sha256:2d37dde4...`) |
 
 **5.3 Fetched page: SEO head (omega)**
 

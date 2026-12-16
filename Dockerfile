@@ -1,15 +1,12 @@
-# version 3.5.484
-# Two customer-facing wrong answers, one build:
-#   1. a question about what happened today or yesterday was not a live question, so the model
-#      answered it from general knowledge («مفيش أحداث استثنائية مسجلة في مصر»);
-#   2. a fuel or utility price question reached the marketplace price row, so «كام سعر البنزين
-#      في مصر» came back as a Jumia listing.
-# Both hunks were cut against the served 3.5.483 bytes; p_hotfix484.py refuses any other base
-# and proves each hunk alone lands on the md5 it was cut to. test_hotfix484.py must fail on the
-# base bytes (--baseline) and pass after the patch. Rollback target is 3.5.483.
-FROM ghcr.io/mrb282020-dev/omega@sha256:86c070b3d91537254f2edbed18e93d5c22fe54b95ba1c2343149ea4462898326
+# version 3.5.485
+# An office question - «مين رئيس وزراء إيطاليا دلوقتي» - was answered with a news headline that
+# named nobody. A who-question about a post is now answered from a row only when the row puts a
+# name where the post goes; headlines and post-echoes are rejected and the turn refuses honestly.
+# The hunk was cut against the served 3.5.483 bytes and applies to the live 3.5.484 bytes with a
+# 16-line offset; p_office485.py refuses any base other than the served 3.5.484 file.
+FROM ghcr.io/mrb282020-dev/omega@sha256:22ea0c2f509b626cbb390dc3336a8cb446d2c17a981b1dd60ccbc5f76b1d7ef1
 USER root
-COPY p_hotfix484.py test_hotfix484.py /tmp/omega-484/
-RUN set -eux; cd /tmp/omega-484; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/45bac262fc21be2d894b369ae9b96641fcbf4ab3/$f"; done
-RUN set -eux; cd /app; python /tmp/omega-484/test_hotfix484.py omega/api.py --baseline; python /tmp/omega-484/p_hotfix484.py omega/api.py; python /tmp/omega-484/test_hotfix484.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.484"' omega/api.py; python /tmp/omega-484/ci_guard.py /app /tmp/omega-484/ci_baseline.json
+COPY p_office485.py test_office485.py /tmp/omega-485/
+RUN set -eux; cd /tmp/omega-485; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/bdf5af8d79d8061a728d7ff4109174712658983a/$f"; done
+RUN set -eux; cd /app; python /tmp/omega-485/test_office485.py omega/api.py --baseline; python /tmp/omega-485/p_office485.py omega/api.py; python /tmp/omega-485/test_office485.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.485"' omega/api.py; python /tmp/omega-485/ci_guard.py /app /tmp/omega-485/ci_baseline.json
 USER 10001

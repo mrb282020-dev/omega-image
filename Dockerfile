@@ -1,18 +1,10 @@
-# version 3.5.481
-# 3.5.481: 414 + the memory bundle (412, 413, 416) on the exact 3.5.477 base, composed once.
-# The FROM image already carries 414 (3.5.479 = 477 + 414), so p_414 is NOT re-applied - a patch
-# refuses a second apply with exit 4, which is what killed the first two 481 attempts. 414 is live; dropping it to match a number is not an option, so the stack is
-# 477 + 414 + 412 + 413 + 416. The three patches each print a note that the tree is not the one
-# they were anchored against and then apply, because anchors decide; every one returns rc=0.
-# Composed output: 3,575,702 b md5 cc6796a2c5b7164d39e2dd352ab36285, and p3a481.py refuses anything
-# else. p3a481.py gives the three swallowed exceptions (413's two order-cache stashes and 414's
-# _pre_count stash) a log line each, count-checked back to the guard's 441, stamps VERSION, and
-# gates _mem_show by running it on six phrasings.
-FROM ghcr.io/mrb282020-dev/omega@sha256:50ee1ff37c608cfb92a6a4dc0a1cf22b82b6a080f51dbee1c84788b375db82b6
+# version 3.5.482
+# 415: timing only, off by default; preserves the live memory and preamble changes.
+# Build from the previous image's registry bytes. Test against those bytes, not a separately
+# composed tree. Roll back to 3.5.481 only if checks require it, and turn OMEGA_TIMING off.
+FROM ghcr.io/mrb282020-dev/omega@sha256:d4dd05c905538f9f5f1fe666eda648205fca85b6bc958614721d1dc4b9846376
 USER root
-RUN set -eux; apt-get update; apt-get install -y --no-install-recommends ca-certificates; rm -rf /var/lib/apt/lists/*
-RUN set -eux; cd /tmp; for f in p_mem412.py p_mem413.py p_mem416.py p3a481.py; do curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/$f" -o "/tmp/$f"; done
-RUN set -eux; cd /app; python /tmp/p_mem412.py --apply omega/api.py; python /tmp/p_mem413.py --apply omega/api.py; python /tmp/p_mem416.py --apply omega/api.py; python /tmp/p3a481.py omega/api.py
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_guard.py" -o /tmp/ci_guard.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_baseline.json" -o /tmp/ci_baseline.json && python /tmp/ci_guard.py /app /tmp/ci_baseline.json
-RUN cd /app/omega && grep -c 'VERSION = "3.5.481"' api.py && grep -c 'def _mem_delete_answer' api.py && grep -c 'def _preamble_read' api.py && python -c "import ast;[ast.parse(open(f,encoding='utf-8').read()) for f in ('api.py','media_probe.py','lw/leakwatch.py')];print('three files parse 3.5.481')"
+COPY p_timing415.py p_release482.py /tmp/omega-482/
+RUN set -eux; cd /tmp/omega-482; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/2106880a35f56c958d5ed80a2b973e4c2f3b85b6/$f"; done
+RUN set -eux; cd /app; echo '9b7297b40c789b3b57de7ecd7bc3f151  omega/api.py' | md5sum -c -; python /tmp/omega-482/p_timing415.py --test --apply omega/api.py; python /tmp/omega-482/p_timing415.py --apply omega/api.py; python /tmp/omega-482/p_release482.py omega/api.py; python -m py_compile omega/api.py; python /tmp/omega-482/ci_guard.py /app /tmp/omega-482/ci_baseline.json; rm omega/api.py.pre-3.5.415
 USER 10001

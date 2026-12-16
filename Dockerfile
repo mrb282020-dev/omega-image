@@ -1,14 +1,13 @@
-# version 3.5.486
-# An office question - «مين رئيس وزراء إيطاليا دلوقتي» - was answered with a news headline that
-# named nobody. A who-question about a post is now answered from a row only when the row puts a
-# name where the post goes. The name slot ends at a comma, «من», «منذ» or the end of the sentence,
-# so a date that follows the name is not read as part of it; the digit check stays, but only on
-# what remains of the name. This replaces the first cut of the rule, which rejected four correct
-# rows out of five because their dates sat in the slot.
-# Built on the live 3.5.484 bytes; p_office486.py refuses any other base.
-FROM ghcr.io/mrb282020-dev/omega@sha256:22ea0c2f509b626cbb390dc3336a8cb446d2c17a981b1dd60ccbc5f76b1d7ef1
+# version 3.5.487
+# The Italy case, one path over from the headline guard: «مين رئيس وزراء إيطاليا دلوقتي» was
+# answered with «رئيس - ويكيبيديا — الرئيس هو لقب يستخدم ليدل على منصب القيادة...», a definition
+# of the word. A who-question row is now rejected when its title is the bare post word or its
+# text defines the post («لقب», «منصب», «يستخدم»), so a dictionary entry is not mistaken for a
+# holder. The five rows that do name a holder, and the control question, are untouched.
+# Built on the live 3.5.486 bytes; p_office487.py refuses any other base.
+FROM ghcr.io/mrb282020-dev/omega@sha256:84254c42df2b189e14d1b5ad767496b794e09608bbedb2e14f4dd1a9ef3d567f
 USER root
-COPY p_office486.py test_office486.py /tmp/omega-486/
-RUN set -eux; cd /tmp/omega-486; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/cfd48d74249ae1b5323a9ac78ffcfbefa2a7caff/$f"; done
-RUN set -eux; cd /app; python /tmp/omega-486/test_office486.py omega/api.py --baseline; python /tmp/omega-486/p_office486.py omega/api.py; python /tmp/omega-486/test_office486.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.486"' omega/api.py; python /tmp/omega-486/ci_guard.py /app /tmp/omega-486/ci_baseline.json
+COPY p_office487.py test_office487.py /tmp/omega-487/
+RUN set -eux; cd /tmp/omega-487; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/06e3ab5717084b896d591c56495983180745f3f3/$f"; done
+RUN set -eux; cd /app; python /tmp/omega-487/test_office487.py omega/api.py --baseline; python /tmp/omega-487/p_office487.py omega/api.py; python /tmp/omega-487/test_office487.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.487"' omega/api.py; python /tmp/omega-487/ci_guard.py /app /tmp/omega-487/ci_baseline.json
 USER 10001

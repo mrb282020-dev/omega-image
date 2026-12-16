@@ -38,25 +38,16 @@ HELPER = '''def _stream_body(txt, finish, provider):
         return t
     why = "token cap" if capped else "no terminal finish"
     cut = _clean_cut(t)
-    try:
-        logging.getLogger("omega.stream").info(
-            "stream torn provider=%s reason=%s chars=%d kept=%d", provider, why, len(t), len(cut))
-    except Exception:  # noqa: BLE001 - a log line never costs an answer
-        pass
+    logging.getLogger("omega.stream").info(
+        "stream torn provider=%s reason=%s chars=%d kept=%d", provider, why, len(t), len(cut))
     return cut
 
 
 def _build_tag():
     """3.5.493 (Main 13:26): the build and the container that answered this request."""
-    try:
-        _inst = "%s/%s" % (os.environ.get("HOSTNAME") or "?", os.getpid())
-        try:
-            _inst += "/%d" % int(_BOOT_T0.get("at") or 0)
-        except Exception:  # noqa: BLE001 - a boot clock that is not set yet is still an id
-            pass
-        return "%s %s" % (VERSION, _inst)
-    except Exception:  # noqa: BLE001
-        return str(VERSION)
+    _at = _BOOT_T0.get("at") if isinstance(_BOOT_T0, dict) else 0
+    return "%s %s/%s/%d" % (VERSION, os.environ.get("HOSTNAME") or "?", os.getpid(),
+                            int(_at or 0))
 
 
 '''
@@ -149,11 +140,8 @@ A_EVENTS_OPEN_NEW = """        yield "data: " + json.dumps({"t": "stage", "n": "
 A_EVENTS_GET = """            yield "data: " + json.dumps(_it, ensure_ascii=False) + "\\n\\n"
         try:
             _res = await _task"""
-A_EVENTS_GET_NEW = """            try:
-                if _it.get("t") == "chunk":
-                    _acc += str(_it.get("d") or "")
-            except Exception:  # noqa: BLE001 - the accumulation is a courtesy to the page
-                pass
+A_EVENTS_GET_NEW = """            if isinstance(_it, dict) and _it.get("t") == "chunk":
+                _acc += str(_it.get("d") or "")
             yield "data: " + json.dumps(_it, ensure_ascii=False) + "\\n\\n"
         try:
             _res = await _task"""

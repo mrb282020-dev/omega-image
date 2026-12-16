@@ -16,11 +16,18 @@ import sys
 from pathlib import Path
 
 
+# Build artifacts are copies of the same source, not served code: /app/build/lib/omega in the
+# image is setuptools output of /app/omega. Checking them again only double-reports one file.
+SKIP_DIRS = {"build", "dist", "__pycache__", ".git", "node_modules", "venv", ".venv", "site-packages"}
+
+
 def measure(root: Path):
     """(duplicate definitions with their lines, urlopen calls, swallowed exceptions)."""
     dups, urlopen, swallow = [], collections.defaultdict(list), collections.defaultdict(list)
     for p in sorted(root.rglob("*.py")):
         rel = str(p.relative_to(root))
+        if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in Path(rel).parts):
+            continue
         try:
             tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
@@ -33,11 +40,15 @@ def measure(root: Path):
             if len(lines) > 1:
                 dups.append((rel, name, lines))
         for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "urlopen":
+            if isinstance(n, ast.Call) and (
+                    (isinstance(n.func, ast.Attribute) and n.func.attr == "urlopen")
+                    or (isinstance(n.func, ast.Name) and n.func.id == "urlopen")):
                 urlopen[rel].append(n.lineno)
             if isinstance(n, ast.ExceptHandler) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
                 swallow[rel].append(n.lineno)
-    return dups, urlopen, swallow
+    return dups, urlopen, swallow, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+                                           if not any(part in SKIP_DIRS or part.endswith(".egg-info")
+                                                      for part in p.relative_to(root).parts))
 
 
 def main() -> int:
@@ -46,7 +57,7 @@ def main() -> int:
         return 2
     root, base_path = Path(sys.argv[1]), Path(sys.argv[2])
     base = json.loads(base_path.read_text(encoding="utf-8"))
-    dups, urlopen, swallow = measure(root)
+    dups, urlopen, swallow, files = measure(root)
     problems = []
 
     known = {("%s:%s" % (d[0], d[1])) for d in (base.get("duplicates") or [])}
@@ -72,8 +83,8 @@ def main() -> int:
             problems.append("new `except Exception: pass` in %s at %s (%d, baseline %d)"
                             % (rel, ", ".join("line %d" % n for n in extra[:5]), len(lines), allowed))
 
-    print("ci guard: %d files, urlopen %d, swallowed exceptions %d, duplicate definitions %d"
-          % (len(list(root.rglob("*.py"))), sum(len(v) for v in urlopen.values()),
+    print("ci guard: %d source files, urlopen %d, swallowed exceptions %d, duplicate definitions %d"
+          % (len(files), sum(len(v) for v in urlopen.values()),
              sum(len(v) for v in swallow.values()), len(dups)))
     if problems:
         print("FAILED - %d new problem(s):" % len(problems))

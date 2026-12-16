@@ -58,6 +58,11 @@ if 'VERSION = "3.5.518"' not in src:
 if 'VERSION = "3.5.517"' in src:
     fails.append("the old version string is still there")
 
+_imp = src.find("import time as _time")
+_use = src.find("_PROCESS_STARTED = _time.time()")
+if _imp < 0 or _use < 0 or _imp > _use:
+    fails.append("_time is used at import time before it is imported")
+
 if fails:
     print("FAIL")
     for f in fails:

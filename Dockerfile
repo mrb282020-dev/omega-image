@@ -9,6 +9,5 @@ USER root
 RUN set -eux; apt-get update; apt-get install -y --no-install-recommends ca-certificates; rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p3a468.py" -o /tmp/p3a468.py && cd /app && python /tmp/p3a468.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_guard.py" -o /tmp/ci_guard.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_baseline.json" -o /tmp/ci_baseline.json && python /tmp/ci_guard.py /app /tmp/ci_baseline.json
-RUN cd /app/omega && grep -c '_protocol_whitelist' api.py && grep -c 'env=_CHILD_ENV' api.py && grep -c 'VERSION = "3.5.468"' api.py && grep -c '_ROUTE_DECL' api.py && grep -c 'env=_SAFE_ENV' media_probe.py && python -c "import ast;[ast.parse(open(f,encoding='utf-8').read()) for f in ('api.py','media_probe.py','lw/leakwatch.py')];print('three files parse 3.5.468')"
+RUN cd /app/omega && grep -c -- '-protocol_whitelist' api.py && grep -c 'env=_CHILD_ENV' api.py && grep -c 'VERSION = "3.5.468"' api.py && grep -c '_ROUTE_DECL' api.py && grep -c 'env=_SAFE_ENV' media_probe.py && python -c "import ast;[ast.parse(open(f,encoding='utf-8').read()) for f in ('api.py','media_probe.py','lw/leakwatch.py')];print('three files parse 3.5.468')"
 USER 10001
-# (rebuild: the first attempt raced the raw.githubusercontent cache for ci_guard.py)

@@ -31,6 +31,7 @@ PROBE = '''# --- 3.5.518 (Main 20:00): the model probe, paid by the first real r
 _PROBE = {"started": False, "done": False, "ok": None, "at": None, "why": ""}
 _PROBE_LOCK = threading.Lock()
 _PROBE_SKIP = ("/health", "/ready", "/selftest", "/favicon", "/static", "/omega-logo", "/robots.txt")
+import time as _time
 _PROCESS_STARTED = _time.time()
 _PROCESS_STARTED_ISO = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(_PROCESS_STARTED))
 

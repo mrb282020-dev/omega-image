@@ -1,12 +1,11 @@
-# version 3.5.508
-# One transfer number (Main 17:23), on top of 3.5.507. Two numbers existed: the pages carry
-# 01023861841 and the chat quoted 01032861841 from the system prompt and _TRANSFER_NUM, so a
-# customer told one number on the page and another in the chat could transfer to a number nobody
-# watches. /contact served the old number live, verified signed out.
-FROM ghcr.io/mrb282020-dev/omega@sha256:e043f97747c2085f9b46d14dd1bfff21bc7f2e8de71268af4cdc2e2024ef9d39
+# version 3.5.509
+# Two numbers, two jobs (Main 17:33), on top of 3.5.508. 508 collapsed them into one: Omar's
+# wallet 01023861841 takes payments, his WhatsApp 01032861841 is the contact number on /contact
+# and the header link. Payment paths keep the wallet number; contact paths go back.
+FROM ghcr.io/mrb282020-dev/omega@sha256:7d78e78bc1ca0763e47f9bbef408f627020620058b5c99ab288035984f072f4a
 USER root
-COPY p_num508.py test_num508.py /tmp/omega-508/
-RUN set -eux; cd /tmp/omega-508; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/473989e/$f"; done
-RUN set -eux; cd /app; ! python /tmp/omega-508/test_num508.py omega/api.py; python /tmp/omega-508/p_num508.py omega/api.py; python /tmp/omega-508/test_num508.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.508"' omega/api.py; python /tmp/omega-508/ci_guard.py /app /tmp/omega-508/ci_baseline.json
+COPY p_num509.py test_num509.py /tmp/omega-509/
+RUN set -eux; cd /tmp/omega-509; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/2180654/$f"; done
+RUN set -eux; cd /app; ! python /tmp/omega-509/test_num509.py omega/api.py; python /tmp/omega-509/p_num509.py omega/api.py; python /tmp/omega-509/test_num509.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.509"' omega/api.py; python /tmp/omega-509/ci_guard.py /app /tmp/omega-509/ci_baseline.json
 RUN set -eux; cd /app; python -c "import omega.api as m; print('module imports, version', m.VERSION)"
 USER 10001

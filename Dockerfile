@@ -1,17 +1,16 @@
-# version 3.5.496
-# Log-only build. No behaviour, no deadline touched (Main 13:59, 14:06).
-#   1. Every pool leg that answers now logs how long it took and the deadline it was given:
-#        pool zai glm-4.5-flash answered in 2.14s (deadline 2.50s)
-#      A leg that took 2.1s against a 2.5s deadline and one that took 2.1s against a 12s deadline
-#      are different facts, and the line should say which without reading the arithmetic.
-#   2. The give-up line has two emission sites and neither named itself. Each now logs
-#      "give_up branch=... leg=... cooling_models=... stage=..." so a dead answer in the log says
-#      which branch produced it.
-# The test fails on 3.5.495, passes here, and asserts the deadline arithmetic is byte-identical.
-FROM ghcr.io/mrb282020-dev/omega@sha256:d1fb74b49e6285e666c6d7ba736198d2b242b0d488e9f7e8a8ef00ba2742c211
+# version 3.5.497
+# An instruction at the END of a message was not followed (Main 14:10). Measured on 3.5.495 with
+# the same facts and the same instruction in separate sessions: instruction LAST failed, FIRST
+# passed. The shape and length rules sit at the end of the prompt, so an order buried in the
+# user's own text lost to them.
+# The fix is in the assembly: _tail_instruction lifts the last sentence of the message when it
+# reads as an order (short, and starting with a verb the product uses for instructions), and
+# _tail_block appends it AFTER the shape rules with a sentence saying it outranks them. A message
+# whose last sentence is a fact is left exactly as it was.
+FROM ghcr.io/mrb282020-dev/omega@sha256:335546180794d63b17cf902a07271adb043b081edcd8ad3c5a3e0a7c9a2cf812
 USER root
-COPY p_store496.py test_store496.py /tmp/omega-496/
-RUN set -eux; cd /tmp/omega-496; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/f1904bb5e9a427cccfe1a6870f0f445a1ed2b016/$f"; done
-RUN set -eux; cd /app; python /tmp/omega-496/test_store496.py omega/api.py --baseline; python /tmp/omega-496/p_store496.py omega/api.py; python /tmp/omega-496/test_store496.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.496"' omega/api.py; python /tmp/omega-496/ci_guard.py /app /tmp/omega-496/ci_baseline.json
+COPY p_store497.py test_store497.py /tmp/omega-497/
+RUN set -eux; cd /tmp/omega-497; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/f1904bb5e9a427cccfe1a6870f0f445a1ed2b016/$f"; done
+RUN set -eux; cd /app; python /tmp/omega-497/test_store497.py omega/api.py --baseline; python /tmp/omega-497/p_store497.py omega/api.py; python /tmp/omega-497/test_store497.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.497"' omega/api.py; python /tmp/omega-497/ci_guard.py /app /tmp/omega-497/ci_baseline.json
 RUN set -eux; cd /app; python -c "import omega.api as m; print('module imports, version', m.VERSION)"
 USER 10001

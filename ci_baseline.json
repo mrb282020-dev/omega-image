@@ -2,28 +2,15 @@
  "duplicates": [
   [
    "omega/api.py",
-   "_ar_norm",
-   [
-    19319,
-    26159
-   ]
+   "_ar_norm"
   ],
   [
    "omega/api.py",
-   "_core_answer",
-   [
-    31819,
-    41428,
-    48608
-   ]
+   "_core_answer"
   ],
   [
    "omega/api.py",
-   "_services_html",
-   [
-    28720,
-    48100
-   ]
+   "_services_html"
   ]
  ],
  "swallow": {

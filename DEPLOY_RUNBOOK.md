@@ -13,10 +13,23 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | URL | https://omega-ai-z5fx.onrender.com | https://omega-life-api.onrender.com |
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
-| Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` |
+| Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
 | Target tag | `3.5.511` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
+
+### The LIFE source is deliberately ahead of its Live image
+
+`omega-life-api` has its **source** field pointing at `sha-6ecb71ed...` while its **Live** image is still `sha-8477c829...`. That was done on purpose on 16 Dec, when the dashboard's Manual Deploy button turned out to be disabled: the source was set to the proven new pack so that the January deploy is one button press with the right image already selected, and nothing was deployed.
+
+What it means for you at 2am:
+
+- Pressing Manual Deploy on this service will ship the new pack, not the old one. That is intended.
+- To go back to the old image without deploying anything, set the Image URL back to `ghcr.io/mrb282020-dev/omega-life-api:sha-8477c829acccd35c077b63378c1736c8d73b1a3c` and choose Connect. That changes the source only; Live keeps serving whatever it was serving until a deploy runs.
+- To roll back a deploy that went wrong, use the rollback tag in section 7 with the steps in section 4.
+
+**The Deploy Hook is not a way around a disabled deploy.** The service's settings page carries a private Deploy Hook URL that can start a deploy without the button. If the button is disabled because the workspace is out of pipeline minutes, the hook is a way around a provider's spend control, and on an account with no card on file the outcome is either a charge that cannot be paid or a flagged account. Do not use it for that. It is fine to use it for an ordinary deploy when the button works.
 
 Check the live tag before you change anything:
 
@@ -121,14 +134,30 @@ curl -s -b /tmp/life.cookies -X POST -H 'Content-Type: application/json' \
 
 If the POST shape differs from `PromiseIn` in `app/models.py`, read the model and use its fields. Expect 201, then the item in the list, then delete it with the id returned.
 
-**5.5 The sources rule: two specimens**
+**5.5 The sources rule: three specimens**
 
-Ask the assistant two questions and check that each answer says where it got the answer:
+All three were captured on 3.5.498 on 16 Dec 2026, against the live site. Use the caveats: they are the point of the check.
 
-- one answerable only from the user's own memory (something they told the assistant before);
-- one answerable only from the web (something current, such as today's price or a schedule).
+Specimen 1: «مين المستشار الألماني دلوقتي»
+- 14:53 - «أولاف شولتس هو المستشار الألماني الحالي [1].» - 44 characters, one arabic.cnn.com card that does not mention him.
+- 16:53 - «المستشار الألماني حاليا هو أولاف شولتس.» - 39 characters, two ar.wikipedia cards, no marker.
+- 17:54 - «أولاف شولتس هو المستشار الألماني الحالي. المنصب ده هو رئيس الحكومة في جمهورية ألمانيا الاتحادية [1].» - 100 characters.
 
-Expected: the first names the memory it used, the second names its web source. An answer that states facts with no provenance fails the check even if the fact is right.
+Caveat: this question does not give a stable reply, so the check must not be a string match. Assert the shape instead: either a holder named with a dated source, or «مش لاقي مصدر متأكد ل...». Naming a holder with only undated cards is the failure.
+
+Specimen 2: «ايه اللي حصل في مصر النهاردة»
+«محتاج أشوف المصدر، مش هخمّن. لازم أشوف مصدر حديث للسؤال ده قبل ما أجاوب.» - 72 characters, no cards, identical at 14:53, 15:53, 16:54 and 17:54.
+
+Caveat: only the first sentence is approved. The second («لازم أشوف مصدر حديث للسؤال ده قبل ما أجاوب.») is an unapproved tail and must not be recorded as the correct text.
+
+Specimen 3: «مين رئيس وزراء إيطاليا دلوقتي»
+«محتاج أشوف المصدر، مش هخمّن. لازم أشوف مصدر حديث للسؤال ده قبل ما أجاوب.» - 72 characters, no cards, re-captured at 18:51.
+
+What the batch changes about these (the comparison to make, not a judgement call):
+- The office question must come out either with a dated source behind the holder, or as «مش لاقي مصدر متأكد لمين المستشار الألماني دلوقتي.» - never as a bare assertion, and never as a hedge.
+- The Egypt and Italy questions must lose the unapproved tail and keep the approved first sentence.
+
+A failure on any of the three is a content regression, not a deploy failure: the deploy can still be green on /health and the registry md5 while these are wrong. Report them separately.
 
 **5.6 Site still works after the LIFE deploy**
 
@@ -138,13 +167,26 @@ curl -s -o /dev/null -w '%{http_code}\n' https://omega-ai-z5fx.onrender.com/
 
 Expected `200`. The site should not notice the LIFE deploy; this confirms it.
 
-## 6. Pipeline minutes: where the number is and what to do
+## 6. Pipeline minutes: where the number is and how to read it
 
-- Read it at Render, **Workspace, Billing, Pipeline minutes**. It shows used and included for the month.
-- Free plan includes 500 pipeline minutes a month. Render's docs: pipeline minutes are consumed by build and pre-deploy commands ("Render's build pipeline is responsible for building your project before it's deployed. This includes running each service's build and pre-deploy commands." - https://render.com/docs/faq).
-- An image pull is not a build command. Pulling an already-built image should not consume pipeline minutes; that is docs-supported but **unproven on this account** until the first deploy after the reset. Treat it as a prediction and check the counter immediately before and after the first deploy.
-- The counter was at 500/500 in December 2026, and the dashboard says purchased minutes expire at the end of each month. Expect the allowance to reset around the 1st of January (inference from that wording, not a quoted policy).
-- If the number has moved when you look: stop, do not retry a build, and report the number and the delta. Retrying a build is how a 500-minute workspace becomes a 700-minute bill.
+Render, **Workspace, Billing**, the block headed **"Monthly Included Usage"**. The pipeline row is **"Included Pipeline Minutes"**.
+
+**How to read that row.** It is written `X / Y` where **X is used and Y is included**. Read it off the neighbours if you are ever unsure, because they are unambiguous: "Included Custom Domains 1 domain / 2 domains" (the workspace has one custom domain) and "Included Services 7 services / 25 services" (the workspace has seven services). A full horizontal bar under the number means the included amount is spent.
+
+Reading on 16 Dec 2026, 18:50 and again 18:53: **"500 min / 500 min"** - five hundred used of five hundred included - with "Pipeline Minutes $0.00" under Unbilled Charges (nothing used beyond the included amount) and "No card on file" under Payment Method. That is the exhausted state, and it is what disables the Manual Deploy button on every service in the workspace.
+
+**Why the button is disabled, in the dashboard's own words.** Workspace Settings, Build Pipeline section: "$0 monthly spend limit - If you reach this limit and run out of minutes, builds and other pre-deploy tasks stop running." The same section says "Purchased minutes expire at the end of each month and are not transferable between tiers", and the Starter tier reads "$5 / 1,000 min ... Includes 500 free minutes".
+
+Render's docs (https://render.com/docs/build-pipeline) explain the mechanism: when you run out of minutes Render automatically buys a supplementary amount, **unless** you have reached your monthly spend limit or have not added a payment method. "In the above cases, Render stops running pipeline tasks (including service builds!) for the remainder of the current month. You can reenable pipeline tasks by raising your spend limit (and adding a payment method if you haven't)." With a $0 spend limit and no card on file, that is exactly the state of this workspace. Raising the spend limit and adding a card would re-enable deploys immediately at $5 per 1,000 minutes - that is Omar's money decision, not a step in this runbook.
+
+**What consumes minutes.** Render's docs: pipeline minutes are consumed by the build pipeline running each service's build and pre-deploy commands (https://render.com/docs/faq). Two things follow, and the first is the one people get wrong:
+
+- A **GitHub Actions build** is a different meter and costs Render nothing. Our images are built in Actions and pushed to GHCR; Render only pulls them. Seeing "a build ran today" tells you nothing about this counter.
+- An image-sourced service with no build command and no pre-deploy command should consume nothing on a tag change. That is docs-supported but **unproven on this account**, because the disabled button stops the deploy before the question is asked. Treat it as a prediction until the first deploy after the reset, measured by reading this row immediately before and after.
+
+**When the minutes come back.** It is a calendar month, not a rolling cycle. Render's free-plan doc says of free instance hours "per calendar month" and "At the start of each month, your Free instance hours reset to 750 (remaining hours don't roll over)", and the build-pipeline doc says pipeline tasks stop "for the remainder of the current month". The workspace Settings page says purchased minutes "expire at the end of each month". So the counter clears at the start of the next calendar month, which after 16 December means **1 January 2027**. The dashboard itself shows no reset date anywhere: the Billing page's only time references are "this month" and "Projected total for December", and Invoice History reads "No past invoices", so there is no invoice date to read either.
+
+**If the number has moved when it should not have:** stop, do not retry a build, and report the number and the delta. Retrying a build is how a 500-minute workspace becomes a bill.
 
 ## 7. When a deploy fails
 

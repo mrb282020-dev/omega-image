@@ -60,8 +60,11 @@ assert store.count("_store_time(_kind,") == 2, "both the success and the failure
 assert "_store_time(_kind, (_time.time() - _q0) * 1000.0, True)" in store, "the success path is not timed"
 assert "_store_time(_kind, (_time.time() - _q0) * 1000.0, False)" in store, "the failure path is not timed"
 
-assert "_PROC_T0 = _time.time()" in source, "no process start time for the boot id"
+assert "_PROC_T0" not in source, "the old eager process clock is still there and it crashes at import"
+assert '_BOOT_T0 = {"at": 0.0}' in source, "no lazy process start time for the boot id"
+assert '_BOOT_T0["at"] = _time.time()' in source, "the boot time is never filled"
+assert source.index('_BOOT_T0 = {"at": 0.0}') < source.index('import time as _time'), "the boot clock is defined below the import again"
 assert "boot=%s" in source, "the slow line does not carry the boot id"
 assert 'HOSTNAME' in source and 'getpid()' in source, "the boot id is not built from the container name and pid"
 print("PASS: fast statements stay quiet, slow and failed ones log kind and duration, the total adds up, "
-      "both store paths are timed, and the slow line names the container that served it (10 checks)")
+      "both store paths are timed, and the slow line names the container that served it, with a boot time that cannot crash at import (12 checks)")

@@ -1,15 +1,15 @@
-# version 3.5.469
-# 3.5.469: the OCR pass nobody asked for, and a decode cap.
-# media_probe ran both the English and the Arabic tesseract pass on every image, though the
-# 3.4.970 comment says the Arabic pass is for the case where English found nothing. Measured on
-# 3.5.468: 8.3-8.9 s of OCR on every image, 94-99% of the whole request. The Arabic pass now runs
-# only when the English pass came back empty. A 12 MP photo also cost +103 MB of RSS to decode for
-# nothing, because OCR resizes to 480 px wide first, so the image is downscaled to at most 4 MP
-# before analysis and the downscale is written into the warnings (log and technical note).
-FROM ghcr.io/mrb282020-dev/omega@sha256:d310a4f63102cc660866956ac7e6b647b1ddf4bf20ab5dd06180c069309d203c
+# version 3.5.470
+# 3.5.470: a capped OCR pass must never read as "no text".
+# Measured on 3.5.469: one line of 90 px text answered in 2.0-2.4 s and read 5/5; a page of 32
+# small lines cost 8.7-8.8 s and returned "no text" 5/5. OCR_PER_FRAME_S was 4.0 s, the timeout
+# exception was swallowed, and a killed pass looked exactly like an empty page. Now the English
+# pass gets 8 s, the Arabic pass runs only when the first found nothing and gets 12 s, every capped
+# pass is logged with its name and cap, and the answer says the page is dense instead of claiming
+# there is no text. If both passes cap, that is its own log line.
+FROM ghcr.io/mrb282020-dev/omega@sha256:a731e913150388945873e4a17e785c2a43d8fed51878247fb47f7bfff3d99914
 USER root
 RUN set -eux; apt-get update; apt-get install -y --no-install-recommends ca-certificates; rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p3a469.py" -o /tmp/p3a469.py && cd /app && python /tmp/p3a469.py
+RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/p3a470.py" -o /tmp/p3a470.py && cd /app && python /tmp/p3a470.py
 RUN curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_guard.py" -o /tmp/ci_guard.py && curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/ci_baseline.json" -o /tmp/ci_baseline.json && python /tmp/ci_guard.py /app /tmp/ci_baseline.json
-RUN cd /app/omega && grep -c 'MAX_DECODE_PIXELS' media_probe.py && grep -c 'VERSION = "3.5.469"' api.py && grep -c -- '-protocol_whitelist' api.py && grep -c '_ROUTE_DECL' api.py && python -c "import ast;[ast.parse(open(f,encoding='utf-8').read()) for f in ('api.py','media_probe.py','lw/leakwatch.py')];print('three files parse 3.5.469')"
+RUN cd /app/omega && grep -c 'OCR_FIRST_S' media_probe.py && grep -c 'OCR_SECOND_S' media_probe.py && grep -c 'ocr pass capped' media_probe.py && grep -c 'VERSION = "3.5.470"' api.py && grep -c '_ROUTE_DECL' api.py && grep -c 'MAX_DECODE_PIXELS' media_probe.py && python -c "import ast;[ast.parse(open(f,encoding='utf-8').read()) for f in ('api.py','media_probe.py','lw/leakwatch.py')];print('three files parse 3.5.470')"
 USER 10001

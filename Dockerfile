@@ -7,7 +7,7 @@
 # p3a480.py gives 413's two order-cache swallows a log line each so the CI guard stays at 441,
 # stamps VERSION, and gates _mem_show by running it on six phrasings (four memory questions true,
 # «افتكر إن بحب القهوة» and «فكرني بعد ساعة أروح الجيم» false).
-FROM ghcr.io/mrb282020-dev/omega@sha256:4ab3413be7bc58c7f52bdad37964a7df0a1be372fa0f73b4986a3dcb97c822b4
+FROM ghcr.io/mrb282020-dev/omega@sha256:50ee1ff37c608cfb92a6a4dc0a1cf22b82b6a080f51dbee1c84788b375db82b6
 USER root
 RUN set -eux; apt-get update; apt-get install -y --no-install-recommends ca-certificates; rm -rf /var/lib/apt/lists/*
 RUN set -eux; cd /tmp; for f in p_mem412.py p_mem413.py p_mem416.py p3a480.py; do curl -fsSL "https://raw.githubusercontent.com/mrb282020-dev/omega-image/main/$f" -o "/tmp/$f"; done

@@ -1,18 +1,17 @@
-# version 3.5.499
-# The style build, plus the code guard that makes it hold (Main 14:24, 14:32).
-# The prompt rules: no torn ending (with short refusals explicitly told to stay short), no
-# bracketed numbers in prose, and the no-source sentence banned on advice questions in every
-# position - opening, inside a list, closing - with the four phrasings named.
-# Measured on 3.5.498, the rule alone does not hold: the advice question still came back
-# «معلش، مش لاقي مصادر لحظية دلوقتي. جرب تختار مهارة بتحبها...». So _strip_advice_hedge also runs
-# in _final_clean: on a question that never needed a live source it removes the no-source
-# sentence and keeps the advice; a live-only question and a whole refusal are left untouched, and
-# a guard never empties an answer.
-# The dialect rules are deliberately absent: the register is already Egyptian in 7 of 8 rows.
-FROM ghcr.io/mrb282020-dev/omega@sha256:9a38aab0f75cf8951595c223b201e3a67d91bd54e40bf655e0d3900ad39ba5ed
+# version 3.5.500
+# The give-up fix (Main 15:05-15:09), on top of the 3.5.499 style build.
+# One real provider failure at 12:58:57 set a 120-second dry gate, and _pool_dry() trusted the
+# gate without looking at the providers again - so the next three plain questions at 13:00:47,
+# 13:00:52 and 13:00:56 were answered with the gave-up line in 1.77-2.21s with leg=/ and
+# cooling_models=0. _pool_dry now re-checks the state the gate stands for, clears the gate when
+# that state has recovered, and WC040 carries dry_gate_s so the two numbers can never disagree.
+# The same fix closes the second door: _empty_retry() calls _pool_dry() and returned an empty
+# answer that the caller turned into the same gave-up line.
+# No capacity change in this build; the 120 -> 30 second gate is a separate commit.
+FROM ghcr.io/mrb282020-dev/omega@sha256:4925400e0d9a6bad249cdb5e3de832679186e2fa131b3fa80f46e159b1422e80
 USER root
-COPY p_store499.py test_store499.py /tmp/omega-499/
-RUN set -eux; cd /tmp/omega-499; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/f1904bb5e9a427cccfe1a6870f0f445a1ed2b016/$f"; done
-RUN set -eux; cd /app; python /tmp/omega-499/test_store499.py omega/api.py --baseline; python /tmp/omega-499/p_store499.py omega/api.py; python /tmp/omega-499/test_store499.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.499"' omega/api.py; python /tmp/omega-499/ci_guard.py /app /tmp/omega-499/ci_baseline.json
+COPY p_dry500.py test_dry500.py /tmp/omega-500/
+RUN set -eux; cd /tmp/omega-500; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/f1904bb5e9a427cccfe1a6870f0f445a1ed2b016/$f"; done
+RUN set -eux; cd /app; ! python /tmp/omega-500/test_dry500.py omega/api.py; python /tmp/omega-500/p_dry500.py omega/api.py; python /tmp/omega-500/test_dry500.py omega/api.py; python -m py_compile omega/api.py; grep -c 'VERSION = "3.5.500"' omega/api.py; python /tmp/omega-500/ci_guard.py /app /tmp/omega-500/ci_baseline.json
 RUN set -eux; cd /app; python -c "import omega.api as m; print('module imports, version', m.VERSION)"
 USER 10001

@@ -1,0 +1,55 @@
+{
+ "duplicates": [
+  [
+   "omega/api.py",
+   "_ar_norm",
+   [
+    19319,
+    26159
+   ]
+  ],
+  [
+   "omega/api.py",
+   "_core_answer",
+   [
+    31819,
+    41428,
+    48608
+   ]
+  ],
+  [
+   "omega/api.py",
+   "_services_html",
+   [
+    28720,
+    48100
+   ]
+  ]
+ ],
+ "swallow": {
+  "omega/adapters/whatsapp.py": 1,
+  "omega/agent.py": 1,
+  "omega/api.py": 441,
+  "omega/db.py": 1,
+  "omega/lw/leakwatch.py": 2,
+  "omega/lw/omega_api.py": 1,
+  "omega/media_probe.py": 1,
+  "omega/overlay_company.py": 2,
+  "omega/overlay_suite.py": 14,
+  "omega/providers.py": 4,
+  "omega/runner.py": 1,
+  "omega/source_map.py": 1,
+  "omega/tools.py": 1
+ },
+ "urlopen": {
+  "omega/adapters/whatsapp.py": 1,
+  "omega/api.py": 93,
+  "omega/keepalive.py": 1,
+  "omega/lw/leakwatch.py": 2,
+  "omega/lw/omega_api.py": 2,
+  "omega/overlay_suite.py": 1,
+  "omega/providers.py": 4,
+  "omega/sandbox.py": 1,
+  "omega/source_map.py": 4
+ }
+}

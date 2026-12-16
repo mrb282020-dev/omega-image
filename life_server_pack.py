@@ -6,7 +6,7 @@ import sys
 import tarfile
 
 DATA = """
-H4sIAHi+ImsC/+y9a3cb15U22J/xKyrlzmsgASHwItmBgrhpCbbZlkQ1SdntZjhQESiSFYIoBFUQhag5axI7iV9PrzXrXWu+98xk
+H4sIAI+/ImsC/+y9a3cb15U22J/xKyrlzmsgASHwItmBgrhpCbbZlkQ1SdntZjhQESiSFYIoBFUQhag5axI7iV9PrzXrXWu+98xk
 MnbcuXRunU7Pt/4V5Mq3+SWzn733OXWqUOBFlmUnLSWWUFWnTp3LPvt+afTj3mE4jvaH8Tj8q8/nT5P+vHL9Ov9Lf4r/0sNXst+4
 v9hcWW7+ldf8q+fwZ5KkwZg+/1f/Nf90u6NpL+gdhN3utcrXGnRRob/SMEm7fPtaJT4K94PuINoLG/1dakJ/NcLho0pjP0orf/Xi
 z5/3n9ud+3fW32sc9T/Hb1xw/q9fX27mz3/zlaVXFl+c/+fx5yVv/W7nzVXvztobHW/1/pq34PXD0SCeentBL00qlZde8jZphVKv
@@ -500,3 +500,16 @@ l9as86xI4qJLPacXSaOdtUyRtAvaMa8uNNNimEwzPB2XIw1GoZ7yK+FGSccGwuWNCuGgficAAVP4Ydo9
 qLZQ2BE1Cr8dPxUq+JwI5muigOP5bEhBKcs8jyjIEnp9FFEttSMZN0fOJt7QyFv2KixrnIdVK9MHV4qBr+lZlMeKRQ28tg5rWV/r
 a32tr/W1vtbX+lpf62t9ra/1tb7W1/paX+trfa2v9bW+1tf6Wl/ra32tr/W1vtbX+lpf6+v/xfV/AcjHSQCoAgA=
 """
+
+
+def main(target: str) -> int:
+    blob = base64.b64decode("".join(DATA.split()))
+    os.makedirs(target, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tf:
+        tf.extractall(target)
+    print("unpacked", len(blob), "bytes into", target)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "/app"))

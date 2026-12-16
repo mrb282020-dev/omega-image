@@ -14,8 +14,8 @@ release owner's part, and it refuses anything that is not the approved bundle:
 """
 import ast, hashlib, sys
 
-WANT_SIZE = 3575702
-WANT_MD5 = "cc6796a2c5b7164d39e2dd352ab36285"
+WANT_SIZE = 3575782
+WANT_MD5 = "d55062745b66ae4e30d37bff49248b72"
 PATH = sys.argv[1] if len(sys.argv) > 1 else "/app/omega/api.py"
 
 raw = open(PATH, "rb").read()
@@ -35,12 +35,10 @@ for n in ast.walk(tree):
             targets[n.body[0].lineno] = "memory order cache write failed"
         elif "_MEM_SHOWN.pop(" in prev:
             targets[n.body[0].lineno] = "memory order cache drop failed"
-for n in ast.walk(tree):
-    if isinstance(n, ast.ExceptHandler) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
-        if "return int(pp[0])" in lines[n.lineno - 2]:
-            targets[n.body[0].lineno] = "pre-count stash unreadable"
-if len(targets) != 3:
-    sys.exit(f"REFUSED p3a481: expected 3 swallows (2 order-cache + _pre_count), found {len(targets)}")
+# the 3.5.479 base already carries 414's _pre_count fix (p3a479 did it), so only 413's two
+# order-cache stashes remain to be given a log line here.
+if len(targets) != 2:
+    sys.exit(f"REFUSED p3a481: expected 413's 2 order-cache swallows, found {len(targets)}")
 for ln, msg in targets.items():
     cur = lines[ln - 1]
     indent = cur[:len(cur) - len(cur.lstrip())]
@@ -52,10 +50,10 @@ if left != 441:
     sys.exit(f"REFUSED p3a481: api.py has {left} swallowed exceptions after the fix, expected 441 (the 3.5.477 count)")
 print("p3a481: 2 order-cache swallows replaced with log lines, api.py back to 441")
 
-n = s.count('VERSION = "3.5.477"')
+n = s.count('VERSION = "3.5.479"')
 if n != 1:
-    sys.exit(f'REFUSED p3a481: found {n} occurrences of VERSION = "3.5.477" (expected 1)')
-s = s.replace('VERSION = "3.5.477"', 'VERSION = "3.5.481"')
+    sys.exit(f'REFUSED p3a481: found {n} occurrences of VERSION = "3.5.479" (expected 1)')
+s = s.replace('VERSION = "3.5.479"', 'VERSION = "3.5.481"')
 
 tree = ast.parse(s)
 for name in ("_mem_show", "_mem_show_answer", "_mem_delete_answer"):

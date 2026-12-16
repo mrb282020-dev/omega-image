@@ -99,9 +99,9 @@ def main() -> int:
     if not m:
         print("no VERSION line")
         return 1
-    a = a[:m.start()] + 'VERSION = "3.5.465"' + a[m.end():]
+    a = a[:m.start()] + 'VERSION = "3.5.466"' + a[m.end():]
     open(api, "w", encoding="utf-8").write(a)
-    print("applied: sandbox is remote-only, refusal on any failure, VERSION 3.5.465")
+    print("applied: sandbox is remote-only, refusal on any failure, VERSION 3.5.466")
     print("omega/sandbox.py md5 %s bytes %d" % (md5, len(NEW.encode("utf-8"))))
     return 0
 

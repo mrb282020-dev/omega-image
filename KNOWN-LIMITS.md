@@ -40,3 +40,9 @@ Recorded so a deletion request or an audit question does not turn them into an a
   as an MFA account will therefore fail in a way that looks exactly like an outage. The seven
   post-deploy checks are unaffected because they are guest or owner-manual, but read this line
   before debugging one of them as a dead service.
+- The TOTP secret is sealed with `OMEGA_MFA_KEY` when set and `SESSION_SECRET` otherwise. Rotating
+  `SESSION_SECRET` while accounts have a factor on makes every sealed secret unreadable, and those
+  accounts are left with the recovery email as their only way in. Set `OMEGA_MFA_KEY` explicitly
+  before the first enrolment and rotate the two separately. The recovery route `/api/mfa/recover`
+  clears the factor from the account's own inbox, so a rotation before that key exists is
+  recoverable, not fatal.

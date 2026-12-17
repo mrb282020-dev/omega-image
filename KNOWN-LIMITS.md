@@ -54,3 +54,13 @@ contact form, social links, images, reviews, FAQ, delivery. A brief that names s
 that list gets no question for it, because nothing measures it: the gate is exactly as complete as
 the list. Adding a requirement means adding it to _CL_BRIEF_REQS and, for the question, to
 _cl_question_for.
+
+## The publish path is proven locally, not on production
+
+The end-to-end walk - a real build, a person approving, the publish, a fetch signed out with no
+cookie and no session, and a canonical matching the address the page is served from - ran against
+a local instance on the 3.5.533 tree. Its first proof on the live service is the first deploy after
+January. Until then no client URL has been served by production, and a reader must not take that
+walk as evidence that one was.
+
+The edit loop in 3.5.534 is the same: proven at the engine level, never run on production.

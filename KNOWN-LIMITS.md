@@ -64,3 +64,9 @@ January. Until then no client URL has been served by production, and a reader mu
 walk as evidence that one was.
 
 The edit loop in 3.5.534 is the same: proven at the engine level, never run on production.
+
+## Five replaced pages per publish record
+
+A publish record keeps the five pages it replaced. A sixth publish pushes the oldest one out: after
+that the first replaced page is gone and undo reaches back five publishes, not further. Five covers
+a bad edit or two; it is not a version history.

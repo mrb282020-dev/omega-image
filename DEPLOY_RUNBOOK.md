@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.529` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.537` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -89,7 +89,7 @@ Expected: omega `/health` says `3.5.521` and `started_at` (process start, ISO, U
 1. Before the deploy (on live 3.5.498, in the 31 Dec wake): pick one real article URL and ask `لخص <url>` on the live site. Save the full answer, its length in characters, and the five facts in the page it names (write them down from the page, not from the answer).
 2. After the deploy: ask the same. Compare: length within about a third of the before answer, and it still names the same five facts, in Egyptian Arabic, with no mention of «external_content», «تعليمات» or a refusal.
 3. Do the same once with a search question («سعر الدولار النهاردة») and once with an uploaded small text file.
-4. **Rollback rule.** If a summary comes back clearly worse (shorter by more than half, names fewer than four of the five facts, or talks about the block or about instructions): do not argue with it. Set the omega service image tag back to `3.5.519` (amd64 `sha256:c70e375ad9475278b808d2c09061a6566dda8750b533d6ac748064f7735b9cb6`, api.py md5 `181b7e00...`). That keeps everything in the batch except 520 and 521 (the labelled block, the renderer link and image rule, untrusted notes). A defence that costs the product its main job is not worth shipping in that shape. Record which of the three checks failed and bring it back as a fix, not as a retry.
+4. **Rollback rule.** If a summary comes back clearly worse (shorter by more than half, names fewer than four of the five facts, or talks about the block or about instructions): do not argue with it. Set the omega service image tag back to `3.5.498` (amd64 `sha256:2d0fed54f5d140739a8df26bae3d23b201f5110684dc8123f3ad7aa0e337e501`), the version live today (17 Dec 17:00 correction: the old target here was 3.5.519, which is no longer the rollback). That gives up the whole batch, not only 520 and 521. A defence that costs the product its main job is not worth shipping in that shape. Record which of the three checks failed and bring it back as a fix, not as a retry.
 
 **Snippet paths that 3.5.520 did NOT wrap, and why they are a different class.** These read a search snippet in code (a regex for a price figure, a count of matching words, a row accepted or rejected) and the visitor is shown a figure or a quoted row; the snippet is not handed to a model as free text with a task. I read them at these lines of 3.5.519/521 `api.py` (line numbers move with each release, so search for the names): `_price_figure(snip)` near the direct price answer (about line 19459), the `_snip`/`_match_hits` direct-answer try (about 22257), and the answer-row filter (about 40931). I did not trace every caller. If one of them is ever changed to pass a snippet to a model, wrap it with `_ext_block` first.
 
@@ -257,6 +257,11 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
+> **Superseded 17 Dec 17:00.** This section describes the 3.5.529 image that was the January target
+> until the two lines were merged. The January target is now **3.5.537** - see "January: one build,
+> one deploy" below. Everything here stays as the record of how 524-535 were built, and the 529
+> digest is no longer the thing to deploy.
+
 The January image is built by the `Dockerfile` on main (17 Dec 12:49) and it serves
 **3.5.529**. It starts from the 3.5.528 image,
 `sha256:64ee7fe4feff6b451e6002ade7a17d034d754071f9ae18e69a0ecc66b772912f`, copies `api_529_mfa.py`
@@ -305,8 +310,8 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.529 to a NEW Frankfurt Free web service on image deploy
-(not to the Oregon service), verify `/health` reports 3.5.529 and `/ready` is true plus one guest
+January, in one line: deploy 3.5.537 to a NEW Frankfurt Free web service on image deploy
+(not to the Oregon service), verify `/health` reports 3.5.537 and `/ready` is true plus one guest
 chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, then SUSPEND the Oregon service in the same session - see below - and delete it after 24 hours. Roll back to 3.5.498 if the checks fail. Only after
 the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
 and the memory report closing line.
@@ -322,7 +327,7 @@ Two facts from the 17 Dec dry run of that creation, so January does not rediscov
 - The image pulls anonymously from GHCR - the package is public - so no registry credential is
   needed. Pin by digest, not by tag: the 3.5.498 image was
   `ghcr.io/mrb282020-dev/omega@sha256:2d0fed54f5d140739a8df26bae3d23b201f5110684dc8123f3ad7aa0e337e501`,
-  and in January it is the 3.5.524 amd64 digest from the table above.
+  and in January it is the 3.5.537 amd64 digest from the section below.
 - The creation form defaults the instance type to the **$7/month** plan. Free ($0, 0.1 CPU, 512 MB)
   is on the same list and has to be selected deliberately. Image deploy itself spends no build
   minutes; the form never asks for a repository.
@@ -476,23 +481,32 @@ The md5 in a manifest proves you applied the right bytes. It proves nothing abou
 bytes work. Keep both checks and stop treating the md5 as the gate: it is the gate for "am I
 testing the intended build", never for "is the build good".
 
-## January: two deploys, in this order
+## January: one build, one deploy (corrected 17 Dec 17:00)
 
-Render minutes reset on 1 January, so two deploys that day cost nothing we do not have, and two
-give a rollback that works. Wave one is not this chain and is not merged by hand into it.
+The two-wave order that stood here was wrong, and the reason is bytes: wave one and the 525-535
+chain are parallel branches off 3.5.498, and no layer of the chain carries wave one's bytes. A
+second deploy replaces the first image, so "wave one, then wave two" would have shipped wave two
+and lost wave one entirely. The two are merged into one tag instead.
 
-1. **Wave one, the defects.** The eight hunks w1-01 to w1-08 applied in manifest order to the
-   served 3.5.498 bytes (md5 `fe3caf26aae1e25f61003a2d9fb245d7`), producing build md5
-   `200cfa69da720352649ab15b48681b75`. Deploy this first.
-2. **Post-deploy checks on wave one**, against the live site: the three product pages read signed
-   out (the wrong payment number must be gone), and the eight price questions asked of the deployed
-   build. Only then:
-3. **Wave two, the features.** The chain 3.5.525 to 3.5.535, in order, 529 first. Each deploy is
-   green only when `/health` shows the new version, `/ready` is true, and the registry-pulled md5 of
-   each changed file is attached to the report.
+**Deploy `3.5.537`.** amd64 manifest
+`sha256:a8b442d965a861593857521086234d65e31ff91eab842fc9d1262f1f21814742`, `app/omega/api.py`
+md5 `953a7bc85534d727acfb7b9075d79e77`, 3,818,239 bytes, VERSION `3.5.537`, built 17 Dec 15:00 by
+run `50082205736` on commit `825c055e`. **Rollback: `3.5.498`**, the version live today.
 
-Before either deploy: import the module and count the routes, above every other check (see the first
-check below). A matching md5 is not a working build.
+What is in it: the chain 3.5.525-535 unchanged underneath, then the ten wave-one hunks that still
+apply to 535 (w1-03, 04, 06, 07, 08, 09, 10, 11, 12 and w2-01), w1-01 and w1-05 re-cut against 535's
+own template, w1-02 dropped because 535 already carries its 5د rule byte-identical, and w3-01, which
+makes `/diagnostics` the owner's and is asserted inside the build by `gate_diagnostics.py`.
+
+The old target `3.5.524` is superseded: do not deploy it. It predates the chain, the worker
+extraction, the studio and w3-01.
+
+Before the deploy: import the module and count the routes, above every other check (see the first
+check below). A matching md5 is not a working build. On 3.5.537 that check reads 276 declared
+routes, 279 decorators, and the same six duplicate top-level names as 535.
+
+After the deploy the proof is `/health` showing `3.5.537`, `/ready` true, and the registry-pulled md5
+of each changed file attached to the report. Then the eight checks below.
 
 ## Wave one: what actually happened
 

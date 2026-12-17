@@ -87,3 +87,22 @@ The page promises, at 499 EGP a month: «موقعك تحت عين طول الي�
 So a customer who transfers 499 today receives nothing. Severity note: a page that takes money for
 an unbuilt service outranks a page with a wrong number, because the wrong number costs a transfer
 and the unbuilt service costs trust after the customer has paid.
+
+## A price question hands out the transfer number before agreement
+
+Specimen, on the thirteen-hunk build, over HTTP: «بكام خطة برو؟» answered in 0.03s with
+«برو 299 جنيه في الشهر، وبيفتحلك كل الأدوات… الدفع تحويل على ٠١٠٣٢٨٦١٨٤١، وابعت صورة التحويل هنا.»
+No guard acted: the turn carries WC012 and WC034, not WC022 or WC025.
+
+Two reasons this is a defect rather than a style note:
+
+- The system template says the transfer number is said only after the client agrees to the price,
+  and never in the first message. The code contradicts its own template, so one of the two is
+  wrong and it needs deciding rather than drifting.
+- It reads as asking for money before there is an agreement, the same family as the guard page
+  selling an unbuilt service. A stranger who asked a question and got a bank instruction in reply
+  is less likely to come back.
+
+Intended shape, pending a copy decision: the price, then «تحب أفعّلهولك؟», then the number. No hunk
+until the copy is decided. The January post-deploy check is one request: a price question must not
+return the transfer number before agreement.

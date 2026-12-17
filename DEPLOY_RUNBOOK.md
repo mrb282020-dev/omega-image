@@ -307,8 +307,7 @@ marker and no 523 change, which is why 523 is a separate layer.
 
 January, in one line: deploy 3.5.529 to a NEW Frankfurt Free web service on image deploy
 (not to the Oregon service), verify `/health` reports 3.5.529 and `/ready` is true plus one guest
-chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
-alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after
+chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, then SUSPEND the Oregon service in the same session - see below - and delete it after 24 hours. Roll back to 3.5.498 if the checks fail. Only after
 the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
 and the memory report closing line.
 
@@ -366,6 +365,10 @@ carry on past a failure: a later check passing on a broken deploy is noise.
    renders signed out.
 7. **The sessions list on a fresh account.** Sign up a throwaway address, open the sessions list.
    Pass: the list shows the session you are on, and ending it signs that browser out.
+8. **The old onrender host must stop answering.** After the suspend, fetch the three product
+   URLs on `omega-ai-z5fx.onrender.com` (`/business/guard` and the other two). Pass: a 404 or a
+   suspended page. Fail: the string `01023861841` comes back - that means the suspend did not
+   take and a wrong payment number is still being served to someone who was handed that link.
 
 Roll back to 3.5.498 if check 1 fails. If checks 1 and 2 pass and a later one fails, the deploy
 stands and the failure is a bug to fix forward, not a reason to pull the site.
@@ -414,3 +417,22 @@ the recovery email as its only way in.
   Accounts recover through `/api/mfa/recover`, which mails a link to the account's own inbox and
   clears the factor. Nothing else is lost.
 - A `SESSION_SECRET` rotation still signs every browser out, which is what it is for.
+
+
+## Suspend Oregon, do not leave it serving (Main 17 Dec 13:02)
+
+Re-pointing duckdns is not enough on its own: `omega-ai-z5fx.onrender.com` keeps serving 3.5.498,
+and 3.5.498 tells a reader of `/business/guard` to transfer money to a number that is not Omar's.
+Those are exactly the links that were handed out. So the "keep Oregon as rollback for 24 hours"
+line above is wrong as written and this replaces it:
+
+1. Verify the Frankfurt service (checks 1-7).
+2. Re-point `omega-ai-eg.duckdns.org` at it and confirm the site answers there.
+3. **Suspend** the Oregon service in the same session. Suspend, not delete: unsuspending is the
+   rollback, and a suspended service answers nothing rather than answering wrongly.
+4. Run check 8 against the old host.
+5. Delete Oregon after 24 hours, as written, once nobody has needed to unsuspend it.
+
+If check 8 fails after the suspend, the suspend did not take - stop and fix that before anything
+else, because the wrong number is the only defect in this batch that can cost someone money
+before we ship.

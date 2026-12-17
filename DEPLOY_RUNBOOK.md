@@ -475,3 +475,21 @@ every other check in this list.
 The md5 in a manifest proves you applied the right bytes. It proves nothing about whether those
 bytes work. Keep both checks and stop treating the md5 as the gate: it is the gate for "am I
 testing the intended build", never for "is the build good".
+
+## January: two deploys, in this order
+
+Render minutes reset on 1 January, so two deploys that day cost nothing we do not have, and two
+give a rollback that works. Wave one is not this chain and is not merged by hand into it.
+
+1. **Wave one, the defects.** The eight hunks w1-01 to w1-08 applied in manifest order to the
+   served 3.5.498 bytes (md5 `fe3caf26aae1e25f61003a2d9fb245d7`), producing build md5
+   `8a21ac7fc07295c9214db3dd27edf5f8`. Deploy this first.
+2. **Post-deploy checks on wave one**, against the live site: the three product pages read signed
+   out (the wrong payment number must be gone), and the eight price questions asked of the deployed
+   build. Only then:
+3. **Wave two, the features.** The chain 3.5.525 to 3.5.535, in order, 529 first. Each deploy is
+   green only when `/health` shows the new version, `/ready` is true, and the registry-pulled md5 of
+   each changed file is attached to the report.
+
+Before either deploy: import the module and count the routes, above every other check (see the first
+check below). A matching md5 is not a working build.

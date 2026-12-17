@@ -1,6 +1,8 @@
-# Known limits at 3.5.526 (account deletion)
+# Known limits at 3.5.528
 
-Recorded so a deletion request does not turn them into an argument later.
+Recorded so a deletion request or an audit question does not turn them into an argument later.
+
+## Account deletion
 
 - A deleted account leaves its animation mp4 in the object store. The row that names the file
   goes with the account, so the file becomes unreachable, but this process cannot delete the
@@ -14,3 +16,27 @@ Recorded so a deletion request does not turn them into an argument later.
   purpose. Both delete pages and the privacy page say so.
 - Anything created before a person signed up lives under their old anonymous id and is not
   linked to the account, so it is not removed with it. The privacy page says that too.
+- Sessions are covered without touching the delete code: the purge calls `delete_user` last, and
+  that store method already removes `omega_auth_sessions` rows for the uid. Do not add a second
+  delete for them; one delete, one owner.
+
+## Audit log (3.5.528)
+
+- **The chain head is per process.** Two instances of the app would each keep their own head and
+  would report false breaks against each other. That is fine while there is exactly one Frankfurt
+  instance and Oregon is stopped, but the 24-hour rollback window is precisely the moment someone
+  might run both. Do not run two instances against one audit table for longer than it takes to
+  prove the new one, and if both must run, say in the report that the audit view is not
+  trustworthy for that window.
+- **Queued audit rows are lost if the process dies.** Rows are batched before the write. A lost
+  audit row is not a crash; it is a gap in a record we are claiming is complete, and it must be
+  described that way rather than as a dropped request. If completeness ever has to be guaranteed,
+  the fix is to write the row before the action it records, not after.
+
+## MFA, from 3.5.529 (Main 17 Dec 12:42)
+
+- With a factor on, every page except the challenge redirects to `/mfa`, and every `/api/`
+  route answers 403 until the factor is satisfied. A script, monitor or smoke test that signs in
+  as an MFA account will therefore fail in a way that looks exactly like an outage. The seven
+  post-deploy checks are unaffected because they are guest or owner-manual, but read this line
+  before debugging one of them as a dead service.

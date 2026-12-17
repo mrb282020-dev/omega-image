@@ -257,16 +257,17 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.523 - the January layer (Main 17 Dec 09:26)
 
-The January image is built by `Dockerfile.523`, not by the `Dockerfile` on main. It starts from
-the 3.5.521 amd64 digest and applies both patches in order: `p_leak522.py` (3.5.522, the
-prompt-leak guard) then `p_523.py` (3.5.523). The image serves **3.5.523**, so the leak guard
-ships even though 3.5.522 is a separate tag and 3.5.523 is the batch target.
+The January image is built by `Dockerfile.523`, and since 17 Dec 09:37 that is also the
+`Dockerfile` on main. It starts from the 3.5.522 image,
+`sha256:3d98090b44e1e67096af9c3c9a2788f094eef31e333b7e68032bcdc68e11539a`, whose api.py was
+read back out of GHCR, and applies ONE patch: `p_523.py`. The leak guard is already inside that
+base, so there is no p_leak522 step. The image serves **3.5.523**, which is the January target.
 
 | File | md5 |
 |---|---|
 | `p_523.py` | `3cdcb8eadf3c4404005c1a4932ad5f7e` |
 | `test_523.py` | `ae8e9993b437fa9f0b9783a74bb1f7de` |
-| `Dockerfile.523` | `0a434a6fb843c1333af04242623d312a` |
+| `Dockerfile.523` | `75a96dd98ca749ab89b25978de84240c` |
 
 What 3.5.523 changes, all four from Main 17 Dec 09:13:
 1. The memory report closing line is no longer swallowed by the last row. Fixed in the page

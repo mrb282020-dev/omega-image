@@ -255,7 +255,7 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 8. **From 3.5.520 a release changes two files, and a file can sit in more than one layer.** The proof is `api.py` and `agent.py` md5, each read from the *newest* layer that contains it (scan the last six layers newest first and stop at the first hit; a loop that keeps going overwrites the file with an older layer's copy and the VERSION check then reads the wrong release). Read VERSION out of the pulled `api.py` every time.
 9. **A CI failure at "Run docker/setup-buildx-action" with "authentication required" is the runner, not the code** (seen 16 Dec at 22:20, both jobs, before any project step). Re-run the failed jobs from the run page, at most three times. Never push to main to retrigger a build: every push rebuilds and re-pushes the tag, which changes its digest. Runbook-only commits go in with `[skip ci]` in the message.
 
-## 3.5.523 - the January layer (Main 17 Dec 09:26)
+## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
 The January image is built by `Dockerfile.523`, and since 17 Dec 09:37 that is also the
 `Dockerfile` on main. It starts from the 3.5.522 image,

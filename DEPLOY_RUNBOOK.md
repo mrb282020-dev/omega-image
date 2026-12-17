@@ -459,3 +459,19 @@ So: a tag that has been built is never rebuilt. The next change bumps VERSION an
 tag. If a file is pushed by accident and a tag is rebuilt anyway, that tag gets its digest
 re-recorded and re-proved - pulled back and hashed - never assumed unchanged because the
 Dockerfile looked the same.
+
+## First check: does it import, and does the route table build
+
+A batch is not green until the module imports and the route table builds. Five behavioural gates
+can all pass on a file that cannot start, because they read the source and the runtime is what
+fails. On 17 December the wave-one build matched its manifest md5 exactly and died at import with
+`duplicate top-level definitions: _WEB_SYSTEM_TPL`. The first pre-deploy check is therefore: import
+the module, build the route table, count the routes, and only then run anything else. Do it above
+every other check in this list.
+
+
+## An md5 proves identity, not health
+
+The md5 in a manifest proves you applied the right bytes. It proves nothing about whether those
+bytes work. Keep both checks and stop treating the md5 as the gate: it is the gate for "am I
+testing the intended build", never for "is the build good".

@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.521` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.523` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -254,3 +254,33 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 7. **A source link with a query string is dropped on purpose (3.5.521).** In a web reply, a link to a host that was one of that answer's sources is kept when it has no query string; with a query string it is dropped (the words stay, the address goes) unless it is exactly a source address. This is deliberate, not a bug to fix: a query string on a source host could carry the visitor's words out, and allowing it would mean allowing everything on those hosts. Dropping the rare query-string link to a non-source page of the same host is the accepted cost.
 8. **From 3.5.520 a release changes two files, and a file can sit in more than one layer.** The proof is `api.py` and `agent.py` md5, each read from the *newest* layer that contains it (scan the last six layers newest first and stop at the first hit; a loop that keeps going overwrites the file with an older layer's copy and the VERSION check then reads the wrong release). Read VERSION out of the pulled `api.py` every time.
 9. **A CI failure at "Run docker/setup-buildx-action" with "authentication required" is the runner, not the code** (seen 16 Dec at 22:20, both jobs, before any project step). Re-run the failed jobs from the run page, at most three times. Never push to main to retrigger a build: every push rebuilds and re-pushes the tag, which changes its digest. Runbook-only commits go in with `[skip ci]` in the message.
+
+## 3.5.523 - the January layer (Main 17 Dec 09:26)
+
+The January image is built by `Dockerfile.523`, not by the `Dockerfile` on main. It starts from
+the 3.5.521 amd64 digest and applies both patches in order: `p_leak522.py` (3.5.522, the
+prompt-leak guard) then `p_523.py` (3.5.523). The image serves **3.5.523**, so the leak guard
+ships even though 3.5.522 is a separate tag and 3.5.523 is the batch target.
+
+| File | md5 |
+|---|---|
+| `p_523.py` | `3cdcb8eadf3c4404005c1a4932ad5f7e` |
+| `test_523.py` | `ae8e9993b437fa9f0b9783a74bb1f7de` |
+| `Dockerfile.523` | `0a434a6fb843c1333af04242623d312a` |
+
+What 3.5.523 changes, all four from Main 17 Dec 09:13:
+1. The memory report closing line is no longer swallowed by the last row. Fixed in the page
+   renderer: a line joins the item above it only when that item ends mid-sentence.
+2. A report row carries its number and no dash. `_mem_report_numbered` writes `1. ...`.
+3. `/personality` and `/api/style-pref` open to a guest under the visitor id the chat mints,
+   with the same row store, the same validation, and `/personality` on the first-visit list.
+
+Evidence for the 3.5.522 image, read out of GHCR on 17 Dec 09:33: tag 3.5.522, amd64 manifest
+`sha256:3d98090b44e1e67096af9c3c9a2788f094eef31e333b7e68032bcdc68e11539a`, `app/omega/api.py`
+md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`, `def _leak_guard`
+present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
+marker and no 523 change, which is why 523 is a separate layer.
+
+Trap 9 addendum: `setup-buildx` now runs `with: driver: docker` (commit `9b1cfe45`). The runner
+stops pulling `moby/buildkit:buildx-stable-1` from Docker Hub, which is what killed three runs on
+16 Dec. If a build ever fails at buildx again, that line is the first thing to read.

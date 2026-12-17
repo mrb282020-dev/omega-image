@@ -437,3 +437,25 @@ line above is wrong as written and this replaces it:
 If check 8 fails after the suspend, the suspend did not take - stop and fix that before anything
 else, because the wrong number is the only defect in this batch that can cost someone money
 before we ship.
+
+## Trap: a new route is two edits
+
+A route added to api.py without a line in `_ROUTE_DECL` is refused with a 404 whose body is
+byte-identical to a missing page. The handler is registered, the path is right, and the answer
+says not_found. That is the deny-by-default table working: every path declares its access class
+and its rate limit, and an undeclared path is not served. So a new route is two edits - the
+handler and the declaration - and a 404 on a route you just added is the declaration, not the
+path. Found the hard way on 17 December while adding POST /api/studio/step.
+
+
+## Rule: one version, one push
+
+A published tag is a promise about content. Every push to main rebuilds whatever tag the root
+Dockerfile names, so a push made for another reason can rebuild a tag that is already in the
+January chain, and that chain deploys by digest. A moved tag means the chain can point at bytes
+nobody walked, and the failure looks fine until it is live and a route is missing.
+
+So: a tag that has been built is never rebuilt. The next change bumps VERSION and builds the next
+tag. If a file is pushed by accident and a tag is rebuilt anyway, that tag gets its digest
+re-recorded and re-proved - pulled back and hashed - never assumed unchanged because the
+Dockerfile looked the same.

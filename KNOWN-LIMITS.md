@@ -70,3 +70,20 @@ The edit loop in 3.5.534 is the same: proven at the engine level, never run on p
 A publish record keeps the five pages it replaced. A sixth publish pushes the oldest one out: after
 that the first replaced page is gone and undo reaches back five publishes, not further. Five covers
 a bad edit or two; it is not a version history.
+
+## /business/guard sells a service that does not exist
+
+The page promises, at 499 EGP a month: «موقعك تحت عين طول اليوم»، «مراقبة كل ساعة وتنبيه واتساب
+وتقرير أسبوعي»، and a bullet «كل أسبوع تقرير بالعربي». What the code has:
+
+- Monitoring: the jobs manager starts at boot and supports one kind, page_change, and the only
+  interval anything creates is 24 hours. Hourly is a promise about someone else's infrastructure;
+  the honest fix is likely to make the page say daily rather than to make the check hourly.
+- The weekly report: nothing exists. No digest is built from the jobs runs, no weekly schedule
+  exists, and no sender delivers one to a customer's WhatsApp.
+- The purchase-to-activation path: nothing turns a confirmed payment into a watch. The only creator
+  of a page_change job is the chat tool, when a visitor asks in conversation to watch a URL.
+
+So a customer who transfers 499 today receives nothing. Severity note: a page that takes money for
+an unbuilt service outranks a page with a wrong number, because the wrong number costs a transfer
+and the unbuilt service costs trust after the customer has paid.

@@ -9,11 +9,11 @@
 # Nothing in the delivered patch was edited here: the accounts agent's 12:22 revision carries
 # _guard_err("sess_touch") itself, in place of the bare `pass` that ci_guard refuses, and its own
 # 53 route tests and 22 PostgreSQL tests were run against that file. The patch does not stamp
-# VERSION, so the relabel to 3.5.527 is in api_527.py and the grep below proves it.
+# VERSION, so the relabel to 3.5.527 is in api_527_sessions.py and the grep below proves it.
 FROM ghcr.io/mrb282020-dev/omega@sha256:c13fa9fabb71e781497959f3d7d08e6f1596a7e6f27037b045f6541d50bc1f2d
 USER root
-COPY api_527.py astcheck.py /tmp/omega-527/
+COPY api_527_sessions.py astcheck.py /tmp/omega-527/
 RUN set -eux; cd /tmp/omega-527; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/cff369b2/$f"; done
-RUN set -eux; cd /tmp/omega-527; ! grep -q 'omega_auth_sessions' /app/omega/api.py; cp api_527.py /app/omega/api.py; grep -c 'VERSION = "3.5.527"' /app/omega/api.py; python astcheck.py /app/omega/api.py; python -m py_compile /app/omega/api.py; test "$(grep -c '^_LK_' /app/omega/api.py)" = "5"; test "$(grep -c 'ANY(' /app/omega/api.py)" = "2"; test "$(grep -c 'gate-trim-360' /app/omega/api.py)" = "3"; test "$(grep -c 'def _account_purge' /app/omega/api.py)" = "1"; test "$(grep -c 'omega_auth_sessions' /app/omega/api.py)" = "11"; test "$(grep -c '"/api/auth/sessions"' /app/omega/api.py)" = "2"; test "$(grep -c '_guard_err("sess_touch")' /app/omega/api.py)" = "1"; python ci_guard.py /app /tmp/omega-527/ci_baseline.json
+RUN set -eux; cd /tmp/omega-527; ! grep -q 'omega_auth_sessions' /app/omega/api.py; cp api_527_sessions.py /app/omega/api.py; grep -c 'VERSION = "3.5.527"' /app/omega/api.py; python astcheck.py /app/omega/api.py; python -m py_compile /app/omega/api.py; test "$(grep -c '^_LK_' /app/omega/api.py)" = "5"; test "$(grep -c 'ANY(' /app/omega/api.py)" = "2"; test "$(grep -c 'gate-trim-360' /app/omega/api.py)" = "3"; test "$(grep -c 'def _account_purge' /app/omega/api.py)" = "1"; test "$(grep -c 'omega_auth_sessions' /app/omega/api.py)" = "11"; test "$(grep -c '"/api/auth/sessions"' /app/omega/api.py)" = "2"; test "$(grep -c '_guard_err("sess_touch")' /app/omega/api.py)" = "1"; python ci_guard.py /app /tmp/omega-527/ci_baseline.json
 RUN set -eux; cd /app; python -c "import omega.api as m; print('module imports, version', m.VERSION); print('leak guard', hasattr(m, '_leak_guard')); print('sessions', hasattr(m, '_sess_revoked'), hasattr(m, '_sess_touch'))"
 USER 10001

@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.526` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.528` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -257,13 +257,12 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
-The January image is built by the `Dockerfile` on main (17 Dec 12:03) and it serves
-**3.5.526**. It starts from the 3.5.525 image,
-`sha256:03fefdba22a4fa27746f867a3a985bc73fceee9feb3e7101e9742e096189a715`, copies `api_526.py`
-over `app/omega/api.py`. Nothing else is patched: the file carries p_526 (account deletion: the two
-routes, the purge, the privacy section) and its own VERSION bump, and the 525 image underneath
-already carries p_525 (two statement merges), patch 40 (the 360 gate trim), the leak guard and
-the 524 hedge work.
+The January image is built by the `Dockerfile` on main (17 Dec 12:42) and it serves
+**3.5.528**. It starts from the 3.5.527 image,
+`sha256:694eb37c0c4a50532dc210d297392a8ac3c1850e84003a42ebb7bb60bd40b11b`, copies `api_528_roles.py`
+over `app/omega/api.py`. Nothing else is patched: the file is the whole chain in one image - 524, p_525
+(two statement merges), patch 40 (the 360 gate trim), p_526 (account deletion), the sessions layer and
+roles plus audit - each applied to the previous layer and each carrying its own VERSION relabel.
 
 The file is the trainer cut: 3.5.523 plus p_524 (the advice words, and the empty-search hedge
 line narrowed to news/price/result/weather/score) and p_526 (the advice-hedge strip becomes a
@@ -274,10 +273,10 @@ all five `_LK_` constants assigned once each - and adds no swallowed exception, 
 
 | Item | Value |
 |---|---|
-| amd64 manifest | `sha256:c13fa9fabb71e781497959f3d7d08e6f1596a7e6f27037b045f6541d50bc1f2d` |
-| `app/omega/api.py` in the image | md5 `c41006f4a4928df0fff545ed3a87e284`, 3,674,632 bytes |
-| VERSION inside the image | `3.5.526` |
-| built by | run `50027794537`, commit `9d113a63`, both jobs green |
+| amd64 manifest | `sha256:64ee7fe4feff6b451e6002ade7a17d034d754071f9ae18e69a0ecc66b772912f` |
+| `app/omega/api.py` in the image | md5 `96738ecb81f3803f2af5ba342ff9c4f6`, 3,716,685 bytes |
+| VERSION inside the image | `3.5.528` |
+| built by | run `50034226549`, commit `1c7a5d2e`, both jobs green |
 | rollback | `3.5.498`, the version live today |
 
 Gates in that build, all of which fail the build rather than a review: the before-check (the
@@ -305,8 +304,8 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.526 to a NEW Frankfurt Free web service on image deploy
-(not to the Oregon service), verify `/health` reports 3.5.526 and `/ready` is true plus one guest
+January, in one line: deploy 3.5.528 to a NEW Frankfurt Free web service on image deploy
+(not to the Oregon service), verify `/health` reports 3.5.528 and `/ready` is true plus one guest
 chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
 alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after
 the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
@@ -375,3 +374,25 @@ landed as `api_3.5.526.py` while the Dockerfile copies `api_526.py`, so the buil
 before any gate ran, with no gate output and no readable log line (job logs need admin rights).
 The uploaded name is the name the Dockerfile uses. Prove a COPY failure from the commit's file
 list plus a 404 on `raw.githubusercontent.com/<repo>/<sha>/<name>`, never from a green or red step.
+
+
+## The chain as built, 17 Dec
+
+| Layer | What it adds | amd64 manifest | api.py md5 | run |
+|---|---|---|---|---|
+| 3.5.526 | account deletion: the two routes, the purge, the privacy section | `c13fa9fa` | `c41006f4` | 50027794537 |
+| 3.5.527 | sessions you can see and end, plus a password change that keeps this device | `694eb37c` | `cdca3a28` | 50032939877 |
+| 3.5.528 | roles through the one access table, and the audit log | `64ee7fe4` | `96738ecb` | 50034226549 |
+
+Each is a separate tag in GHCR, so rolling back a single layer is a tag change, not a rebuild.
+
+Trap 11: **the upload page keeps a per-session counter even after a file is deleted.** A second
+upload of the same name lands as `name (2).py` and a third as `name (3).py`, so a Dockerfile that
+copies `name.py` fails at COPY on the second attempt, with no gate output. Every upload gets a
+name nothing in that session has used before - `api_527_sessions.py` after `api_527.py` - and the
+Dockerfile copies exactly that name. Never re-upload a name; pick a new one.
+
+Trap 12: **a gate you write is itself untested code.** Two gates on 17 Dec failed on their own
+quoting rather than on the file, and a CI log is not readable here. Reproduce the whole RUN line
+locally against a simulated tree - the previous image file in `app/omega/`, the new file and
+`astcheck.py` beside it - before committing it. It caught both.

@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.528` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.529` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -257,12 +257,13 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
-The January image is built by the `Dockerfile` on main (17 Dec 12:42) and it serves
-**3.5.528**. It starts from the 3.5.527 image,
-`sha256:694eb37c0c4a50532dc210d297392a8ac3c1850e84003a42ebb7bb60bd40b11b`, copies `api_528_roles.py`
+The January image is built by the `Dockerfile` on main (17 Dec 12:49) and it serves
+**3.5.529**. It starts from the 3.5.528 image,
+`sha256:64ee7fe4feff6b451e6002ade7a17d034d754071f9ae18e69a0ecc66b772912f`, copies `api_529_mfa.py`
 over `app/omega/api.py`. Nothing else is patched: the file is the whole chain in one image - 524, p_525
 (two statement merges), patch 40 (the 360 gate trim), p_526 (account deletion), the sessions layer and
-roles plus audit - each applied to the previous layer and each carrying its own VERSION relabel.
+roles plus audit and the second factor - each applied to the previous layer and each carrying its own
+VERSION relabel.
 
 The file is the trainer cut: 3.5.523 plus p_524 (the advice words, and the empty-search hedge
 line narrowed to news/price/result/weather/score) and p_526 (the advice-hedge strip becomes a
@@ -273,10 +274,10 @@ all five `_LK_` constants assigned once each - and adds no swallowed exception, 
 
 | Item | Value |
 |---|---|
-| amd64 manifest | `sha256:64ee7fe4feff6b451e6002ade7a17d034d754071f9ae18e69a0ecc66b772912f` |
-| `app/omega/api.py` in the image | md5 `96738ecb81f3803f2af5ba342ff9c4f6`, 3,716,685 bytes |
-| VERSION inside the image | `3.5.528` |
-| built by | run `50034226549`, commit `1c7a5d2e`, both jobs green |
+| amd64 manifest | `sha256:628e828248cd713dca2993046c7555b95e20e49c36414b8ca6d47b9619f128bc` |
+| `app/omega/api.py` in the image | md5 `860926b2f6e650899dbcd1548951c843`, 3,757,960 bytes |
+| VERSION inside the image | `3.5.529` |
+| built by | run `50035465199`, commit `7d168f5b`, both jobs green |
 | rollback | `3.5.498`, the version live today |
 
 Gates in that build, all of which fail the build rather than a review: the before-check (the
@@ -304,8 +305,8 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.528 to a NEW Frankfurt Free web service on image deploy
-(not to the Oregon service), verify `/health` reports 3.5.528 and `/ready` is true plus one guest
+January, in one line: deploy 3.5.529 to a NEW Frankfurt Free web service on image deploy
+(not to the Oregon service), verify `/health` reports 3.5.529 and `/ready` is true plus one guest
 chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
 alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after
 the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
@@ -383,6 +384,7 @@ list plus a 404 on `raw.githubusercontent.com/<repo>/<sha>/<name>`, never from a
 | 3.5.526 | account deletion: the two routes, the purge, the privacy section | `c13fa9fa` | `c41006f4` | 50027794537 |
 | 3.5.527 | sessions you can see and end, plus a password change that keeps this device | `694eb37c` | `cdca3a28` | 50032939877 |
 | 3.5.528 | roles through the one access table, and the audit log | `64ee7fe4` | `96738ecb` | 50034226549 |
+| 3.5.529 | the second factor: TOTP, enrolment, the /mfa gate, recovery by mail | `628e8282` | `860926b2` | 50035465199 |
 
 Each is a separate tag in GHCR, so rolling back a single layer is a tag change, not a rebuild.
 
@@ -396,3 +398,19 @@ Trap 12: **a gate you write is itself untested code.** Two gates on 17 Dec faile
 quoting rather than on the file, and a CI log is not readable here. Reproduce the whole RUN line
 locally against a simulated tree - the previous image file in `app/omega/`, the new file and
 `astcheck.py` beside it - before committing it. It caught both.
+
+
+### 3.5.527 and later: `OMEGA_MFA_KEY` must be set before the first enrolment
+
+The account second factor is sealed with a key from the environment: `OMEGA_MFA_KEY` if it is
+set, `SESSION_SECRET` otherwise. **If it comes from `SESSION_SECRET`, rotating the session secret
+silently invalidates every sealed TOTP secret**, and every account with a factor on is left with
+the recovery email as its only way in.
+
+- Set `OMEGA_MFA_KEY` to a fresh random value (32 bytes, hex or base64) before anyone enrols.
+- From then on rotate `OMEGA_MFA_KEY` and `SESSION_SECRET` separately. A `SESSION_SECRET`
+  rotation no longer touches second factors.
+- If a rotation happens before `OMEGA_MFA_KEY` exists: do not panic, do not redeploy to "fix" it.
+  Accounts recover through `/api/mfa/recover`, which mails a link to the account's own inbox and
+  clears the factor. Nothing else is lost.
+- A `SESSION_SECRET` rotation still signs every browser out, which is what it is for.

@@ -483,7 +483,7 @@ give a rollback that works. Wave one is not this chain and is not merged by hand
 
 1. **Wave one, the defects.** The eight hunks w1-01 to w1-08 applied in manifest order to the
    served 3.5.498 bytes (md5 `fe3caf26aae1e25f61003a2d9fb245d7`), producing build md5
-   `8a21ac7fc07295c9214db3dd27edf5f8`. Deploy this first.
+   `200cfa69da720352649ab15b48681b75`. Deploy this first.
 2. **Post-deploy checks on wave one**, against the live site: the three product pages read signed
    out (the wrong payment number must be gone), and the eight price questions asked of the deployed
    build. Only then:
@@ -493,3 +493,19 @@ give a rollback that works. Wave one is not this chain and is not merged by hand
 
 Before either deploy: import the module and count the routes, above every other check (see the first
 check below). A matching md5 is not a working build.
+
+## Wave one: what actually happened
+
+The deployable artifact is the twelve-hunk build, md5 200cfa69da720352649ab15b48681b75, manifest
+3291c4202c11fcd57e3ac75fa393692f. That is the number to deploy and the number to quote; earlier
+numbers in this file were superseded as the wave grew.
+
+- Eight hunks were cut, then two more when the run showed the original defect untouched, then two
+  more when the run showed a good answer broken. Twelve in the end.
+- The first eight would have taken the site down on deploy: a duplicate top-level definition,
+  import-time. The only reason we know is that the assembled build was run instead of trusting
+  the gates.
+- On the ten-question set: two wrong answers became refusals, one correct answer (the dollar
+  rate) was broken and is now its own item, and no correct answer was lost to the new row rule.
+- The model half was never exercised before deploy and cannot be, so the post-deploy gate on the
+  live site is the only proof of what a customer reads.

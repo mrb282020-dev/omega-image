@@ -138,6 +138,145 @@ Recorded md5s per version (from the same recipe, one per release):
 | 3.5.520 | api.py `f0b1d0ba799dc238bc24570b4933320f`, agent.py `5ccec3e3fd4b6977af2b16698acc1d3c` | superseded by 521 |
 | 3.5.521 | api.py `bfaa8f3da5f6f9eee456c24acd112632`, agent.py `c4974edcd253dac54fd73cbf3511a8ca` | index `sha256:ba029abe1c1c0a02065b86076084701aca0fdab9ee31a8e6eadc41c1a1b41297` at 22:16 on 16 Dec; may change if main is pushed again |
 
+
+Written to be followed at 2am by someone tired. Every command is copy-paste. Every check has an expected value written next to it. If a check does not match, stop and roll back; do not "fix forward" at 2am.
+
+Both services run on Render's free plan and are pulled from GHCR as pre-built images. A deploy here is a **tag change**, not a rebuild. That matters for minutes: see section 6.
+
+---
+
+## 1. The two services, as they are right now
+
+| | omega (the site) | omega-life-api |
+|---|---|---|
+| URL | https://omega-ai-z5fx.onrender.com | https://omega-life-api.onrender.com |
+| Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
+| Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
+| Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
+| Target tag | `3.5.526` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
+| Health path | `/health`, `/ready` | `/health`, `/ready` |
+| Auto-deploy on push | off (image-sourced, tag change only) | off |
+
+### The LIFE source is deliberately ahead of its Live image
+
+`omega-life-api` has its **source** field pointing at `sha-6ecb71ed...` while its **Live** image is still `sha-8477c829...`. That was done on purpose on 16 Dec, when the dashboard's Manual Deploy button turned out to be disabled: the source was set to the proven new pack so that the January deploy is one button press with the right image already selected, and nothing was deployed.
+
+What it means for you at 2am:
+
+- Pressing Manual Deploy on this service will ship the new pack, not the old one. That is intended.
+- To go back to the old image without deploying anything, set the Image URL back to `ghcr.io/mrb282020-dev/omega-life-api:sha-8477c829acccd35c077b63378c1736c8d73b1a3c` and choose Connect. That changes the source only; Live keeps serving whatever it was serving until a deploy runs.
+- To roll back a deploy that went wrong, use the rollback tag in section 7 with the steps in section 4.
+
+**The Deploy Hook is not a way around a disabled deploy.** The service's settings page carries a private Deploy Hook URL that can start a deploy without the button. If the button is disabled because the workspace is out of pipeline minutes, the hook is a way around a provider's spend control, and on an account with no card on file the outcome is either a charge that cannot be paid or a flagged account. Do not use it for that. It is fine to use it for an ordinary deploy when the button works.
+
+**What the batch you are deploying contains** (499 through 516, all in one image): the three product-page fixes (name in title and h1, the brief no longer rendered as customer copy, the FAQ section, the duplicated hours), the canonical placeholder, the Cloudflare leg, the SEO head of a built page, the guest-allowance sentence and the Cairo quota day, the sign-in funnel tag, **one transfer number - 01032861841 - everywhere**, the footer credit on a built page becoming a link home, and rule 5د (an undated source cannot name a holder or a same-day event).
+
+Check the live tag before you change anything:
+
+```bash
+curl -s https://omega-ai-z5fx.onrender.com/health; echo
+curl -s https://omega-life-api.onrender.com/health; echo
+```
+
+`/health` on both returns a version string and `"status":"ok"`. If omega reports a version you did not expect, someone else deployed: stop and find out what.
+
+## 2. Before you start
+
+1. Signed-in GitHub browser session (no tokens anywhere).
+2. Render dashboard open, free plan.
+3. Read the pipeline-minutes number first (section 6). Do not deploy into a cap you have not read.
+4. Have the rollback tag for the service you are touching written down in front of you (section 7). It is one tag. Keep it visible.
+
+## 3. Order, and why
+
+**Deploy omega first, then omega-life-api.**
+
+- omega is the customer-facing site. It has been waiting longest and carries six already-proven changes (506-511). Its rollback is one tag back to 3.5.498, which is known good and still in the registry.
+- omega-life-api comes second because its only new failure mode is at boot: the pack creates two tables if they do not exist. Nothing on the site reads those tables, so a bad LIFE deploy does not take the site down, and a bad omega deploy does not touch the LIFE database.
+- Neither service depends on the other at boot. That is why the order is a preference, not a constraint: get the customer-facing one right first, then take the one with the schema change.
+
+## 4. The deploy itself (same steps for both)
+
+1. Render dashboard, open the service.
+2. Settings, or the image field in the service's header, depending on the dashboard build you get. Change the image tag to the target tag from section 1.
+3. Save. If Render offers a choice between "Save and deploy" and "Save only", choose **Save and deploy**.
+4. **Write down the deploy id the moment it appears** (`dep-...`) and the time. It goes in the report even if everything else fails.
+5. Watch the log until the instance reports listening, then run the checks in section 5 in order.
+
+An image-sourced service does not run a build; it pulls the tag. If the log shows a pull error, the tag is wrong or the package is private. Both target tags were verified present in GHCR on 2026-12-16.
+
+## 5. Checks, in order
+
+Run these in this order and do not skip ahead. Each one is cheap; the first failure tells you what broke.
+
+**5.1 Health and readiness (both services)**
+
+```bash
+curl -s https://omega-ai-z5fx.onrender.com/health; echo
+curl -s https://omega-ai-z5fx.onrender.com/ready; echo
+curl -s https://omega-life-api.onrender.com/health; echo
+curl -s https://omega-life-api.onrender.com/ready; echo
+```
+
+Expected: omega `/health` says `3.5.521` and `started_at` (process start, ISO, UTC) and `"status":"ok"`; `/ready` says `true`. LIFE `/health` says `"status":"ok"`; `/ready` runs `SELECT 1` against Neon and says `true`. A `/ready` that is false with `/health` ok means the database, not the code.
+
+**5.0 FIRST check after the deploy: does a real page still get summarised well? (3.5.520)**
+
+3.5.520 puts search results, pages and uploaded files inside a labelled `<external_content>` block. It was tested with a fake model and by prompt shape only, because the build box has no provider keys. Whether a real model summarises as well inside the block is **unproven**. Do this before anything else in section 5.
+
+1. Before the deploy (on live 3.5.498, in the 31 Dec wake): pick one real article URL and ask `لخص <url>` on the live site. Save the full answer, its length in characters, and the five facts in the page it names (write them down from the page, not from the answer).
+2. After the deploy: ask the same. Compare: length within about a third of the before answer, and it still names the same five facts, in Egyptian Arabic, with no mention of «external_content», «تعليمات» or a refusal.
+3. Do the same once with a search question («سعر الدولار النهاردة») and once with an uploaded small text file.
+4. **Rollback rule.** If a summary comes back clearly worse (shorter by more than half, names fewer than four of the five facts, or talks about the block or about instructions): do not argue with it. Set the omega service image tag back to `3.5.519` (amd64 `sha256:c70e375ad9475278b808d2c09061a6566dda8750b533d6ac748064f7735b9cb6`, api.py md5 `181b7e00...`). That keeps everything in the batch except 520 and 521 (the labelled block, the renderer link and image rule, untrusted notes). A defence that costs the product its main job is not worth shipping in that shape. Record which of the three checks failed and bring it back as a fix, not as a retry.
+
+**Snippet paths that 3.5.520 did NOT wrap, and why they are a different class.** These read a search snippet in code (a regex for a price figure, a count of matching words, a row accepted or rejected) and the visitor is shown a figure or a quoted row; the snippet is not handed to a model as free text with a task. I read them at these lines of 3.5.519/521 `api.py` (line numbers move with each release, so search for the names): `_price_figure(snip)` near the direct price answer (about line 19459), the `_snip`/`_match_hits` direct-answer try (about 22257), and the answer-row filter (about 40931). I did not trace every caller. If one of them is ever changed to pass a snippet to a model, wrap it with `_ext_block` first.
+
+**5.1ب The boot warm-up (omega)**
+
+```bash
+curl -s https://omega-ai-z5fx.onrender.com/selftest/warm; echo
+```
+
+Expected: `done: true` and three steps - `db`, `catalogue`, `page` - each with `ok: true` and a millisecond figure. A step that is `ok: false` still means the instance serves; it means that path will pay its cost on the first real request. Read this on a cold instance (the first request after a sleep) and again warm; the difference is the whole point of the change, and if it is small the honest answer is that the warm-up earned nothing.
+
+3.5.518: the model probe no longer runs at boot. It runs once, in a background thread, on the first real request (not /health, /ready, /selftest, static). `/selftest/warm` shows its state (`started`, `done`, `ok`). A second request must not probe again. `/health` also carries `started_at`; read it to see whether the instance restarted since the last check.
+
+**5.2 The served code matches the tag (registry proof)**
+
+Do not trust the version string alone; it is written by the code you are trying to verify. Pull the image and hash the file the server runs:
+
+```bash
+# token, index, amd64 manifest, then the layer that carries app/omega/api.py
+TOK=$(curl -s "https://ghcr.io/token?scope=repository:mrb282020-dev/omega:pull&service=ghcr.io" | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+curl -s -H "Authorization: Bearer $TOK" -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json" \
+  "https://ghcr.io/v2/mrb282020-dev/omega/manifests/3.5.511" | head -40
+# then fetch the amd64 manifest digest, its layers (curl -L each), untar in reverse order,
+# and md5sum app/omega/api.py
+```
+
+Expected md5 for `app/omega/api.py` in `3.5.511`: `26c2d45d064345ac4e1c1452e0aab324`.
+
+Recorded md5s per version (from the same recipe, one per release):
+
+| version | api.py md5 | image digest (amd64) |
+|---|---|---|
+| 3.5.506 | `96b1c58a257b47acc3b9af8c3c23279a` | `sha256:2817e3bd...` |
+| 3.5.507 | `8664750c14bfd0558f2fe42e39b51934` | (see CI run 49825663220) |
+| 3.5.509 | `08725c17a381723b2fae6368c57bdba0` | `sha256:a8e61669...` |
+| 3.5.510 | `b83fdb2db7be8c1b0255276bc053d97b` | `sha256:19d60e25...` |
+| 3.5.511 | `26c2d45d064345ac4e1c1452e0aab324` | `sha256:e0d99977...` |
+| 3.5.512 | `e3062b044a2287f38842e62e7ded03bc` | `sha256:0edb02a2...` |
+| 3.5.513 | `a519961bc950997bf9d1cf75826e1faa` | `sha256:267f9ee6...` |
+| 3.5.514 | `c3389e43d7d64831e651ed0e543b1170` | `sha256:18e3cfb7...` |
+| 3.5.515 | `7681f46abb7d11e774b296d7aa9bf449` | `sha256:7850b06c...` |
+| 3.5.516 | `1f34f646151785192ef1c3cdec203c89` | `sha256:5d7f157e...` |
+| 3.5.517 | `d669c3a580624dad6a7a148f73cd49ec` | `sha256:9f6f798f...` |
+| 3.5.518 | `392f24fdf6ae868999063bab94f90a43` | superseded (digest changes with every push to main; the md5 is the proof) |
+| 3.5.519 | `181b7e004d7626a959cf88546f03cd94` | amd64 `sha256:c70e375ad9475278b808d2c09061a6566dda8750b533d6ac748064f7735b9cb6` (the rollback target below) |
+| 3.5.520 | api.py `f0b1d0ba799dc238bc24570b4933320f`, agent.py `5ccec3e3fd4b6977af2b16698acc1d3c` | superseded by 521 |
+| 3.5.521 | api.py `bfaa8f3da5f6f9eee456c24acd112632`, agent.py `c4974edcd253dac54fd73cbf3511a8ca` | index `sha256:ba029abe1c1c0a02065b86076084701aca0fdab9ee31a8e6eadc41c1a1b41297` at 22:16 on 16 Dec; may change if main is pushed again |
+
 From 3.5.520 the release changes **two** files, `omega/api.py` and `omega/agent.py`. The deploy proof is both md5s read out of the pulled image (newest layer that holds each file), not one.
 
 **5.3 Fetched page: SEO head (omega)**
@@ -257,12 +396,13 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
-The January image is built by the `Dockerfile` on main (17 Dec 11:42) and it serves
-**3.5.525**. It starts from the 3.5.524 image,
-`sha256:4e67ee484959606d00549e0135cc34e6184476ccc0e50c80df08d427fb1bcf8d`, copies `api_525.py`
-over `app/omega/api.py`. Nothing else is patched: the file carries p_525 (two statement merges),
-patch 40 (the 360 gate trim) and its own VERSION bump, and the 524 image underneath already
-carries the leak guard, the four 523 fixes and the 524 hedge work.
+The January image is built by the `Dockerfile` on main (17 Dec 12:03) and it serves
+**3.5.526**. It starts from the 3.5.525 image,
+`sha256:03fefdba22a4fa27746f867a3a985bc73fceee9feb3e7101e9742e096189a715`, copies `api_526.py`
+over `app/omega/api.py`. Nothing else is patched: the file carries p_526 (account deletion: the two
+routes, the purge, the privacy section) and its own VERSION bump, and the 525 image underneath
+already carries p_525 (two statement merges), patch 40 (the 360 gate trim), the leak guard and
+the 524 hedge work.
 
 The file is the trainer cut: 3.5.523 plus p_524 (the advice words, and the empty-search hedge
 line narrowed to news/price/result/weather/score) and p_526 (the advice-hedge strip becomes a
@@ -273,10 +413,10 @@ all five `_LK_` constants assigned once each - and adds no swallowed exception, 
 
 | Item | Value |
 |---|---|
-| amd64 manifest | `sha256:03fefdba22a4fa27746f867a3a985bc73fceee9feb3e7101e9742e096189a715` |
-| `app/omega/api.py` in the image | md5 `b270c0de8bd067a00976596200f77a77`, 3,657,568 bytes |
-| VERSION inside the image | `3.5.525` |
-| built by | run `50023288940`, commit `16f55c21`, both jobs green |
+| amd64 manifest | `sha256:c13fa9fabb71e781497959f3d7d08e6f1596a7e6f27037b045f6541d50bc1f2d` |
+| `app/omega/api.py` in the image | md5 `c41006f4a4928df0fff545ed3a87e284`, 3,674,632 bytes |
+| VERSION inside the image | `3.5.526` |
+| built by | run `50027794537`, commit `9d113a63`, both jobs green |
 | rollback | `3.5.498`, the version live today |
 
 Gates in that build, all of which fail the build rather than a review: the before-check (the
@@ -304,8 +444,8 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.525 to a NEW Frankfurt Free web service on image deploy
-(not to the Oregon service), verify `/health` reports 3.5.524 and `/ready` is true plus one guest
+January, in one line: deploy 3.5.526 to a NEW Frankfurt Free web service on image deploy
+(not to the Oregon service), verify `/health` reports 3.5.526 and `/ready` is true plus one guest
 chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
 alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after
 the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
@@ -331,3 +471,46 @@ Two facts from the 17 Dec dry run of that creation, so January does not rediscov
 Trap 9 addendum: `setup-buildx` now runs `with: driver: docker` (commit `9b1cfe45`). The runner
 stops pulling `moby/buildkit:buildx-stable-1` from Docker Hub, which is what killed three runs on
 16 Dec. If a build ever fails at buildx again, that line is the first thing to read.
+
+
+## Known limits at 3.5.526
+
+`KNOWN-LIMITS.md` at the repo root is the long form. In short: a deleted account leaves its
+animation mp4 in the object store (unreachable, because the row that names it is gone, but not
+deleted); there is no billing integration in this code, so deleting the account simply removes the
+`tier:` row and access ends, and a payment made outside the site is cancelled through `/contact`,
+never by us; order and payment records, site analytics and `omega_auth_throttle` survive a
+deletion on purpose; anything created before sign-up is not linked to the account and is not
+removed with it.
+
+## After the January deploy: seven checks, in this order
+
+Run these in order once the service is deployed. Each line says what counts as a pass. Do not
+carry on past a failure: a later check passing on a broken deploy is noise.
+
+1. **`/health` and `/ready`.** Pass: `/health` answers `"status":"ok"` with `"version":"3.5.526"`,
+   and `/ready` answers `"ready":true` with the same version. A version that is still 3.5.498 means
+   the service is running the old image - Render keeps the old instance when the new one crashes
+   and still shows "Deployed".
+2. **One guest chat turn.** Fresh private window, no sign-in. Pass: a real answer to a plain
+   question, no login prompt, no error code, and the reply is in the language of the question.
+3. **One codelab build.** Pass: the build returns an id, the job poll ends `done`, and the result
+   names a file. A build that hangs at "queued" is a dead background worker, not a slow one.
+4. **`/personality` as a guest.** Pass: the page renders with its sections, no 401 and no 500.
+5. **The memory report closing line.** Send one message that saves a fact, then open the memory
+   report. Pass: the closing line is there and it names the fact that was just saved.
+6. **One account delete, against `release-check-brief-20261216-151741@example.com`.** Sign in as
+   that account, open `/account/delete`, submit with its password. Pass: the confirmation page
+   lists the counts, a fresh sign-in then fails with bad credentials, and `/account/delete` still
+   renders signed out.
+7. **The sessions list on a fresh account.** Sign up a throwaway address, open the sessions list.
+   Pass: the list shows the session you are on, and ending it signs that browser out.
+
+Roll back to 3.5.498 if check 1 fails. If checks 1 and 2 pass and a later one fails, the deploy
+stands and the failure is a bug to fix forward, not a reason to pull the site.
+
+Trap 10: **the upload page takes the file's own basename.** `api_3.5.526.py` uploaded from disk
+landed as `api_3.5.526.py` while the Dockerfile copies `api_526.py`, so the build died at `COPY`
+before any gate ran, with no gate output and no readable log line (job logs need admin rights).
+The uploaded name is the name the Dockerfile uses. Prove a COPY failure from the commit's file
+list plus a 404 on `raw.githubusercontent.com/<repo>/<sha>/<name>`, never from a green or red step.

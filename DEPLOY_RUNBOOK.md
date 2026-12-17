@@ -509,3 +509,13 @@ numbers in this file were superseded as the wave grew.
   rate) was broken and is now its own item, and no correct answer was lost to the new row rule.
 - The model half was never exercised before deploy and cannot be, so the post-deploy gate on the
   live site is the only proof of what a customer reads.
+
+## Severity order for the post-deploy checks
+
+1. **A page that takes money for an unbuilt service outranks a page with a wrong number.** The wrong
+   number costs one transfer; the unbuilt service costs trust after the customer has paid.
+   /business/guard promises hourly monitoring and a weekly WhatsApp report, and neither exists in
+   code (see KNOWN-LIMITS). Verify after the deploy that the guard page either delivers what it
+   says or does not sell it.
+2. The wrong transfer number on the three product pages, read signed out.
+3. The rest of the wave-one checks below.

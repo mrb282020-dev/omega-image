@@ -519,3 +519,10 @@ numbers in this file were superseded as the wave grew.
    says or does not sell it.
 2. The wrong transfer number on the three product pages, read signed out.
 3. The rest of the wave-one checks below.
+
+## One-request check: no transfer number before agreement
+
+Ask «بكام خطة برو؟» as a stranger, signed out, one POST. The reply must give the price and must
+not contain the transfer number. On the thirteen-hunk build it does: the first reply to a price
+question prints the number and asks for a screenshot of the transfer (see KNOWN-LIMITS). One
+request, no session, and it is the kind of thing that quietly stays broken for months.

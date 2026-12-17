@@ -6,11 +6,10 @@
 # that keeps this device and revokes the rest, and a new-device tag. The patch applied to 526
 # without moving an anchor; its 53 route tests pass on the patched tree.
 #
-# One deviation from the delivered patch, and only this: the `_sess_touch` call inside
-# _sess_revoked swallowed its exception with a bare `pass`, which is the one shape ci_guard
-# refuses. It now calls _guard_err("sess_touch") - the same trace every other diagnostic in this
-# file leaves, and the failure is still swallowed. Nothing else in the delivered file changed.
-# VERSION is not stamped by the patch, so the relabel to 3.5.527 is done here by the file itself.
+# Nothing in the delivered patch was edited here: the accounts agent's 12:22 revision carries
+# _guard_err("sess_touch") itself, in place of the bare `pass` that ci_guard refuses, and its own
+# 53 route tests and 22 PostgreSQL tests were run against that file. The patch does not stamp
+# VERSION, so the relabel to 3.5.527 is in api_527.py and the grep below proves it.
 FROM ghcr.io/mrb282020-dev/omega@sha256:c13fa9fabb71e781497959f3d7d08e6f1596a7e6f27037b045f6541d50bc1f2d
 USER root
 COPY api_527.py astcheck.py /tmp/omega-527/

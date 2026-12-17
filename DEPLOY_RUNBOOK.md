@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.524` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.525` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -257,11 +257,12 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
-The January image is built by the `Dockerfile` on main (17 Dec 11:07) and it serves
-**3.5.524**. It starts from the 3.5.523 image,
-`sha256:35bbb4ceeb7b2a3f221627fd34ca1866d8ec4c3356cace1938993df73c092a5d`, copies `api_524.py`
-over `app/omega/api.py`, and relabels the VERSION line to 3.5.524 with one sed. Nothing else is
-patched: the 523 image already carries the leak guard and the four 523 fixes.
+The January image is built by the `Dockerfile` on main (17 Dec 11:42) and it serves
+**3.5.525**. It starts from the 3.5.524 image,
+`sha256:4e67ee484959606d00549e0135cc34e6184476ccc0e50c80df08d427fb1bcf8d`, copies `api_525.py`
+over `app/omega/api.py`. Nothing else is patched: the file carries p_525 (two statement merges),
+patch 40 (the 360 gate trim) and its own VERSION bump, and the 524 image underneath already
+carries the leak guard, the four 523 fixes and the 524 hedge work.
 
 The file is the trainer cut: 3.5.523 plus p_524 (the advice words, and the empty-search hedge
 line narrowed to news/price/result/weather/score) and p_526 (the advice-hedge strip becomes a
@@ -272,10 +273,10 @@ all five `_LK_` constants assigned once each - and adds no swallowed exception, 
 
 | Item | Value |
 |---|---|
-| amd64 manifest | `sha256:4e67ee484959606d00549e0135cc34e6184476ccc0e50c80df08d427fb1bcf8d` |
-| `app/omega/api.py` in the image | md5 `32435e3be107e1d9ade000ee5bad46e6`, 3,655,493 bytes |
-| VERSION inside the image | `3.5.524` |
-| built by | run `50017036577`, commit `f822ad83`, both jobs green |
+| amd64 manifest | `sha256:03fefdba22a4fa27746f867a3a985bc73fceee9feb3e7101e9742e096189a715` |
+| `app/omega/api.py` in the image | md5 `b270c0de8bd067a00976596200f77a77`, 3,657,568 bytes |
+| VERSION inside the image | `3.5.525` |
+| built by | run `50023288940`, commit `16f55c21`, both jobs green |
 | rollback | `3.5.498`, the version live today |
 
 Gates in that build, all of which fail the build rather than a review: the before-check (the
@@ -303,7 +304,7 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.524 to a NEW Frankfurt Free web service on image deploy
+January, in one line: deploy 3.5.525 to a NEW Frankfurt Free web service on image deploy
 (not to the Oregon service), verify `/health` reports 3.5.524 and `/ready` is true plus one guest
 chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
 alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after

@@ -46,3 +46,11 @@ Recorded so a deletion request or an audit question does not turn them into an a
   before the first enrolment and rotate the two separately. The recovery route `/api/mfa/recover`
   clears the factor from the account's own inbox, so a rotation before that key exists is
   recoverable, not fatal.
+
+## The brief gate is as complete as its list (3.5.532)
+
+The verdict measures thirteen requirements - menu, prices, hours, WhatsApp, phone, address, map,
+contact form, social links, images, reviews, FAQ, delivery. A brief that names something outside
+that list gets no question for it, because nothing measures it: the gate is exactly as complete as
+the list. Adding a requirement means adding it to _CL_BRIEF_REQS and, for the question, to
+_cl_question_for.

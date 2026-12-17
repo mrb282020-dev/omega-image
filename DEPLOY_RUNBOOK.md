@@ -14,7 +14,7 @@ Both services run on Render's free plan and are pulled from GHCR as pre-built im
 | Render service id | `srv-dc8qk3avcj2c73abe080` | `srv-dcg9rsk9v7es738q4cs0` |
 | Image | `ghcr.io/mrb282020-dev/omega` | `ghcr.io/mrb282020-dev/omega-life-api` |
 | Live tag today | `3.5.498` (deploy `dep-dch8bgbl550s739d806g`) | `sha-8477c829acccd35c077b63378c1736c8d73b1a3c` (deploy `dep-dcgmp7bncjis739bpbh0`) |
-| Target tag | `3.5.523` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
+| Target tag | `3.5.524` | `sha-6ecb71ed9947d5accb467e4d4e695268a45c7247` |
 | Source field today | `3.5.498` | `sha-6ecb71ed...` - **ahead of Live on purpose** (set 16 Dec 18:53, no deploy was created) |
 | Health path | `/health`, `/ready` | `/health`, `/ready` |
 | Auto-deploy on push | off (image-sourced, tag change only) | off |
@@ -257,11 +257,32 @@ Every adjacent pair in the batch was re-derived locally by applying each patch s
 
 ## 3.5.524 - the January layer (Main 17 Dec 11:10); the 3.5.523 section below is history
 
-The January image is built by `Dockerfile.523`, and since 17 Dec 09:37 that is also the
-`Dockerfile` on main. It starts from the 3.5.522 image,
-`sha256:3d98090b44e1e67096af9c3c9a2788f094eef31e333b7e68032bcdc68e11539a`, whose api.py was
-read back out of GHCR, and applies ONE patch: `p_523.py`. The leak guard is already inside that
-base, so there is no p_leak522 step. The image serves **3.5.523**, which is the January target.
+The January image is built by the `Dockerfile` on main (17 Dec 11:07) and it serves
+**3.5.524**. It starts from the 3.5.523 image,
+`sha256:35bbb4ceeb7b2a3f221627fd34ca1866d8ec4c3356cace1938993df73c092a5d`, copies `api_524.py`
+over `app/omega/api.py`, and relabels the VERSION line to 3.5.524 with one sed. Nothing else is
+patched: the 523 image already carries the leak guard and the four 523 fixes.
+
+The file is the trainer cut: 3.5.523 plus p_524 (the advice words, and the empty-search hedge
+line narrowed to news/price/result/weather/score) and p_526 (the advice-hedge strip becomes a
+clause rule, and _final_clean stops throwing the stripped text away), md5
+`b6720dcbcc02399340202c693dc1ceed`, 3,655,493 bytes. It keeps the 3.5.521 link-cleaner block -
+all five `_LK_` constants assigned once each - and adds no swallowed exception, so
+`ci_baseline.json` is untouched (441 swallows, 3 duplicate definitions, 92 urlopen).
+
+| Item | Value |
+|---|---|
+| amd64 manifest | `sha256:4e67ee484959606d00549e0135cc34e6184476ccc0e50c80df08d427fb1bcf8d` |
+| `app/omega/api.py` in the image | md5 `32435e3be107e1d9ade000ee5bad46e6`, 3,655,493 bytes |
+| VERSION inside the image | `3.5.524` |
+| built by | run `50017036577`, commit `f822ad83`, both jobs green |
+| rollback | `3.5.498`, the version live today |
+
+Gates in that build, all of which fail the build rather than a review: the before-check (the
+advice word the patch adds is absent from the 523 file), the copy, the VERSION relabel, the
+VERSION grep, `astcheck.py` (any name a function uses that is bound nowhere fails the build -
+the check that would have caught the dropped `_LK_` block), py_compile, a count of exactly five
+`^_LK_` assignments, ci_guard, and an import that prints VERSION and whether `_leak_guard` exists.
 
 | File | md5 |
 |---|---|
@@ -281,6 +302,10 @@ Evidence for the 3.5.522 image, read out of GHCR on 17 Dec 09:33: tag 3.5.522, a
 md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`, `def _leak_guard`
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
+
+January, in one line: deploy 3.5.524 to `srv-dc8qk3avcj2c73abe080`, verify `/health`
+reports 3.5.524, roll back to 3.5.498 if it does not, and only then run the render-time checks
+that cannot run before a deploy - `/personality` as a guest, and the memory report closing line.
 
 Trap 9 addendum: `setup-buildx` now runs `with: driver: docker` (commit `9b1cfe45`). The runner
 stops pulling `moby/buildkit:buildx-stable-1` from Docker Hub, which is what killed three runs on

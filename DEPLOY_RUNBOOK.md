@@ -343,10 +343,11 @@ never by us; order and payment records, site analytics and `omega_auth_throttle`
 deletion on purpose; anything created before sign-up is not linked to the account and is not
 removed with it.
 
-## After the January deploy: seven checks, in this order
+## After the January deploy: eight checks, in this order
 
-Run these in order once the service is deployed. Each line says what counts as a pass. Do not
-carry on past a failure: a later check passing on a broken deploy is noise.
+Run these in order once the service is deployed, and check 8 after the Oregon suspend. Each line
+says what counts as a pass. Do not carry on past a failure: a later check passing on a broken
+deploy is noise.
 
 1. **`/health` and `/ready`.** Pass: `/health` answers `"status":"ok"` with `"version":"3.5.526"`,
    and `/ready` answers `"ready":true` with the same version. A version that is still 3.5.498 means

@@ -303,9 +303,29 @@ md5 `1f4255fd0496cc1234c645ffa9bc32e6` (3,485,443 bytes), `VERSION = "3.5.522"`,
 present. It was built by run `50001313354` on commit `9b1cfe45`. That tree still has the old row
 marker and no 523 change, which is why 523 is a separate layer.
 
-January, in one line: deploy 3.5.524 to `srv-dc8qk3avcj2c73abe080`, verify `/health`
-reports 3.5.524, roll back to 3.5.498 if it does not, and only then run the render-time checks
-that cannot run before a deploy - `/personality` as a guest, and the memory report closing line.
+January, in one line: deploy 3.5.524 to a NEW Frankfurt Free web service on image deploy
+(not to the Oregon service), verify `/health` reports 3.5.524 and `/ready` is true plus one guest
+chat turn and one codelab build, re-point `omega-ai-eg.duckdns.org` at it, keep the Oregon service
+alive as rollback for 24 hours, then delete it. Roll back to 3.5.498 if the checks fail. Only after
+the deploy, run the two render-time checks that cannot run before one - `/personality` as a guest,
+and the memory report closing line.
+
+Why the region move rides with that deploy and not before (Main 17 Dec 11:31): the app runs in
+Render Oregon and the database is in Neon Frankfurt, so every statement crosses the Atlantic. A
+new Frankfurt service is the fix, but it needs the live service's 14 environment variables and
+the account has no environment group, so the environment step is done deliberately in January,
+with Omar at a screen or with a group created then and a rollback plan. Production secrets do not
+pass through an agent to get there.
+
+Two facts from the 17 Dec dry run of that creation, so January does not rediscover them:
+- The image pulls anonymously from GHCR - the package is public - so no registry credential is
+  needed. Pin by digest, not by tag: the 3.5.498 image was
+  `ghcr.io/mrb282020-dev/omega@sha256:2d0fed54f5d140739a8df26bae3d23b201f5110684dc8123f3ad7aa0e337e501`,
+  and in January it is the 3.5.524 amd64 digest from the table above.
+- The creation form defaults the instance type to the **$7/month** plan. Free ($0, 0.1 CPU, 512 MB)
+  is on the same list and has to be selected deliberately. Image deploy itself spends no build
+  minutes; the form never asks for a repository.
+- Region is chosen on the same form: Oregon (4 existing services) or Frankfurt (1 existing service).
 
 Trap 9 addendum: `setup-buildx` now runs `with: driver: docker` (commit `9b1cfe45`). The runner
 stops pulling `moby/buildkit:buildx-stable-1` from Docker Hub, which is what killed three runs on

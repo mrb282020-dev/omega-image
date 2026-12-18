@@ -540,3 +540,47 @@ Ask «بكام خطة برو؟» as a stranger, signed out, one POST. The reply 
 not contain the transfer number. On the thirteen-hunk build it does: the first reply to a price
 question prints the number and asks for a screenshot of the transfer (see KNOWN-LIMITS). One
 request, no session, and it is the kind of thing that quietly stays broken for months.
+
+## The first patch after the deploy: the slow-request instrument (18 Dec 10:16)
+
+Queued by Main as the first patch after this image ships, together with the event-loop fix. It is
+deliberately **not** in the assembled image: the image was proved and waiting, and a diagnostic does
+not re-cut it.
+
+**What the live 498 logs showed.** The `slow_request` logger is live and it does name routes. In the
+last hour it held two lines, both `/health`, both `kind=probe`, both `store_touched=True`, one
+container:
+
+- `09:56:06` route=/health seconds=2.17
+- `10:05:31` route=/health seconds=2.01
+
+**What it did not show.** No `slow_request` line names `/ready` anywhere in the hour, although
+`/ready` is the most-hit route on the box, and no line on any route recorded anything near ten
+seconds.
+
+**Why, from the code (498, lines 7657-7686).** The middleware times `await call_next(request)` and
+logs at 2.0s or more, but probe routes share **one line a minute**, and the slot is shared between
+`/health` and `/ready`:
+
+    _probe = _path in ("/health", "/ready")
+    if _probe:
+        if _time.time() - float(_SLOW_REQ.get("probe_at") or 0.0) < 60.0:
+            return _resp            # logged nothing at all
+        _SLOW_REQ["probe_at"] = _time.time()
+
+So the 09:56:22 `/health` wait emitted nothing because the 09:56:06 line had taken the shared slot
+sixteen seconds earlier. **The instrument hid the finding.**
+
+**The 10:00:21 `/ready` wait is the positive finding.** The previous probe line was 09:56:06, more
+than four minutes earlier, so the cap was clear and still no line was written. The middleware
+measures the handler's execution only. A ten-second wall time with a fast handler means the wait was
+spent outside that measured window, before the handler or before the process. That rules out "a
+handler held the loop for ten seconds" on that request and is where the infra work goes next.
+
+**The patch.** Separate caps for `/health` and `/ready`, and log every probe over two seconds with
+the cap applied only to the access-log line rather than to the measurement.
+
+**Why it is worth a paragraph.** This is the third time this week the measuring device was the thing
+that was wrong, alongside the four "quiet hours" that were really a sampling grid, and the
+sequential capture that made a 10s store wait look like a process block. When a check says nothing
+happened, read the check before believing it.

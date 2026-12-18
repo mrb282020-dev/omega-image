@@ -584,3 +584,26 @@ the cap applied only to the access-log line rather than to the measurement.
 that was wrong, alongside the four "quiet hours" that were really a sampling grid, and the
 sequential capture that made a 10s store wait look like a process block. When a check says nothing
 happened, read the check before believing it.
+
+## What changes for a customer when Gemini's quota is spent (3.5.538, 18 Dec)
+
+Requesty is out of the chat pool because it trains on inputs: its own models API reports
+`data_used_for_training: true` for the only id that leg asked for, and its policy says the free
+plan is what it trains on. Under the rule that nothing training on inputs touches a customer's
+prompt, the leg cannot stay.
+
+**The behaviour change, in plain words.** With Requesty gone the fallback chain is shorter. When
+Gemini's project quota is spent and Groq's ids are exhausted or failing, chat now **refuses** with
+the honest line instead of answering from a weaker model. A turn that used to get a slow answer now
+gets the refusal. That is intended, and it is what to say when someone asks why the assistant
+refuses more often after this deploy. It is a change, not a regression.
+
+Two ids are also out for reasons that are not privacy: `openai/gpt-oss-20b` returns 200 with empty
+content and the text in `reasoning` (measured 11, 15 and 18 Dec), and Requesty's one free
+non-training id returns empty content under the pool's token cap, so it cannot replace the leg.
+
+**Unverified, and recorded as unverified.** z.ai's `glm-4.7-flash` and `glm-4.5-flash` publish no
+per-model training flag and z.ai's privacy page 404s. `check_pool_training.py` reports them
+UNVERIFIED rather than clean, which is why it is run without `--strict`: strict would fail the
+build on a provider that has never published the answer. The open question is z.ai's training
+policy for those two ids, and it stays open until they publish one.

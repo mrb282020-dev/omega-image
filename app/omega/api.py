@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.616"
+VERSION = "3.5.617"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -23056,13 +23056,20 @@ def _host_of(r) -> str:
     return host or str(r.get("title") or "")[:40]
 
 
+# 3.5.617 (Main 21:19): one fixed line for a price question with nothing behind it. The Mars
+# chair and the ticket question produced model-voice wordings because no deterministic answer
+# existed for a price question with no row - the model was free to refuse in its own words, and
+# a refusal in the model's voice is one prompt change away from a confident wrong number.
+_NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية.")
+
+
 def _price_guard(ans, results):
     """A price answer stands on a price source, and never on one number picked out of two."""
     rel = [r for r in (results or [])
            if any(w in " ".join(str(r.get(k) or "") for k in ("title", "url", "snippet")).lower()
                   for w in _PRICE_SRC_WORDS)]
     if results and not rel:
-        return ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية.")
+        return _NO_PRICE_ROW_LINE
     figs = [(_fig_of(str(r.get("title") or "") + " " + str(r.get("snippet") or "")),
              _host_of(r)) for r in rel[:5]]
     figs = [f for f in figs if f[0] > 0]
@@ -39862,6 +39869,17 @@ def _price_exit_refuses(resp, own_msg="", turn_price=False) -> bool:
         if (str(resp.get("tool") or "") == _FX_TOOL
                 and _FX_PROVIDER in str(resp.get("answer") or "").lower()):
             return False
+        # 3.5.617 (Main 21:19): a price question that reached the model and came back with no
+        # figure and no source is answered in the product's words. The Mars chair and the ticket
+        # question both came back as refusals in the model's own voice, and a refusal the model
+        # writes is one prompt change away from a confident wrong number. This sits above the
+        # own-service exemption on purpose: `_own_price_ask_mine` calls any unclear price ask
+        # "ours" - it read «سعر كرسي المريخ كام؟» as a question about our list - so that
+        # exemption was itself the hole. An answer that carries a figure or a date is left to
+        # the rules below, which is how the owner's dated last-price line survives.
+        if _price_word(own_msg) and not _re.search(r"[0-9\u0660-\u0669]",
+                                                   str(resp.get("answer") or "")):
+            return True
         if _own_price_ask_mine(own_msg) or _own_price_figures(resp.get("answer")):
             return False
         return bool(_dg_hit(_DG_MONEY_PATS, _dg_norm(resp.get("answer"))))
@@ -40966,7 +40984,8 @@ async def _webchat_route_inner(request: Request):
                     "unsourced price replaced at the exit %s",
                     _evt("unsourced_price", "WC037"))
                 _note_replace(resp, "price_exit")
-                resp["answer"] = _NO_SOURCE_LINE
+                resp["answer"] = (_NO_PRICE_ROW_LINE if _price_word(_own_msg)
+                                  else _NO_SOURCE_LINE)
         except Exception:  # noqa: BLE001 - a guard never fails a reply
             _guard_err("webchat:price_exit")
         # w3-02: a dead end is a sentence, not a constant. Every guard in this pass may end a

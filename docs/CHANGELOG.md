@@ -11,6 +11,40 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.617
+
+Base: 80b3dc4 (3.5.616). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**One rule, not a patch.** A price question that reaches the model and comes back with no figure
+and no source is answered by the product's own line, `_NO_PRICE_ROW_LINE`:
+«مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية.» The same constant now
+backs the existing no-relevant-source branch of `_price_guard`, so there is one string, not two.
+
+Why: on 616 the Mars-chair question «سعر كرسي المريخ كام؟» came back in the model's voice
+(«محتاج أشوف المصدر، مش هخمّن…», prompt rule 5د plus a sentence 5د forbids), and the ticket
+question produced nine different model-voice wordings. The cause was not 616 - its diff is 32
+timing lines inside `_fx_answer` - and `_price_answer` returns `''` for that phrasing, so no
+deterministic answer existed and the model was free to invent one. The exit guard's own-service
+exemption was the hole: `_own_price_ask_mine` treats any unclear price ask as "ours", so it read
+the Mars chair as a question about our price list and stood the guard down.
+
+Order in `_price_exit_refuses` is now: a card, our own row, a `price_row` turn, an fx answer that
+tags itself and names `open.er-api.com`, an answer carrying a figure or a date, and only then the
+new rule. An answer with a figure is left to the rules below it, which is how the owner's dated
+last-price line («ده آخر سعر عندي، من 10 يونيو…») survives unchanged.
+
+Verified locally on the 617 tree: `_price_exit_refuses` returns True for the Mars-chair refusal and
+for a figueless ticket refusal, False for the dated last-price line, for the fx answer with its
+tag, for «سعر البوست كام؟» → «البوست 50 جنيه.», for any answer carrying a card, and for a
+`price_row` turn; and False for a non-price question. Twelve gates GREEN
+(`run_gates.sh /tmp/t617`), `ci_guard` PASSED (31 files, urlopen 108, swallowed 469, dup 3).
+
+Live verification owed after deploy: the Mars-chair question three times with pauses, asserting
+the fixed line exactly; the ticket question three times, asserting a fixed line; and the five-turn
+series unchanged (1.7 / 1.4 / 3.8 / 2.1 / 10.3 on 615).
+
+---
+
 ## 19 December 2026 — 3.5.616
 
 Base: 3.5.615 (`b189516`). The last unexplained cost on every message.

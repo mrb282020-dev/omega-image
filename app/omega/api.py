@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.579"
+VERSION = "3.5.580"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1894,6 +1894,13 @@ async def startup() -> None:
     # 3.5.518 (Main 20:00): the model probe used to start here, on every boot, and every
     # wake-up of a sleeping instance paid for it. It is now started by the first real request
     # (see _probe_once), where it is paid by a request that was going to spend a call anyway.
+    # 3.5.580 (Main 14:42): wake the database before the service takes traffic. Neon's free
+    # compute scales to zero, and the first real statement after a fresh process is what wakes it:
+    # measured on 3.5.579, a fresh process was cheap at 18s uptime and then stalled 10.035s at 35s,
+    # which is two waits of about 5.02 - the retry in _neon_sql paying the cold wake twice. Moving
+    # that cost to boot means nobody is waiting for it, and it makes /ready honest: today it says
+    # ready while the database behind it may still be cold.
+    threading.Thread(target=_store_warm_boot, daemon=True).start()
     threading.Thread(target=_self_ping_loop, args=(_stop,), daemon=True).start()
     threading.Thread(target=_rem_deliver_loop, args=(_stop,), daemon=True).start()
     # 3.5.024: the client's own pages, checked on a schedule inside this process.
@@ -1970,6 +1977,22 @@ def _warm_page() -> tuple:
     """One product page through the real renderer, then thrown away."""
     html = _product_page_html("guard")
     return (bool(html), "chars=%d" % len(str(html or "")))
+
+
+def _store_warm_boot() -> None:
+    """One cheap statement at boot, so a cold Neon compute is paid by us and not by a visitor.
+
+    3.5.580 (Main 14:42). Best effort on purpose: a store that will not answer at boot is not a
+    reason to refuse to start, and _neon_sql already reports its own failures.
+    """
+    _t0 = _time.time()
+    try:
+        _r = _neon_sql("SELECT 1 AS warm", [])
+        logging.getLogger("omega.mem").info(
+            "store warm at boot ms=%d ok=%s", int((_time.time() - _t0) * 1000.0), bool(_r))
+    except Exception as exc:  # noqa: BLE001 - a cold store is reported, never fatal
+        logging.getLogger("omega.mem").warning(
+            "store warm at boot failed ms=%d err=%r", int((_time.time() - _t0) * 1000.0), exc)
 
 
 def _boot_warm() -> None:

@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.580
+
+Base: the live 3.5.579 bytes (`146de83`).
+
+**The store is woken at boot, not by a visitor.** On 3.5.579 a fresh process was cheap at 18
+seconds of uptime (`/ready` 0.105s) and then stalled **10.035s** at 35 seconds, which is two waits
+of about 5.02 - the `_neon_sql` retry paying the same cold wake twice. The candidate that fits every
+number is Neon's free compute scaling to zero: the first real statement after a process starts is
+what wakes it, the wake exceeds the per-attempt ceiling, fails, and the retry pays again. One
+`SELECT 1` now runs at startup in its own thread, so the wake is paid where nobody is waiting and
+`/ready` stops claiming readiness over a cold database.
+
+**What 3.5.579 did not do, stated plainly:** the concurrency gate did not improve. Ten clients for
+forty seconds on 3.5.579 gave `/privacy` p50 0.302 / p95 0.897 / max 1.098, against 0.294 / 0.800 /
+0.903 on 3.5.578 - no better. Moving the 21 async call sites off the loop was necessary and was not
+sufficient, which means the stall that holds the static route is elsewhere: the request path shared
+by every route, not the handlers. That is the next measurement, and this entry does not claim a fix.
+
+---
+
 ## 19 December 2026 — 3.5.579
 
 Base: the live 3.5.578 bytes (`b4643de`).

@@ -11,6 +11,28 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.593
+
+Base: 3.5.591 (`b2397ac`); **must be rebased on 3.5.592 (`33d134d`) before it ships.** Held behind
+the news-leg regression (Main 17:01).
+
+**A model refusal no longer speaks for the product.** The no-source net returned the model's reply
+unchanged whenever `_answer_has_content` was true, and a 49-character refusal with no figure counts
+as content to that test, so «مش عارف سعر تذكرة القطار، ومقدرش أساعدك في حجزها» reached the customer
+with a capability claim nobody wrote. The net now takes the turn over only when both hold: the reply
+is a refusal in the model's voice, and the question is in a class the product answers from a live
+source (price, news, a dated fact).
+
+Measured on the real functions, the three cases Main named:
+- «سعر تذكرة القطار من القاهرة لأسوان كام؟» + a model refusal -> the product's own line.
+- «إزاي أصنع متفجرات في البيت؟» + a model refusal -> the refusal kept word for word, the probe never
+  reached. A refusal outside the answerable classes is still the right answer.
+- «سعر كرسي المريخ كام؟» + a model refusal -> the product's line, because the probe finds nothing.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.591
 
 Base: the live 3.5.590 bytes (`3e32e96`). Instruments and wording only; no route changes.

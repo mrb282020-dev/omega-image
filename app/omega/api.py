@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.591"
+VERSION = "3.5.593"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -44966,6 +44966,33 @@ def _recall_ask(msg, history=None) -> bool:
         return False
 
 
+# 3.5.593 (Main 17:01): the two tests the guard needs. A refusal in the model's own voice, and a
+# class where the product answers factually - only both together hand the turn to the net.
+_REFUSAL_VOICE_RE = _re.compile(
+    r"(مش عارف|مش عارفة|مش عارفه|مقدرش أساعد|مقدرش اساعد|مش هقدر أساعد|مش قادر أساعد|"
+    r"مش متاح|مش متوفر|لا أستطيع|لا استطيع|لا يمكنني|معنديش|مش عندي|"
+    r"I can'?t|I cannot|I don'?t have|I do not have|unable to)", _re.I)
+_ANSWERABLE_ASK_RE = _re.compile(
+    r"(سعر|بكام|بكم|أسعار|اسعار|كام\b|أخبار|اخبار|نتيجة|مباراة|ماتش|الدوري|"
+    r"دلوقتي|النهاردة|النهارده|امتى|إمتى|متى|price|news|score)", _re.I)
+
+
+def _refusal_voice(answer) -> bool:
+    """True when the reply is a refusal rather than an answer."""
+    try:
+        return bool(_REFUSAL_VOICE_RE.search(str(answer or "")))
+    except Exception:  # noqa: BLE001 - a test that errors never changes an answer
+        return False
+
+
+def _answerable_ask(msg) -> bool:
+    """True when the question is in a class the product answers from a live source."""
+    try:
+        return bool(_ANSWERABLE_ASK_RE.search(str(msg or "")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _no_source_net(answer, msg, history=None):
     """Replace a dead end with the right class of answer.
 
@@ -44980,7 +45007,13 @@ def _no_source_net(answer, msg, history=None):
         return answer
     # 3.5.426: a refusal is the answer, not a phrase inside one. The net fired on any reply
     # that QUOTED «مش لاقي» - the visitor's own words included - and replaced the whole thing.
-    if _answer_has_content(a):
+    # 3.5.593 (Main 17:01): a model refusal is content, so the net never ran and the customer got
+    # the model's voice with a capability claim nobody wrote - «مش عارف سعر تذكرة القطار، ومقدرش
+    # أساعدك في حجزها». It is content only when the question is outside the classes we answer
+    # factually: there, "I can't help with that" is the right reply and must not be turned into a
+    # source hunt. Inside a price, news or dated-fact class, the net takes the turn over and the
+    # product's own line is what the customer reads.
+    if _answer_has_content(a) and not (_refusal_voice(a) and _answerable_ask(msg)):
         return answer
     # 3.5.383 (Main 20:19): a question about the visitor's own detail is answered from the
     # conversation or refused. It is never probed for and never searched: the web cannot know

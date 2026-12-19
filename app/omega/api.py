@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.557"
+VERSION = "3.5.558"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -20993,6 +20993,17 @@ def _map_first_answer(msg):
                 return None, []
         except Exception:  # noqa: BLE001 - the map never fails a turn
             pass
+        # 3.5.561 (Main 09:46): a build ask is not a factual question, so the map has nothing to
+        # say about it. It was answering a fact-bearing brief as an "official" question 99 lines
+        # before the builder bridge ran, with SM002 «official question refused: no source» - so the
+        # build never started and the customer was refused for asking us to make a page from the
+        # facts he had just supplied. Stands down the way SM005 does for a currency word inside a
+        # club name; the map's own precedence is untouched for every other kind of turn.
+        if _BUILD_ASK.search(str(msg or "")):
+            logging.getLogger("omega.core").info(
+                "source map stood down: the turn is a build %s",
+                _evt("sourcemap", "SM006"))
+            return None, []
         kind = _SM.classify(msg)
         # 3.5.448 (Main 09:39): «ريال مدريد» is a club, not the Saudi riyal. The map classified
         # «نتيجة مباراة ريال مدريد امبارح» as fx, so the central bank's table answered a
@@ -40914,7 +40925,14 @@ def _dg_guard(question, answer, has_source=False, history=None):
         if not dropped:
             return a
         body = " ".join(x.strip() for x in kept if x.strip())
-        return (body + "\n\n" + _DG_LINE).strip() if body.strip() else _DG_LINE
+        # 3.5.559 (Main 09:40): the line says "I have no information", so it is for a turn that
+        # has none. A turn that lost one unsupported date still has an answer, and putting the
+        # line under it makes the product contradict itself in the same breath - advice, then a
+        # refusal, four asks out of four on the live endpoint on 3.5.557. This guard appends to a
+        # body it did not write, so the line lands wherever that body ended: in three of the four
+        # it arrived as list item «5. معنديش المعلومة دي من مصدر أثق فيه», which the customer reads
+        # as the last piece of advice. The drop itself is unchanged; only the sentence after it.
+        return body.strip() if body.strip() else _DG_LINE
     except Exception:  # noqa: BLE001 - a guard that fails must never eat a reply
         try:
             _guard_err("date_guard")
@@ -48927,7 +48945,12 @@ _REFUSAL_STEMS = ("وصلت لحد الاستخدام المسموح", "وصلت
                   "مش قادر أعمل ده من هنا", "مش معايا أسعار الخدمات دي",
                   # 3.5.495 (Main 13:56): the refusal the product writes itself was not in
                   # this list, so the guards that read it treated a refusal as an answer.
-                  "محتاج أشوف المصدر", "مش هخمّن")
+                  "محتاج أشوف المصدر", "مش هخمّن",
+                  # 3.5.561 (Main 09:46): the price path's own refusal, measured live on 557 -
+                  # «المعلومات المتاحة عندي حاليا بخصوص الآيفون قديمة ومحدودة. الباقي مش لاقي له
+                  # مصدر أقدر أأكده.» - was not in this list, so `_is_refusal_text` said False and
+                  # every guard that skips a refusal stamped it instead.
+                  "مش لاقي له مصدر", "المعلومات المتاحة عندي", "الباقي مش لاقي")
 
 
 _REFUSAL_HEAD = _re.compile(

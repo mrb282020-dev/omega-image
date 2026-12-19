@@ -16,7 +16,7 @@
  "swallow": {
   "omega/adapters/whatsapp.py": 1,
   "omega/agent.py": 1,
-  "omega/api.py": 441,
+  "omega/api.py": 440,
   "omega/db.py": 1,
   "omega/lw/leakwatch.py": 2,
   "omega/lw/omega_api.py": 1,
@@ -29,12 +29,12 @@
   "omega/tools.py": 1
  },
  "totals": {
-  "swallow": 471,
-  "urlopen": 109
+  "swallow": 470,
+  "urlopen": 108
  },
  "urlopen": {
   "omega/adapters/whatsapp.py": 1,
-  "omega/api.py": 93,
+  "omega/api.py": 92,
   "omega/keepalive.py": 1,
   "omega/lw/leakwatch.py": 2,
   "omega/lw/omega_api.py": 2,

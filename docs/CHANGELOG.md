@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.583
+
+Base: the live 3.5.582 bytes (`2a225f6`).
+
+**A loop-lag watchdog, so the freeze can be named rather than inferred.** An async task sleeps
+100ms and records how much longer it actually took; when the lag crosses 50ms it logs the lag, the
+last route the middleware saw, and how long ago that route started. `/health`'s owner body carries
+`loop_lag` (worst seconds, count).
+
+Why: on 3.5.582, ten clients for twenty-five seconds on `/privacy` gave a client total p50 0.211s
+while `x-omega-ms` said **0.096s inside the app** - and the same page alone is 1ms in-app. So roughly
+half the wait is outside the app and the other half is the app holding a trivial handler for a tenth
+of a second. That is the event loop being blocked, and a watchdog says for how long and, as far as
+one field can, while what.
+
+**Not claimed:** nothing is fixed. The two hypotheses before this - the store retry and the
+off-loop call sites - were tested and failed their gates, and both are recorded as failed.
+
+---
+
 ## 19 December 2026 — 3.5.582
 
 Base: the live 3.5.581 bytes (`1073aa7`).

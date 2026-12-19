@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.582"
+VERSION = "3.5.583"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1901,6 +1901,12 @@ async def startup() -> None:
     # that cost to boot means nobody is waiting for it, and it makes /ready honest: today it says
     # ready while the database behind it may still be cold.
     threading.Thread(target=_store_warm_boot, daemon=True).start()
+    # 3.5.583: the loop-lag watchdog runs on the loop itself, not in a thread.
+    try:
+        import asyncio as _aio_start  # noqa: PLC0415
+        _aio_start.get_running_loop().create_task(_loop_lag_watch())
+    except Exception as _lexc:  # noqa: BLE001 - no loop, no watchdog, and the app still serves
+        logging.getLogger("omega.loop").warning("loop lag watchdog not started %r", _lexc)
     threading.Thread(target=_self_ping_loop, args=(_stop,), daemon=True).start()
     threading.Thread(target=_rem_deliver_loop, args=(_stop,), daemon=True).start()
     # 3.5.024: the client's own pages, checked on a schedule inside this process.
@@ -8496,6 +8502,36 @@ _SLOW_REQ = {"probe_at": 0.0}
 _BOOT_T0 = {"at": 0.0}
 
 
+# 3.5.583 (Main 15:10): a loop-lag watchdog. Under ten clients a static page spends about 96ms
+# inside the app while its handler is trivial, so the event loop is being held - this says for how
+# long and, as far as a single "what was running" can, by what. Diagnostics only: nothing here
+# changes a request.
+_LOOP_LAG = {"worst": 0.0, "at": 0.0, "n": 0}
+_CUR_ROUTE = {"path": "", "since": 0.0}
+
+
+async def _loop_lag_watch() -> None:
+    import asyncio as _aio  # noqa: PLC0415
+    _log = logging.getLogger("omega.loop")
+    while True:
+        try:
+            _t0 = _time.time()
+            await _aio.sleep(0.1)
+            _lag = (_time.time() - _t0) - 0.1
+            if _lag > 0.05:
+                _LOOP_LAG["worst"] = max(float(_LOOP_LAG.get("worst") or 0.0), _lag)
+                _LOOP_LAG["at"] = _time.time()
+                _LOOP_LAG["n"] = int(_LOOP_LAG.get("n") or 0) + 1
+                _log.warning("loop lag %.3fs last_route=%s age_ms=%d count=%d",
+                             _lag, _CUR_ROUTE.get("path") or "-",
+                             int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0),
+                             int(_LOOP_LAG.get("n") or 0))
+        except _aio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a watchdog that dies is worse than a slow loop
+            _log.info("loop lag watchdog skipped %r", exc)
+
+
 @app.middleware("http")
 async def _slow_request_log(request, call_next):
     """3.5.489 (Main 12:23): any request over two seconds logs its route, its duration and
@@ -8511,6 +8547,11 @@ async def _slow_request_log(request, call_next):
     """
     _t0 = _time.time()
     _ops0 = int(_STORE_DIAG.get("ops") or 0)
+    try:
+        _CUR_ROUTE["path"] = str(getattr(request.url, "path", "") or "")
+        _CUR_ROUTE["since"] = _t0
+    except Exception as _cexc:  # noqa: BLE001 - a diagnostic never fails a request
+        logging.getLogger("omega.loop").info("route marker skipped %r", _cexc)
     _resp = await call_next(request)
     _dt = _time.time() - _t0
     # 3.5.582 (Main 15:00): say how long the app itself took, on every response, so the queue can
@@ -8575,6 +8616,10 @@ def health(request: Request):
             # 3.5.518 (Main 20:00): when this process started. Not a boot counter - one field, so
             # "how often does this thing boot" is one curl instead of a log-reading exercise.
             "started_at": _PROCESS_STARTED_ISO,
+            # 3.5.583: the worst event-loop lag this process has seen, and how many times it
+            # crossed 50ms. Owner-only (this dict is the owner body).
+            "loop_lag": {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
+                         "count": int(_LOOP_LAG.get("n") or 0)},
             # 3.5.574: which process answered. Counted from outside, never derived from the host.
             "process_id": _PROCESS_ID,
             "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N,

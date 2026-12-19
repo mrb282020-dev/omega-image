@@ -11,6 +11,27 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.599
+
+Base: 3.5.598 (`99d2fe4`). Instruments keep the worst case, not the latest.
+
+**The ring keeps the eight largest blocks, and `blocked_requests` keeps the sixteen largest.** A
+10.038-second block at 17:56:45 was pushed out of `last8` by a burst of smaller ones within five
+seconds, so the only surviving trace was `worst 10.045` - which carries no route, no task and no
+in-app time. Evicting by recency threw away exactly the evidence the ring was built to keep. Each
+entry now carries `at` as well, so a reader can see how old the worst block is.
+
+**The ratio that closed the investigation, measured on 3.5.598:** ten concurrent chat turns, wall
+39.6s, CPU consumed 1.51s (user 1.19 + sys 0.32), so **0.038 cores during the burst against 0.081 at
+rest**. Lower under load than at rest is a throttled process, not a slow path. Five hypotheses died
+before this one - DNS, the store lock, a task timer, synchronous HTTP, and the GIL (a real 240KB news
+page parses in 6ms with a 17ms worst loop gap on the loop or in a thread). The free instance has
+roughly a tenth of a core, and at that size the product serves single-digit concurrent conversations.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.598
 
 Base: 3.5.597 (`3a25026`). Measurement only, plus 597's field removal.

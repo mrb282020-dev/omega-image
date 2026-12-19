@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.598"
+VERSION = "3.5.599"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8710,7 +8710,7 @@ async def _loop_lag_watch() -> None:
                               "task": _task_name_now(24),
                               "route": _route_now,
                               "paths": _paths,
-                              "age_ms": _in_app})
+                              "age_ms": _in_app, "at": int(_time.time())})
                 # 3.5.597 (Main 17:35): `in_app_ms` was removed from the ring. It carried the
                 # same number as age_ms under a name that claimed to be a different measurement -
                 # a plausible-looking lie, and the worst kind, because the next reader trusts it.
@@ -8719,7 +8719,13 @@ async def _loop_lag_watch() -> None:
                 # the request finishes, and that is where blocked_requests carries it.
                 if _n_flight:
                     _CUR_ROUTE["hit"] = round(max(float(_CUR_ROUTE.get("hit") or 0.0), _lag), 3)
-                _LOOP_LAG["last8"] = _ring[-8:]
+                # 3.5.599 (Main 17:57): keep the eight LARGEST blocks in the window, not the
+                # eight most recent. A 10.038s block at 17:56:45 was pushed out by a burst of
+                # smaller ones within five seconds, so the only surviving trace was `worst`,
+                # which carries no route, no task and no in-app time. The ring exists to explain
+                # the worst case; evicting it by recency throws away the evidence it was built for.
+                _ring.sort(key=lambda _e: float(_e.get("lag") or 0.0), reverse=True)
+                _LOOP_LAG["last8"] = _ring[:8]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
                 _LOOP_LAG["marks"] = _marks[-200:]
@@ -8777,7 +8783,10 @@ async def _slow_request_log(request, call_next):
             _rb.append({"route": str(getattr(request.url, "path", "") or "")[:40],
                         "in_app_ms": int(_dt * 1000.0), "lag": round(_hit, 3),
                         "at": int(_time.time())})
-            _STORE_DIAG["req_blocks"] = _rb[-8:]
+            # 3.5.599 (Main 17:57): the same rule. A burst of small blocked requests must not
+            # evict the one that took ten seconds.
+            _rb.sort(key=lambda _e: float(_e.get("lag") or 0.0), reverse=True)
+            _STORE_DIAG["req_blocks"] = _rb[:16]
     except Exception as _rbe:  # noqa: BLE001 - a diagnostic never fails a response
         logging.getLogger("omega.loop").info("req block record skipped %r", _rbe)
     # 3.5.582 (Main 15:00): say how long the app itself took, on every response, so the queue can
@@ -8930,7 +8939,7 @@ def health(request: Request):
                              # 3.5.588 (Main 16:11): the queue itself, not only its failure.
                              # 3.5.592 (Main 16:55): requests that contained a block, with the
                              # app's own duration, so the next one says app or proxy.
-                             "blocked_requests": list(_STORE_DIAG.get("req_blocks") or [])[-4:],
+                             "blocked_requests": list(_STORE_DIAG.get("req_blocks") or [])[:8],
                              # 3.5.598 (Main 17:53): CPU seconds against wall seconds. A ratio
                              # far below 1.0 under load means the loop is starved of CPU, not
                              # blocked - and that is the platform's cgroup limit, not our code.

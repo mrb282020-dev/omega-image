@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.572"
+VERSION = "3.5.573"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -63373,13 +63373,25 @@ def _guard_notify(client_id, chat_id, text):
         if "@" in _contact:
             _r = _auth_send_mail(_contact, "صفحتك اتغيرت — %s" % (str(_o.get("name") or "OMEGA AI")),
                                  _body)
-            _sent = "email:%s" % ("ok" if (_r or {}).get("ok") else (_r or {}).get("error") or "failed")
+            # 3.5.573 (Main 12:47): three states, not two. The log provider answers ok=True
+            # because it wrote the message to our own log - it did not reach the customer. A
+            # record that says "email:ok" for that is the same defect as a green build with the
+            # wrong version: it reports success for something that did not happen, and the shop
+            # owner learns his page changed from a customer instead of from us.
+            _prov = str((_r or {}).get("provider") or "").strip().lower()
+            if not (_r or {}).get("ok"):
+                _sent = "email:%s" % (str((_r or {}).get("error") or "failed")[:40])
+            elif _prov in ("brevo", "smtp", "mailjet"):
+                _sent = "email:ok"
+            else:
+                _sent = "email:%s" % (_prov or "unknown")
         else:
             # A phone number and no approved WhatsApp template: the honest answer is that nothing
             # was delivered to him yet, not that it was. The owner gets the same text and relays it.
             _sent = "no_address"
         _o["last_alert_at"] = int(_time.time())
         _o["last_alert_via"] = _sent
+        _o["last_alert_ok"] = _sent in ("email:ok",)
         _guard_order_put(_o)
         try:
             logging.getLogger("omega.guard").info("guard alert order=%s via=%s", _oid, _sent)

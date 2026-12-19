@@ -11,6 +11,38 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.573
+
+Base: the live 3.5.572 bytes (`7a671a6`). One defect, found by asking the right question about the
+record.
+
+**The alert record reported success for a message that was never sent.** `_auth_send_mail` returns
+`{"ok": True, "provider": "log"}` when no real sender is configured — it wrote the message to our own
+log. `_guard_notify` recorded `email:ok` for that, so the order said the customer had been told when
+nobody had. Same shape as a green build carrying the wrong version: a record reporting an outcome
+that did not happen.
+
+Now four states, measured:
+
+| what happened | `last_alert_via` | `last_alert_ok` |
+|---|---|---|
+| a real sender delivered it (brevo/smtp/mailjet) | `email:ok` | true |
+| the log provider only wrote it to our log | `email:log` | false |
+| mail is switched off | `email:mail_disabled` | false |
+| the provider refused (e.g. capped) | `email:mail_capped` | false |
+| a phone number, no approved template | `no_address` | false |
+
+Also recorded: `/health` deliberately answers a stranger with five fields — status, service, version
+and the two style fields — so `started_at` is not visible publicly. That is a privacy rule, not a
+defect, and it means a public reader cannot tell two instances apart by that field; `/ready` carries
+`started_at` because 572 added it for attribution, which is a deliberate inconsistency to revisit if
+the owner decides the start time is his alone.
+
+Verified locally: the four send outcomes above, each driven through `_guard_notify` with a stubbed
+sender, plus builder's funnel probe PASS and `run_gates.sh` GREEN.
+
+---
+
 ## 19 December 2026 — 3.5.572
 
 Base: the live 3.5.571 bytes (`0bc70ea`). K-023: the guard alert reaches the customer, and `/ready`

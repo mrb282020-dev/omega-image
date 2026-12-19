@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.574"
+VERSION = "3.5.575"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8118,6 +8118,11 @@ def api_jobs(request: Request):
     return j.list(cid)
 
 
+def _jobs_chat_id_reserved(chat_id: str) -> bool:
+    """True for the chat ids the guard alert path owns. Only the admin route may create those."""
+    return str(chat_id or "").strip().lower().startswith("guard:")
+
+
 @app.post("/api/jobs")
 async def api_jobs_post(request: Request):
     j = _jobs_obj()
@@ -8142,6 +8147,14 @@ async def api_jobs_post(request: Request):
         return {"ok": False, "error": "bad_request"}
     action = str(body.get("action") or "")
     chat_id = str(body.get("chat_id") or "web")[:80]
+    # 3.5.575 (Main 13:13): a job may not name an order it does not belong to. The guard notify
+    # hook reads `guard:<order id>` out of this string and this route took the string from the
+    # client, so any signed-in account could make the product send its own "your page changed"
+    # alert - our text, our sender, our domain - to a paying customer's address about a page he
+    # never bought a watch on. Measured live on 574: a free test account created such a job and
+    # the alert path accepted it. The guard's own jobs come from the admin-key route, not here.
+    if _jobs_chat_id_reserved(chat_id):
+        return {"ok": False, "error": "chat_id_not_allowed"}
     if action == "cancel":
         return j.cancel(cid, str(body.get("job_id") or ""))
     if action == "list":

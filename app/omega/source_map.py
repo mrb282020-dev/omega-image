@@ -32,6 +32,12 @@ KINDS = {
     "mobile": "phone and device prices in Egypt",
     "match": "football results and fixtures",
     "official": "opening hours, addresses, official notices",
+    # 3.5.575 (Main 13:13): cars and fuel had no entry at all, so every «سعر» question about
+    # them was classified as a phone price and sent to a phone-price site. Measured on 574:
+    # four kinds of price question all refused with the same sentence, and the car and fuel ones
+    # refused in 3.6s and 2.8s - too fast to be a search that failed.
+    "car": "car prices in Egypt",
+    "fuel": "fuel prices in Egypt",
     "any": "anything the map does not name",
 }
 
@@ -359,6 +365,8 @@ ROUTES = {
     "mobile": [("phones7", _mobile), ("any", _any)],
     "match": [("filgoal", _match), ("bing-rss", _match_fallback)],
     "official": [("official", _official), ("any", _any)],
+    "car": [("bing-rss", _any)],
+    "fuel": [("bing-rss", _any)],
     "any": [("bing-rss", _any)],
 }
 
@@ -386,6 +394,11 @@ def fetch(kind, q, n=5):
                      int((time.time() - t0) * 1000))
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
+    # 3.5.575 (Main 13:13): one line that says the whole route was walked. Without it a refusal
+    # could not be told apart from a routing miss, which is why this ticket sat open for days:
+    # the same sentence answered both.
+    LOG.info("sourcemap %s exhausted sources=%s rows=0 ms=%d q=%r", kind,
+             [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
     return []
 
 
@@ -404,6 +417,14 @@ def classify(msg):
         return "official"
     if re.search(r"ماتش|مباراة|مباراه|نتيجة|الدوري|ملعب", m):
         return "match"
+    # 3.5.575: a price question is not a phone question. Fuel and cars are named before the
+    # generic price rule, because that rule sent every «سعر …» to the phone-price entry.
+    if re.search(r"بنزين|سولار|مازوت|ديزل|وقود|كيروسين|petrol|diesel|gasoline", m):
+        return "fuel"
+    if re.search(r"عربي(ة|ه)|سيار(ة|ه)|سيارات|تويوتا|كورولا|هيونداي|كيا|نيسان|ميتسوبيشي|"
+                 r"شيفروليه|فيات|رينو|سكودا|سوزوكي|مازدا|هوندا|مرسيدس|بي ?إم|bmw|لادا|موديل|"
+                 r"شيري|بي واي دي|byd|mg|جيلي", m):
+        return "car"
     if re.search(r"سعر|بكام|أسعار|اسعار", m):
         return "mobile"
     if re.search(r"أخبار|اخبار|آخر الأخبار|جديد", m):

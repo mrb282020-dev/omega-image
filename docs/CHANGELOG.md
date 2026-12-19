@@ -11,6 +11,43 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.575
+
+Base: the live 3.5.574 bytes (`229992f`).
+
+**A job could name an order it did not own, and the product would send that order's alert.**
+`POST /api/jobs` read `chat_id` from the request body and passed it straight to
+`background_job_create`; the guard notify hook treats any chat id beginning `guard:` as an order id
+and mails that order's contact. Measured live on 3.5.574: a free test account created a job with
+`chat_id: "guard:<an order id it did not own>"` and the alert path accepted it - our text, our
+sender, our domain, to a paying customer's address, about a page he never bought a watch on, and
+the reply it invites comes to us. The route now refuses a reserved chat id (`chat_id_not_allowed`).
+The guard's own jobs are created by the admin-key route and do not pass through here, so nothing
+legitimate needed the prefix. Gated: the reserved id refused, the same id with case and spaces
+refused, `web` and `guard-orders` still allowed.
+
+**Every price question was a phone question.** `classify()` sent any message containing
+`سعر / بكام / أسعار` to `mobile`, the phone-and-device entry, whatever the price was for - a car
+model or a litre of petrol looked up on a phone-price site. Measured on 3.5.574, four kinds of
+price question refused with the same sentence, and the car and fuel ones refused in 3.6s and 2.8s:
+too fast to be a search that failed. `car` and `fuel` are now named before the generic price rule,
+each with its own entry in the map.
+
+**What this build does not claim.** Whether a car or fuel question now returns a priced row is
+measured after deploy with a probe we did not write, and the result is reported with its numbers -
+it is not asserted here. The source each new kind has is the RSS fallback: the car listing sites
+tested answered 403 (hatla2ee, motory, carswitch), Bing's RSS endpoint answered 200 with an empty
+feed, and Google News rows are redirect wrappers returning 14 characters, so an article body cannot
+be read through them. Until a source returns a figure the honest line stays: **cars and fuel are
+routed correctly and still refuse; rent, appliances, furniture, tickets and travel still route to a
+phone-price site and refuse.**
+
+**A refusal now says what happened, in the log.** When a route is walked and returns nothing, one
+line names the kind, the sources tried, the milliseconds and the question. Before this, a routing
+miss and an empty result produced the same customer sentence and the same silence.
+
+---
+
 ## 19 December 2026 — 3.5.574
 
 Base: the live 3.5.573 bytes (`967dbf2`).

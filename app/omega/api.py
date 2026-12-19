@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.559"
+VERSION = "3.5.560"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -48982,7 +48982,10 @@ _REFUSAL_STEMS = ("وصلت لحد الاستخدام المسموح", "وصلت
                   # «المعلومات المتاحة عندي حاليا بخصوص الآيفون قديمة ومحدودة. الباقي مش لاقي له
                   # مصدر أقدر أأكده.» - was not in this list, so `_is_refusal_text` said False and
                   # every guard that skips a refusal stamped it instead.
-                  "مش لاقي له مصدر", "المعلومات المتاحة عندي", "الباقي مش لاقي")
+                  # 3.5.560 (Main 19 Dec 10:19): the stem was «المعلومات المتاحة عندي» and
+                  # the product writes «المعلومات اللي عندي». A stem that can never match reads
+                  # like a covered case and covers nothing.
+                  "مش لاقي له مصدر", "المعلومات اللي عندي", "الباقي مش لاقي")
 
 
 _REFUSAL_HEAD = _re.compile(
@@ -54960,7 +54963,19 @@ def _cl_render(c) -> str:
         pass
     cta = _cl_txt(c.get("cta"), 28) or "اتصل بينا"
     # 3.4.565 (Main 05:40): a placeholder number printed as if real is worse than no number.
-    if phone and _cl_placeholder_phone(phone):
+    # 3.5.560 (Main 19 Dec 10:19): that rule is about a number the model invented. Measured on
+    # 3.5.559, a brief carrying «تليفون 01001234567» had its own number dropped as a placeholder
+    # (the digits contain «1234567»), the page was measured without a tel: link, and the client
+    # was asked for the phone he had just typed. Digits the brief itself carries are not a
+    # placeholder - they are the client's words, and the rule below no longer touches them.
+    _brief_phone = False
+    try:
+        _pr_d = "".join(ch for ch in str(c.get("_prompt") or "") if ch.isdigit())
+        _ph_d = "".join(ch for ch in str(phone or "") if ch.isdigit())
+        _brief_phone = bool(_ph_d) and _ph_d in _pr_d
+    except Exception:  # noqa: BLE001 - an unreadable brief keeps the rule as it was
+        _brief_phone = False
+    if phone and _cl_placeholder_phone(phone) and not _brief_phone:
         phone = ""
     tel_href = ""
     if phone:
@@ -56805,6 +56820,33 @@ def _cl_apply_spec(content: dict, spec) -> dict:
     return content
 
 
+def _cl_apply_brief(content, prompt) -> dict:
+    """The brief's own facts land on the page, read by the extractors that already exist.
+
+    3.5.560 (Main 19 Dec 10:19): the model writes the prose; the facts it leaves out are the
+    client's own words, so they are read back out of the brief by `_cl_from_brief`'s readers -
+    the same phone regex, the same hours reader, the same place and item readers. Nothing new is
+    parsed here, so a value that cannot be read stays missing and the page goes without it.
+
+    Where the brief and the model both carry a phone, the brief's wins: a model that returns a
+    plausible different number is the failure this whole morning was about.
+    """
+    try:
+        c = content if isinstance(content, dict) else {}
+        _b = _cl_from_brief(prompt)
+        if _b.get("phone"):
+            c["phone"] = _b["phone"]
+        for _k in ("hours", "address"):
+            if not str(c.get(_k) or "").strip() and _b.get(_k):
+                c[_k] = _b[_k]
+        if not (c.get("sections") or []) and _b.get("sections"):
+            c["sections"] = _b["sections"]
+        return c
+    except Exception:  # noqa: BLE001 - the model's own page is better than no page
+        _guard_err("codelab:brief_facts")
+        return content
+
+
 def _cl_build_page(prompt, spec=None, cid=""):
     """The whole build, off the request path. Returns the result dict for the job.
 
@@ -56880,6 +56922,7 @@ def _cl_build_page(prompt, spec=None, cid=""):
                 "page refused: wrong language want=%s got=%s", _lang, _got)
             return {"ok": False, "error": "wrong_language"}
         content = _cl_guard_content(_c2, prompt)
+    content = _cl_apply_brief(content, prompt)
     content = _cl_apply_spec(content, spec)
     # 3.4.906: a tagline cut from the brief is the brief on the page. The spec prompt carries
     # instructions, and one of them came out as the line under the title, so it goes.

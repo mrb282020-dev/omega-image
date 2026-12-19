@@ -41,6 +41,23 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}
             ghcr.io/${{ github.repository_owner }}/omega:sha-${{ github.sha }}
+            # 3.5.560 (Main 10:20): the moving tag the service follows, so a merge reaches him
+            # without a hand on Render's settings. The version tag above stays the rollback target.
+            ghcr.io/${{ github.repository_owner }}/omega:latest
+
+      # 3.5.560 (Main 10:20): the last mile. Render follows :latest and deploys when that tag
+      # changes; without this call a merge builds an image nobody serves. It runs only on a push
+      # to main, never on a branch or a manual dispatch, so two builds close together cannot
+      # deploy each other's images. /health is the arbiter, not this step's exit code.
+      - name: deploy to Render
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          set -eux
+          test -n "$HOOK"
+          curl -fsS --max-time 30 "$HOOK" -o /tmp/render-deploy.json
+          cat /tmp/render-deploy.json
 
   life:
     runs-on: ubuntu-latest

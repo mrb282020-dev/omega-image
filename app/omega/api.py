@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.575"
+VERSION = "3.5.576"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -17424,6 +17424,11 @@ def _studio_step(run: dict, index: int, action: str, args: dict, who: str,
             _audit("step.repeated", subject=str(run.get("sub") or ""),
                    detail={"run": rid, "step": int(index), "action": decl["action"],
                            "reason": "already_ran"})
+            # 3.5.576 (Main 13:23): this branch returned without saving, so on reload the step
+            # read "done" with no reason under it and only the log line survived - a human was
+            # told a repeat happened and never why. The double-spend is what this log exists to
+            # expose, so the reason has to survive the page.
+            _studio_save(run)
             return run
         approved_fp = str(st.get("approved_fingerprint") or "")
         if not approved_fp:
@@ -17894,10 +17899,30 @@ async def studio_decide_form(request: Request):
     who = str(sess.get("email") or sub)[:120]
     if not sub:
         return RedirectResponse("/login?next=%2Fstudio", status_code=302)
+    # 3.5.576 (Main 13:23): request.form() needs python-multipart, which this image does not
+    # carry, so the form arrived empty, the step index failed to parse, and every real click on
+    # وافق bounced back to /studio with the run still waiting_approval - no error, twice
+    # reproduced. The page's only human control was dead and the JSON API was the only way
+    # through. The body is parsed here the way the secret-link route already does it, so no
+    # dependency is added to the image.
+    form = {}
     try:
-        form = await request.form()
-    except Exception:  # noqa: BLE001 - an unreadable form is a redirect, not a 500
-        form = {}
+        _raw = await request.body()
+    except Exception:  # noqa: BLE001 - an unreadable body is a redirect, not a 500
+        _raw = b""
+    _ct = str(request.headers.get("content-type") or "").lower()
+    if "application/x-www-form-urlencoded" in _ct and _raw:
+        try:
+            _q = urllib.parse.parse_qs(_raw.decode("utf-8", "replace"), keep_blank_values=True)
+            form = {k: (v[0] if v else "") for k, v in _q.items()}
+        except Exception:  # noqa: BLE001
+            form = {}
+    if not form:
+        # A multipart body is not parsed here; the JSON route is the fallback for that case.
+        try:
+            form = await request.form()
+        except Exception:  # noqa: BLE001
+            form = {}
     rid = str(form.get("id") or "")[:80]
     try:
         idx = int(form.get("step"))

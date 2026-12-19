@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.612"
+VERSION = "3.5.613"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8372,6 +8372,7 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_legtest_once, daemon=True).start()
         _thread_gap_start()  # 3.5.600: the host-starvation probe, started with the other threads
         threading.Thread(target=_boot_record, daemon=True).start()  # 3.5.601
+        threading.Thread(target=_warm_turn, daemon=True).start()  # 3.5.613
         threading.Thread(target=_storetest_once, daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
@@ -8690,6 +8691,28 @@ def _mem_state() -> dict:
         logging.getLogger("omega.loop").info("mem state skipped %r", _me)
     return {"rss_mb": round(_rss, 1) if _rss is not None else None,
             "peak_mb": round(_peak, 1) if _peak is not None else None}
+
+
+def _warm_turn() -> None:
+    """3.5.613 (Main 20:45): warm the process before a customer arrives.
+
+    The first turn on a fresh process costs 5.9 to 7.6 seconds against 4.3 on a settled one, and
+    we replaced the process every few minutes tonight, so every real visitor paid the setup. One
+    internal turn through the same handler, fired from the boot path with no network hop, so the
+    first customer lands on a process that has already served a turn. It runs in a thread after a
+    short delay: it must never delay the boot, and it must not be the thing that makes /ready slow.
+    """
+    try:
+        _time.sleep(10.0)
+        import asyncio as _aio_warm
+        _t0 = _time.time()
+        _res = _aio_warm.run(webchat(_synthetic_request(
+            "/api/webchat", json.dumps({"message": "\u0627\u0644\u0633\u0644\u0627\u0645 \u0639\u0644\u064a\u0643\u0645",
+                                        "search": False}).encode())))
+        logging.getLogger("omega.boot").info(
+            "warm turn finished in %.1fs (%s)", _time.time() - _t0, type(_res).__name__)
+    except Exception as _we:  # noqa: BLE001 - a warm-up never costs a boot
+        logging.getLogger("omega.boot").warning("warm turn failed %r", _we)
 
 
 def _boot_record() -> None:

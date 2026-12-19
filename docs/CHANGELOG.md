@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.613
+
+Base: 3.5.612 (`2dfdc1b`). We were paying for our own churn.
+
+Eleven builds tonight, one every five to eight minutes, and the first turn on a fresh process costs
+5.9 to 7.6 seconds against 4.3 on a settled one. Almost every turn a customer took landed on a cold
+process, because we replaced it every few minutes.
+
+`_warm_turn` runs one internal turn through the same handler ten seconds after boot, in a thread,
+with no network hop - the same `webchat(_synthetic_request(...))` path the web test already uses.
+The first real visitor lands on a process that has already served a turn, and the boot is not
+delayed by it.
+
+The other half is policy rather than code: one deploy per twenty minutes at most, and no deploy for
+a change already covered by a build in the same half hour.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.612
 
 Base: 3.5.611 (`aee3fc8`). The source guard, shipped alone because it is what keeps the current

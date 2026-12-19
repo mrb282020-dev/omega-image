@@ -11,6 +11,51 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.589
+
+Base: the live 3.5.588 bytes (`960c2ea`).
+
+**The price class answers now, and the row was never missing.** 588 proved the source half on the
+live route - `goods` and `fuel` both landed one priced row from google-news in under half a second -
+while the customer still got the same 72-character refusal. Reproduced locally against the real
+functions in two seconds: `_live_rows_answer` rejected the row as `relevance`, and then
+`_price_from_pages` rejected it as `news_wrapper`. So the question was never "is there a source".
+
+Four gates sat in series, and each one demanded the row restate the whole question:
+
+- `_need_hits` demanded two matching tokens from a question that has one («سعر بنزين 92 النهاردة
+  كام؟» - بنزين is the only token, 92 is a digit), so no row could ever pass.
+- The relevance test called «قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه» unrelated to
+  «سعر كنبة 3 مقعد كام؟» because it names the sofa and not the seat count.
+- `_price_row_verdict` then required every distinctive token *and* every digit in the question to
+  appear in the row, which a category price list cannot do.
+- The movement-frame test read «تكلفة تفويل 40 لترًا تصل إلى 1060 جنيه» as a change story, because
+  the words before the number were not one of the frames it knew.
+
+What changed: a requirement cannot exceed the evidence available to meet it (`need = min(2,
+tokens)`); a price row is evidence when it carries the question's head noun and a pound figure; a
+qualifier is optional only when the row is a price list that states a price; and a figure a row
+introduces as a cost is a stated price. The protections that stopped a wrong row being read as a
+price are untouched, and each was tested against the case that created it: a dollar rumour for
+«سعر ايفون كام» stays `row_foreign_price`, the gold movement story stays `row_movement_frame`, the
+Saudi pharmacy and the car-with-ten-seats rows stay `relevance`. Measured locally on the real
+functions: كنبة → 2000 جنيه, بنزين → 1060 جنيه, both with the article's own date.
+
+**`/ready` says how long the app itself spent (`ms_in_app`).** The first dated multi-second block of
+the investigation was 7.699s on `/ready`, with no task named and no store busy, ending 5.5 minutes
+into the process. A client that sees 7.7s and reads `ms_in_app` 40 waited on something in front of
+the app; one that reads 7700 was blocked in our code. One field, no new route.
+
+**A price leg cannot spend the turn in the browser door.** One google-news read spent 50.6 seconds
+in `_browser_read` during a local run. The news query now asks with a 5.0s timeout and no second
+door; a price leg that cannot answer in five seconds is a dead leg, not a stalled turn.
+
+Verified: 12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469,
+dup 3). Live state: **not deployed at the time of writing**; the deploy and the live gate on both
+customer sentences are reported to Main with the numbers they returned.
+
+---
+
 ## 19 December 2026 — 3.5.588
 
 Base: the live 3.5.587 bytes (`1d5595e`).

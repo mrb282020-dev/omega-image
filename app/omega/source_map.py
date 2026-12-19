@@ -75,16 +75,21 @@ def _browser_read(url, ms=None):
     return 0, ""
 
 
-def _get(url, ms=12.0):
+def _get(url, ms=12.0, fallback=True):
     try:
         req = urllib.request.Request(url, headers=HDRS)
         with urllib.request.urlopen(req, timeout=ms) as r:
             return r.status, r.read().decode("utf-8", "ignore")
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403, 405, 406, 409, 429, 503):
+        if exc.code in (401, 403, 405, 406, 409, 429, 503) and fallback:
             return _browser_read(url)
         raise
     except Exception:  # noqa: BLE001 - a refused or dead plain request gets the second door
+        # 3.5.589 (Main 16:28): the browser door has no budget of its own. One google-news read
+        # spent 50.6 seconds in it during a local run, and that is the whole turn's patience for
+        # a price question. A price leg asks with a short timeout and no second door.
+        if not fallback:
+            raise
         st, raw = _browser_read(url)
         if st:
             return st, raw
@@ -122,7 +127,7 @@ def _news(q, n):
     """Google News RSS: headline, link, its own date. Arabic locale."""
     u = ("https://news.google.com/rss/search?q=%s&hl=ar&gl=EG&ceid=EG:ar"
          % urllib.parse.quote(q))
-    st, raw = _get(u)
+    st, raw = _get(u, 5.0, fallback=False)
     rows = []
     for m in re.finditer(r"<item>(.*?)</item>", raw, re.S):
         b = m.group(1)

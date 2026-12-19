@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.588"
+VERSION = "3.5.589"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8428,6 +8428,12 @@ async def ready():
     """
     import asyncio as _aio  # noqa: PLC0415
 
+    # 3.5.589 (Main 16:31): the first dated multi-second block of the whole investigation was
+    # 7.699s on /ready with no task named and no store busy, and it ended 5.5 minutes into the
+    # process - so the question is whether the app was blocked for it or the client waited on
+    # something in front of the app. A client that sees 7.7s and reads ms_in_app 40 has a proxy
+    # or a paused container; one that reads 7700 has our code. One field, no new route.
+    _t_ready = _time.time()
     _why = []
     try:
         _has_dsn = bool((os.environ.get("DATABASE_URL") or "").strip())
@@ -8467,14 +8473,16 @@ async def ready():
             logging.getLogger("omega.ready").warning("not ready: %s", _txt)
         except Exception:  # noqa: BLE001
             pass
-        return JSONResponse({"ready": False, "version": VERSION, "why": _txt},
+        return JSONResponse({"ready": False, "version": VERSION, "why": _txt,
+                             "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},
                             status_code=503,
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.5.572 (Main 12:41): /health and /ready read the same VERSION constant, so they cannot
     # disagree by construction - the 12:26 divergence was two instances during a Render rollout,
     # not two sources. This field makes that attributable instead of mysterious: two answers with
     # two started_at values are two processes, and one process cannot report two versions.
-    return JSONResponse({"ready": True, "version": VERSION, "started_at": _PROCESS_STARTED_ISO},
+    return JSONResponse({"ready": True, "version": VERSION, "started_at": _PROCESS_STARTED_ISO,
+                         "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},
                         headers={"Cache-Control": "no-store, max-age=0"})
 # 3.5.306 (Main 01:06): the style rules are versioned, so an outside agent can tell they changed
 # without reading the code. _STYLE_VERSION goes up whenever a rule is added or changed, and
@@ -24367,8 +24375,14 @@ _STABLE_WORDS = ("مين", "من هو", "من هي", "who is", "who's", "who was
 def _need_hits(q) -> int:
     """How many matching hits one result needs before it counts as evidence."""
     t = str(q or "")
+    _n = len([x for x in _q_tokens(t) if not x.isdigit()])
     if any(w in t for w in _FIGURE_WORDS):
-        return 2
+        # 3.5.589 (Main 16:28): a requirement cannot exceed the evidence that can meet it.
+        # «سعر بنزين 92 النهاردة كام؟» has ONE content token - بنزين, because 92 is a digit - and
+        # a flat two-hit rule meant no row could ever pass, so the priced row that google-news
+        # returned was dropped as "relevance" and the customer heard the refusal. One content
+        # token is one hit.
+        return max(1, min(2, _n))
     if any(w in t for w in _STABLE_WORDS):
         return 1
     return 2 if len([x for x in _q_tokens(t) if not x.isdigit()]) >= 2 else 1
@@ -44521,7 +44535,11 @@ _PRICE_CHANGE_RE = _re.compile(
     r"(زياده|زيادة|ارتفاع|ارتفع|انخفاض|انخفض|تخفيض|خفض|رفع|تراجع|تراجعت|"
     r"تصل الي|يصل الي|تقترب من|يقترب من|نحو|حوالي|حوالى)")
 _PRICE_UNIT_RE = _re.compile(r"(جنيه|ج\.م|egp|ريال|درهم|دولار|\$|يورو)")
-_PRICE_FRAME_RE = _re.compile(r"([:=]|ب|بسعر)\s*$")
+# 3.5.589 (Main 16:28): a figure a row introduces as a cost IS a stated price. «تكلفة تفويل 40
+# لترًا تصل إلى 1060 جنيه» was read as a movement frame because none of the frames above fitted
+# the words before the number, so the one priced row for the fuel question was dropped.
+_PRICE_FRAME_RE = _re.compile(r"([:=]|ب|بسعر|تصل الي|تصل إلى|تكلفة|تبدا من|تبدأ من|"
+                              r"يبدا من|يبدأ من|يبلغ)\s*$")
 # Words that name the ask or the moment, never the thing: a row does not have to repeat «سعر»
 # or «دلوقتي» to be about the same product, and requiring it refused the fuel row that answers
 # well today. A place word stays: a price in Egypt is not a price anywhere.
@@ -44617,14 +44635,29 @@ def _price_row_verdict(msg, text) -> str:
             return "row_no_price_figure"
         if changed:
             return "row_priced" if any(framed for framed, _ in figs) else "row_movement_frame"
-        missing = [t for t in toks if t not in hay]
-        if missing:
-            if all(any(p in _srch_norm(t) for p in _PLACE_TOKENS) for t in missing):
+        # 3.5.589 (Main 16:28): the row has to be about the thing asked for - its head noun -
+        # and a price list for the category does not have to repeat the question's qualifiers.
+        # «سعر كنبة 3 مقعد كام؟» requires «مقعد» and the digit «3» under the old rule, so the one
+        # real row in the class, «قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه», was
+        # called row_no_product_match for naming the sofa and not the seat count. The protections
+        # that stopped a wrong row being read as a price are untouched: the head noun, a figure in
+        # the local currency, not a question, not foreign-only, and a stated price rather than a
+        # movement. A qualifier is now optional only when the row is a price list that states one.
+        _head_ok = bool(toks) and toks[0] in hay
+        _listy = bool(_re.search(r"أسعار|اسعار|قائمة|سعر", hay)) and any(f for f, _b in figs)
+        if not _head_ok:
+            if all(any(p in _srch_norm(t) for p in _PLACE_TOKENS) for t in toks):
                 return "row_place_only"
             return "row_no_product_match"
-        for d in _re.findall(r"\d[\d.,]*", q):
-            if _srch_norm(d).strip(".") not in hay:
-                return "row_no_product_match"
+        _missing = [t for t in toks[1:] if t not in hay]
+        if _missing and not _listy:
+            if all(any(p in _srch_norm(t) for p in _PLACE_TOKENS) for t in _missing):
+                return "row_place_only"
+            return "row_no_product_match"
+        if not _listy:
+            for d in _re.findall(r"\d[\d.,]*", q):
+                if _srch_norm(d).strip(".") not in hay:
+                    return "row_no_product_match"
         return "row_priced" if any(f or b for f, b in figs) else "row_no_product_match"
     except Exception:  # noqa: BLE001 - a verdict never costs a reply
         return "row_no_product_match"
@@ -44714,8 +44747,22 @@ def _live_rows_answer(msg, rows) -> str:
         # headline about a different model in dollars. A short question refuses again until the
         # question-shaped-title and foreign-currency properties are in front of it.
         if not r.get("_merchant") and (not _tk or not _result_matches(_tk, r, q=msg)):
-            _log.info("answer row rejected reason=relevance url=%s", str(r.get("url") or "")[:80])
-            continue
+            # 3.5.589 (Main 16:28): the priced row for a price question names the thing asked
+            # for and states a price; it often does not repeat the qualifier. «سعر كنبة 3 مقعد
+            # كام؟» got «قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه» - the head noun
+            # كنبة, an Egyptian-pound figure, and no مقعد, so a two-hit rule called the one real
+            # answer in the class unrelated. A price row is evidence when it carries the head
+            # noun and a pound figure. A row priced in another currency stays rejected: that is
+            # the case that reverted the earlier one-token cap, a rumour headline in dollars.
+            _hay = _srch_norm(_txt + " " + str(r.get("title") or ""))
+            _head_price = bool(_price and _tk and _tk[0] in _hay
+                               and _re.search(r"(جنيه|ج\.م)", _txt))
+            if not _head_price:
+                _log.info("answer row rejected reason=relevance url=%s",
+                          str(r.get("url") or "")[:80])
+                continue
+            _log.info("answer row accepted reason=head_price token=%s %s url=%s", _tk[0],
+                      _evt("row_head_price", "WC050"), str(r.get("url") or "")[:80])
         if _price and not _re.search(r"\d", _txt):
             _log.info("answer row rejected reason=no_digit url=%s", str(r.get("url") or "")[:80])
             continue

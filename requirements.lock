@@ -16,7 +16,7 @@
 #   today. To make that path work, add to the Dockerfile:
 #     RUN apt-get update && apt-get install -y --no-install-recommends \
 #           tesseract-ocr tesseract-ocr-ara && rm -rf /var/lib/apt/lists/*
-#   (Arabic matters here: the product answers in Egyptian Arabic.) Not done in 3.5.555
+#   (Arabic matters here: the product answers in Egyptian Arabic.) Not done in 3.5.556
 #   because this build changes how the image is assembled, not what it can do.
 #
 # Deliberately absent: pip (the base image ships it) and omega-ai==0.2.0, the old setuptools

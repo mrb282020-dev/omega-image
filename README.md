@@ -2,7 +2,7 @@
 
 The source and the build for the site at <https://omega-ai-z5fx.onrender.com>.
 
-This README describes the system that is running, at 3.5.555. It is not the v0.2 README that
+This README describes the system that is running, at 3.5.556. It is not the v0.2 README that
 used to sit in `/app` and describe a DuckDuckGo-backed SQLite assistant with a Telegram approval
 queue; that program does not exist any more, and the file describing it is gone from the image.
 
@@ -61,7 +61,7 @@ docker build -t omega:local .
   check; a hash of one file only tells you that file has not changed.
 
 **The version lives in two places and they must agree**: the first line of the `Dockerfile`
-(`# version 3.5.555`) is the image tag, and `VERSION` in `app/omega/api.py` is what the app
+(`# version 3.5.556`) is the image tag, and `VERSION` in `app/omega/api.py` is what the app
 reports on `/health`. `verify.yml` fails if they disagree. The app reporting one version while
 the tag says another cost an hour on 19 December and is not allowed again.
 

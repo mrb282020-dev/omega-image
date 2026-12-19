@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.555"
+VERSION = "3.5.556"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1659,9 +1659,14 @@ async def _security_middleware(request: Request, call_next):
         if _reissue:
             resp.set_cookie(_ANON_COOKIE, _anon_sign(_reissue), max_age=int(VISITOR_COOKIE_MAXAGE),
                             httponly=True, samesite="lax", secure=True)
+        # 3.5.419 (Main 19 Dec 09:09): the character page and its save are the first thing a
+        # stranger touches, and they minted an id the browser never took away: a tone saved
+        # with {"ok":true} was written under an id nobody kept, so the next read found the
+        # defaults. Same mint, same cookie, same row as the chat.
         if (not request.cookies.get(SESSION_COOKIE) and not request.cookies.get(_ANON_COOKIE)
                 and str(request.url.path or "") in ("/", "/chat", "/api/webchat",
-                                            "/api/webchat/stream")):
+                                            "/api/webchat/stream",
+                                            "/personality", "/api/style-pref")):
             # 3.4.441 (Main 16:23): the handler mints the visitor id when the request carries
             # none, so the very first message is counted on the same id the browser takes away.
             # Minting it here instead left the first message counted under a different key.
@@ -14627,12 +14632,13 @@ def _services_cards_html() -> str:
                        '<a class="go" href="/plans">شوف الخطط</a></div>'
                        % (_row["name"], _row["price_text"]))
             continue
-        # 3.5.418 (Main 18 Dec 09:16): the page that asks for money says what is built, in the
-        # three words the home page has used since 3.4.497. A name with no state in _SERVICES
-        # gets no chip: an unknown state is not a label.
-        out.append('<div class="card"><div class="nm">%s%s</div><div class="pr">%s</div>'
+        # 3.5.419 (Main 19 Dec 09:09): 418 put a state chip on every card here by looking the
+        # catalogue name up in _SERVICES, and those two lists share no name, so the chip could
+        # never match and the page said nothing. The block at the foot of the page says it
+        # honestly instead, from the table that has the states. No chip here.
+        out.append('<div class="card"><div class="nm">%s</div><div class="pr">%s</div>'
                    '<button class="go" data-msg="%s">اطلب دلوقتي</button></div>'
-                   % (_row["name"], _svc_chip(_row["name"]), _row["price_text"], _row["order"]))
+                   % (_row["name"], _row["price_text"], _row["order"]))
     # 3.5.418 (Main 18 Dec 09:16): the three business services were on this page twice, once as
     # the price card above with its order button and once as a second card with a «التفاصيل
     # والطلب» link. One presentation survives: the card, because it is generated from the
@@ -31642,7 +31648,8 @@ _LEDGER_SECTION = (
     '</section>')
 
 _SERVICES_PAGE_CACHE = []
-_SERVICES_PAGE = _SERVICES_TPL.replace("<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION)
+_SERVICES_PAGE = _SERVICES_TPL.replace("<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION
+                                        + _plans_unbuilt_html())
 
 
 def _services_page() -> str:
@@ -31656,7 +31663,10 @@ def _services_page() -> str:
     try:
         if _SERVICES_PAGE_CACHE:
             return _SERVICES_PAGE_CACHE[0]
-        page = _SERVICES_TPL.replace("<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION)
+        # 3.5.419: the lines that are not finished, in the same words and from the same table
+        # as the block on /plans.
+        page = _SERVICES_TPL.replace(
+            "<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION + _plans_unbuilt_html())
         _SERVICES_PAGE_CACHE.append(page)
         return page
     except Exception:  # noqa: BLE001 - a page that fails to build is the old page, not a 500
@@ -35059,12 +35069,9 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
                             _one0 = []
                         if _one0:
                             results = list(results or []) + _one0
-                            try:
-                                logging.getLogger("omega.search").info(
-                                    "news feed empty: one web attempt %s n=%d",
-                                    _evt("news_webfallback", "SE005"), len(_one0))
-                            except Exception:  # noqa: BLE001
-                                pass
+                            logging.getLogger("omega.search").info(
+                                "news feed empty: one web attempt %s n=%d",
+                                _evt("news_webfallback", "SE005"), len(_one0))
                     _base0 = _news_order(_fr0) if _fr0 else list(results or [])
                     _keep0, _drop0 = [], []
                     for _r0 in _base0:
@@ -38817,6 +38824,10 @@ async def _webchat_route_inner(request: Request):
                                                      resp.get("sources") or [])
                         if _ndrop:
                             resp["answer"] = _a2
+                            # 3.5.556 (Main 09:11): the card rule above ran before this one, so a
+                            # claim that became a refusal kept the card it no longer had a claim
+                            # for. Run it again on what the net left behind.
+                            _refusal_drops_cards(resp)
                     except Exception:  # noqa: BLE001 - a net never costs a reply
                         _guard_err("webchat:claim_source_net")
                 # 3.5.053 (Main 19:18): the cap line is a fixed string and is returned fixed,
@@ -63950,6 +63961,33 @@ def _claim_earn_source(claim, msg, dropped):
     return _honest, len(dropped)
 
 
+_URL_IN_TEXT_RE = _re.compile(r"https?://[^\s)»\"'،]+")
+
+
+def _refusal_drops_cards(resp) -> bool:
+    """A refusal never carries a source card. Returns True when cards were dropped.
+
+    3.5.051 (Main 18:06): a card beside «مش لاقي مصدر» tells the visitor we found the answer and
+    chose to hide it. 3.5.556 (Main 09:11): the same rule now runs after the claim net as well as
+    before it, because a turn that had a source and lost its claim ended up with a refusal and a
+    citation under it - the same fault from the other side.
+    """
+    try:
+        if not isinstance(resp, dict):
+            return False
+        if not _is_refusal_text(resp.get("answer")):
+            return False
+        if not (resp.get("sources") or []):
+            return False
+        _n = len(resp.get("sources") or [])
+        resp["sources"] = []
+        logging.getLogger("omega.cards").warning(
+            "refusal carried %d card(s); dropped %s", _n, _evt("refusal_cards", "WC033"))
+        return True
+    except Exception:  # noqa: BLE001 - a card rule never costs a reply
+        return False
+
+
 def _claim_source_net(answer, msg="", sources=None):
     """Drop a checkable claim no dated source backs. Returns (answer, changed_count)."""
     try:
@@ -63961,6 +63999,21 @@ def _claim_source_net(answer, msg="", sources=None):
         _srcs = [x for x in (sources or []) if isinstance(x, dict)]
         if any(_CLAIM_DATED_RE.search(str(x.get("published") or x.get("date") or "")) for x in _srcs):
             return answer, 0
+        # 3.5.556 (Main 09:11): a fact leg that cites where it came from is not an unsourced
+        # claim. The wikidata answer carries «المصدر: ويكيداتا — <url>» and the same url as a card,
+        # and this net still dropped the sentence that named the holder because the card has no
+        # published field - the visitor got «مش هأكد الاسم من غير مصدر. المصدر: ويكيداتا — <url>»,
+        # a refusal sitting on top of the source for the thing it refused. The test is the answer
+        # and the cards agreeing: a url written in the answer that the turn also holds as a card
+        # is the source, registered. A url the answer invented matches nothing and is dropped as
+        # before.
+        try:
+            _cited = {u.rstrip(".,؛)»\"'") for u in _URL_IN_TEXT_RE.findall(a)}
+            _held = {str(x.get("url") or "").strip() for x in _srcs if str(x.get("url") or "").strip()}
+            if _cited & _held:
+                return answer, 0
+        except Exception:  # noqa: BLE001 - a net never costs a reply
+            pass
         keep, dropped = [], []
         for _s in _CLAIM_SENT_RE.split(a):
             # the exemptions are per sentence, not per answer: an answer that starts with a claim
@@ -63984,7 +64037,19 @@ def _claim_source_net(answer, msg="", sources=None):
             logging.getLogger("omega.cards").warning(
                 "claim dropped to a bare source line, refusal put in front %s",
                 _evt("claim_source_only", "WC046"))
-            out = "مش هأكد الاسم من غير مصدر. " + out
+            # 3.5.556 (Main 09:11): a refusal does not carry a citation, in the body either. When
+            # the line that survived is a source the turn does not hold, it goes with the claim it
+            # was backing; the refusal stands alone.
+            try:
+                _left_urls = _URL_IN_TEXT_RE.findall(out)
+                _held2 = {str(x.get("url") or "").strip() for x in _srcs
+                          if str(x.get("url") or "").strip()}
+                if _left_urls and not ({u.rstrip(".,؛)»\"'") for u in _left_urls} & _held2):
+                    out = "مش هأكد الاسم من غير مصدر."
+                else:
+                    out = "مش هأكد الاسم من غير مصدر. " + out
+            except Exception:  # noqa: BLE001
+                out = "مش هأكد الاسم من غير مصدر. " + out
         if _visible_len(out) >= 25 and not _CLAIM_DANGLE_RE.search(out):
             logging.getLogger("omega.cards").warning(
                 "unsourced claim dropped sentences=%d left=%d %s",

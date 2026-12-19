@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.597"
+VERSION = "3.5.598"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8635,6 +8635,23 @@ def _task_wrap(name: str, fn):
     return _run
 
 
+def _cpu_state() -> dict:
+    """CPU seconds this process has used, and the ratio to wall seconds since it started."""
+    try:
+        _now = _time.time()
+        _wall = max(0.1, _now - float(_PROC_START))
+        if _resource is None or _CPU0 is None:
+            return {"user_s": None, "sys_s": None, "wall_s": round(_wall, 1), "cores": None}
+        _ru = _resource.getrusage(_resource.RUSAGE_SELF)
+        _u = float(_ru.ru_utime) - float(_CPU0.ru_utime)
+        _s2 = float(_ru.ru_stime) - float(_CPU0.ru_stime)
+        return {"user_s": round(_u, 2), "sys_s": round(_s2, 2),
+                "wall_s": round(_wall, 1), "cores": round((_u + _s2) / _wall, 3)}
+    except Exception as _ce:  # noqa: BLE001 - a reading never costs the health body
+        logging.getLogger("omega.loop").info("cpu state skipped %r", _ce)
+        return {"user_s": None, "sys_s": None, "wall_s": None, "cores": None}
+
+
 def _loop_lag_public() -> dict:
     """The lag picture as one small dict: worst since boot, total, and the last 60 seconds."""
     _now = _time.time()
@@ -8914,6 +8931,10 @@ def health(request: Request):
                              # 3.5.592 (Main 16:55): requests that contained a block, with the
                              # app's own duration, so the next one says app or proxy.
                              "blocked_requests": list(_STORE_DIAG.get("req_blocks") or [])[-4:],
+                             # 3.5.598 (Main 17:53): CPU seconds against wall seconds. A ratio
+                             # far below 1.0 under load means the loop is starved of CPU, not
+                             # blocked - and that is the platform's cgroup limit, not our code.
+                             "cpu": _cpu_state(),
                              "store_wait": {
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),
@@ -21067,6 +21088,18 @@ def _chat_legs_state(chain) -> list:
 
 
 _PROC_START = _time.time()   # 3.4.403: a fresh process is 'starting', not 'unknown'
+# 3.5.598 (Main 17:53): every fix that would have moved the worst case - DNS, the store lock, the
+# task timer, synchronous HTTP, the GIL - was tried or ruled out, and none changed it. The one
+# reading left is that the loop is not blocked but not scheduled: the free instance gets a fraction
+# of a core, and under load the process competes with itself for CPU the platform will not give it.
+# CPU seconds against wall seconds is what settles that, and it is two numbers from getrusage.
+try:
+    import resource as _resource  # noqa: PLC0415
+
+    _CPU0 = _resource.getrusage(_resource.RUSAGE_SELF)
+except Exception:  # noqa: BLE001 - a platform without getrusage reports nothing, not a zero
+    _resource = None
+    _CPU0 = None
 
 
 def _health_state_uncached() -> dict:

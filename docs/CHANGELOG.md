@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.598
+
+Base: 3.5.597 (`3a25026`). Measurement only, plus 597's field removal.
+
+**CPU seconds against wall seconds, on `/health`.** Four hypotheses about the loop stalls are dead -
+DNS, the store lock, a task timer, and synchronous HTTP plus the GIL - and the experiment that killed
+the last one is recorded here because it was cheap and decisive: a real 240,181-byte Google News RSS
+response parsed with the search leg's own regex pipeline costs 6ms of Python and produces a worst loop
+gap of 17ms whether it runs on the loop or in a thread.
+
+What is left is that the loop is not blocked, it is not being scheduled: a free instance gets a
+fraction of a core, and under concurrent chat the process competes with itself for CPU the platform
+will not give it. `cpu` on `/health` now carries `user_s`, `sys_s`, `wall_s` since the process
+started and `cores` - the ratio between them. Under load, a ratio far below 1.0 is starvation; a
+ratio near 1.0 with multi-second loop gaps would mean something else entirely.
+
+This is a measurement, not a fix. If it confirms, the consequence is commercial rather than
+technical: a free instance that starves under ten concurrent chats is a hard ceiling on simultaneous
+customers, and that is a decision for the owner, not a code change.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.597
 
 Base: 3.5.596 (`4d600c7`). One field removed.

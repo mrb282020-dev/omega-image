@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.573"
+VERSION = "3.5.574"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1285,6 +1285,12 @@ _PROBE_SKIP = ("/health", "/ready", "/selftest", "/favicon", "/static", "/omega-
 import time as _time
 _PROCESS_STARTED = _time.time()
 _PROCESS_STARTED_ISO = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime(_PROCESS_STARTED))
+# 3.5.574 (Main 12:53): one random id per process, made at boot from nothing but the RNG - not
+# the host, not the account, not the environment. Two live processes can then be counted from
+# outside, which is how a rollout overlap is told from steady state, and a draining instance
+# serving the old version is visible instead of being guessed at from a routing header. Main's
+# decision: Render's instance count is not a secret worth protecting, a stale instance is.
+_PROCESS_ID = "p_" + secrets.token_hex(4)
 
 
 def _probe_once() -> None:
@@ -8502,6 +8508,8 @@ def health(request: Request):
             # 3.5.518 (Main 20:00): when this process started. Not a boot counter - one field, so
             # "how often does this thing boot" is one curl instead of a log-reading exercise.
             "started_at": _PROCESS_STARTED_ISO,
+            # 3.5.574: which process answered. Counted from outside, never derived from the host.
+            "process_id": _PROCESS_ID,
             "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N,
             "style_mandatory": _style_mandatory_on(),
             "self_ping": _SELF_PING["at"], "self_ping_ok": _SELF_PING["ok"],
@@ -8538,6 +8546,9 @@ def health(request: Request):
             # needs to see that the style rules changed, and they say nothing about the inside.
             _body = {"status": _body.get("status"), "service": _body.get("service"),
                      "version": _body.get("version"),
+                     # 3.5.574 (Main 12:53): the one extra field a stranger gets. It says which
+                     # process answered and nothing about whose it is.
+                     "process_id": _PROCESS_ID,
                      "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N}
     except Exception:  # noqa: BLE001 - a public health check must never fail on this
         _body = {"status": "unknown", "service": get_settings().app_name, "version": VERSION}

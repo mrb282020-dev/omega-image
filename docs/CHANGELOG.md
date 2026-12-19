@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.574
+
+Base: the live 3.5.573 bytes (`967dbf2`).
+
+**`/health` now says which process answered.** A random id made at boot (`process_id`, e.g.
+`p_fe9a630d`), from the RNG alone - not the host, not the account, not the environment. It is
+public on purpose: two live processes can be counted from outside, a rollout overlap can be told
+from steady state, and a draining instance serving the old version becomes visible instead of
+being inferred from a routing header. The routing header is not an instance id - eighteen
+`/health` reads in ninety seconds returned eighteen distinct `rndr-id` values, which is why this
+field exists.
+
+**K-023 status, unchanged by this build: built and gated, never delivered.** The alert record now
+distinguishes delivered, logged, disabled and rejected (3.5.573), but no alert has yet reached a
+real address. Until one does, every claim that a shop owner was told his page changed is false,
+and this line is the honest one to read. It changes the day a real send is seen, with the
+provider's own response behind it.
+
+---
+
 ## 19 December 2026 — 3.5.573
 
 Base: the live 3.5.572 bytes (`7a671a6`). One defect, found by asking the right question about the

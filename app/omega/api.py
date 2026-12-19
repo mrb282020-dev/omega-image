@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.603"
+VERSION = "3.5.604"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12982,9 +12982,38 @@ def _news_claim_backed(sentence, row) -> bool:
         return True
 
 
+# 3.5.604: what happened somewhere, and not about the caller's own order, account or money.
+_NEWS_EVENT_ASK = _re.compile("(?:\u0627\u064a\u0647|\u0625\u064a\u0647|\u0627\u064a\u0647|\u0645\u0627\u0630\u0627)?"
+                              "\\s*(?:\u0627\u0644\u0644\u064a|\u0627\u0644\u0630\u064a)?\\s*"
+                              "(?:\u062d\u0635\u0644|\u062d\u062f\u062b|\u062c\u0631\u0649)\\s+"
+                              "(?:\u0641\u064a|\u0628\u0640?)\\s*"
+                              "(?:\u0645\u0635\u0631|\u0627\u0644\u0639\u0627\u0644\u0645|\u0627\u0644\u0628\u0644\u062f|"
+                              "\u0627\u0644\u062f\u0646\u064a\u0627|\u0627\u0644\u0634\u0631\u0642|"
+                              "\u0627\u0644\u062e\u0644\u064a\u062c|\u063a\u0632\u0629|\u0633\u0648\u0631\u064a\u0627|"
+                              "\u0627\u0644\u0633\u0648\u062f\u0627\u0646|\u0644\u064a\u0628\u064a\u0627)",
+                              _re.I)
+_SUPPORT_ASK = _re.compile("\u0628\u062a\u0627\u0639\u064a|\u0628\u062a\u0627\u0639\u062a\u064a|"
+                           "\u0639\u0646\u062f\u064a|\u062d\u0633\u0627\u0628\u064a|"
+                           "\u0627\u0644\u0627\u0648\u0631\u062f\u0631|\u0627\u0644\u0623\u0648\u0631\u062f\u0631|"
+                           "\u0637\u0644\u0628\u064a|\u0627\u0634\u062a\u0631\u0627\u0643\u064a|"
+                           "\u0645\u0644\u0641\u064a|\u0641\u0644\u0648\u0633\u064a|"
+                           "\u0627\u0644\u0641\u0627\u062a\u0648\u0631\u0629|\u062f\u0641\u0639\u062a",
+                           _re.I)
+
+
 def _ei_news(msg, plan):
     try:
-        return _eff_intent(msg, (plan or {}).get("intent")) == "news"
+        if _eff_intent(msg, (plan or {}).get("intent")) == "news":
+            return True
+        # 3.5.604 (Main 19:35): «ايه اللي حصل في مصر النهاردة» was not read as news, so the
+        # model wrote prose from a six-week-old row instead of the feed answering with each
+        # headline's own date. A question about what happened somewhere is a news question.
+        # Narrow on purpose: a support question - «ايه اللي حصل في الأوردر بتاعي» - is not news,
+        # and the barrier would replace a real answer with a feed or a refusal.
+        _m = str(msg or "")
+        if not _m or _SUPPORT_ASK.search(_m):
+            return False
+        return bool(_NEWS_EVENT_ASK.search(_m))
     except Exception:  # noqa: BLE001
         return False
 

@@ -11,6 +11,31 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.604
+
+Base: 3.5.603 (`92f734e`). Main 19:35: «do not say today over a stale row» was too weak - it left
+an undated six-week-old crash standing, and undated-and-stale is only marginally better than
+undated-and-claimed-as-today. The rule is now that an answer naming a specific event carries that
+event's date, whatever the question's phrasing.
+
+`_ei_news` did not read «ايه اللي حصل في مصر النهاردة» as news, so the news barrier never fired and
+the model wrote prose from a stale row instead of the feed answering with each headline's own date.
+The classifier now recognises «ايه اللي حصل/حدث في <place>» - a question about what happened
+somewhere is a news question.
+
+Narrow on purpose: the barrier replaces model prose with the feed or the honest line, so it must not
+catch a support question. `_SUPPORT_ASK` holds out the caller's own order, account, file, money and
+invoice, and the place list is explicit. Five known cases were checked before the gate:
+«ايه اللي حصل في مصر النهاردة» news, «إيه اللي حصل في العالم النهارده» news, «ايه اللي حصل في الأوردر
+بتاعي» not news, «ازاي اعمل اوردر» not news, «سعر بنزين 92 النهاردة كام» not news.
+
+What this buys: the news builder dates every headline it prints and drops bad cards by construction,
+so a phrasing the classifier misses now costs a worse answer rather than a misleading one.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.603
 
 Base: 3.5.602 (`138494e`). 602 shipped with a hole and the live gate caught it on its first run.

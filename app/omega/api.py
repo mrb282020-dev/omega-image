@@ -17556,6 +17556,34 @@ def _studio_new(sub: str, plan: list) -> dict:
     return run
 
 
+# 3.5.576 (Main 13:24): the runner's outcome is an enum, so it gets a fixed label written once
+# and reviewed like any other customer-facing string - never a sentence blended from its output.
+# Anything the runner returns as free text stays raw underneath, labelled as its own answer, so a
+# person can see it is the machine talking and not us vouching for text we did not write. A value
+# with no label falls back to saying so, because an unlabelled value reads like a success.
+_STUDIO_RUNNER_LABELS = {
+    "ok": "تم",
+    "no_page": "الصفحة مش موجودة",
+    "model_returned_no_page": "الموديل رجّع صفحة فاضية",
+    "refused": "مترفض",
+    "not_found": "مش موجود",
+    "missing_input": "ناقص بيانات",
+}
+
+
+def _studio_runner_label(res):
+    """(label, raw) for a runner's answer: a fixed label for the enum, the raw text beside it."""
+    val = ""
+    if isinstance(res, dict):
+        val = str(res.get("error") or ("ok" if res.get("ok") else "") or "").strip()
+    if not val:
+        return ("", "")
+    label = _STUDIO_RUNNER_LABELS.get(val)
+    if label is None:
+        label = "نتيجة مش معروفة من المشغّل (%s)" % val
+    return (label, val)
+
+
 def _studio_view(run: dict) -> dict:
     """What a page shows. The deadline rides along while the run is waiting, by decision."""
     out = {k: run.get(k) for k in ("id", "state", "created_at", "waiting_step", "denied_step",
@@ -17566,7 +17594,13 @@ def _studio_view(run: dict) -> dict:
         out["steps"].append({"index": i, "action": d.get("action"),
                              "status": d.get("status"),
                              "declaration": d.get("declaration"),
-                             "reason": d.get("reason")})
+                             "reason": d.get("reason"),
+                             # 3.5.576 (Main 13:23): the status is the shape of the outcome,
+                             # not the outcome. A publish whose runner answered `no_page` read
+                             # "done" because the view dropped the answer. Both fields ride
+                             # along now and the page prints them under the status.
+                             "result": d.get("result"),
+                             "error": d.get("error")})
     if str(run.get("state")) == "waiting_approval":
         try:
             left = int(run.get("deadline") or 0) - _studio_now()
@@ -17848,16 +17882,20 @@ def studio_run_page(request: Request, rid: str):
         run["expired_at"] = _studio_now()
         _studio_save(run)
     v = _studio_view(run)
-    parts = ["<h1>%s</h1>" % str(v.get("id") or ""),
+    parts = ["<h1><bdi>%s</bdi></h1>" % str(v.get("id") or ""),
              "<p class=\"muted\">%s</p>" % str(v.get("state") or "")]
     if str(v.get("state")) == "waiting_approval":
-        parts.append("<p>مستني موافقتك على الخطوة %s، وبيخلص بعد <b>%s</b> (%s UTC).</p>" % (
-            int(v.get("waiting_step") or 0) + 1,
-            _studio_left(int(v.get("expires_in_seconds") or 0)),
-            _studio_when(int(v.get("deadline") or 0) * 1000)))
+        # 3.5.576 (Main 13:23): bidi. On an RTL page a bare number next to Arabic reorders:
+        # «وبيخلص بعد 23 h 59 m» split 23 from its unit and the date ran into the countdown.
+        # <bdi> isolates each run so it renders in its own direction and order.
+        parts.append("<p>مستني موافقتك على الخطوة <bdi>%s</bdi>، وبيخلص بعد <bdi>%s</bdi> "
+                     "(<bdi>%s UTC</bdi>).</p>" % (
+                         int(v.get("waiting_step") or 0) + 1,
+                         _studio_left(int(v.get("expires_in_seconds") or 0)),
+                         _studio_when(int(v.get("deadline") or 0) * 1000)))
     for st in v.get("steps") or []:
         d = st.get("declaration") or {}
-        parts.append("<div class=\"row\"><b>%d. %s</b> <span class=\"muted\">%s</span>" % (
+        parts.append("<div class=\"row\"><b><bdi>%d</bdi>. %s</b> <span class=\"muted\">%s</span>" % (
             int(st.get("index") or 0) + 1, str(st.get("action") or ""),
             str(st.get("status") or "")))
         if d:
@@ -17867,6 +17905,22 @@ def studio_run_page(request: Request, rid: str):
                              str(d.get("change") or ""), tgt, str(d.get("undo") or "")))
         if st.get("reason"):
             parts.append("<div class=\"muted\">السبب: %s</div>" % str(st.get("reason")))
+        # 3.5.576 (Main 13:23): what the runner answered, in its own words and labelled as such.
+        # "done" is not an outcome; a publish that answered `no_page` has to say so on the page.
+        _res = st.get("result")
+        if _res not in (None, "", {}, []):
+            _lbl, _val = _studio_runner_label(_res)
+            if _lbl:
+                parts.append("<div class=\"muted\">نتيجة المشغّل: %s</div>" % _esc(_lbl))
+            try:
+                _rtxt = _res if isinstance(_res, str) else json.dumps(_res, ensure_ascii=False)
+            except Exception:  # noqa: BLE001
+                _rtxt = str(_res)
+            parts.append("<div class=\"muted\">إجابة المشغّل (زي ما رجّعها): <bdi>%s</bdi></div>"
+                         % _esc(str(_rtxt)[:300]))
+        if st.get("error"):
+            parts.append("<div class=\"muted\">خطأ المشغّل: <bdi>%s</bdi></div>"
+                         % _esc(str(st.get("error"))[:200]))
         if str(st.get("status")) == "waiting_approval":
             parts.append("<form method=\"post\" action=\"/studio/decide\">"
                          "<input type=\"hidden\" name=\"id\" value=\"%s\">"
@@ -17882,9 +17936,12 @@ def studio_run_page(request: Request, rid: str):
     else:
         parts.append("<div class=\"chain\">")
         for r in rows:
-            parts.append("%s · %s · %s%s<br>" % (
+            # 3.5.576 (Main 13:23): every run of digits and every id on this line is isolated,
+            # because on an RTL page «19 Dec 11:18 · run.started · 2eef95255641» pushed the 19 to
+            # the far end and «خطوة 1 ·» rendered as «· 1 خطوة».
+            parts.append("<bdi>%s</bdi> · %s · %s<bdi>%s</bdi><br>" % (
                 _studio_when(r["at_ms"]), r["action"],
-                (("خطوة %d · " % (int(r["step"]) + 1))
+                (("خطوة <bdi>%d</bdi> · " % (int(r["step"]) + 1))
                  if isinstance(r.get("step"), int) else ""),
                 r["hash"]))
         parts.append("</div>")

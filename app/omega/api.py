@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.614"
+VERSION = "3.5.615"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -42908,7 +42908,13 @@ async def _webchat_impl_inner(request: Request):
         _guard_err("webchat:map_early")
     _stage("map_out")
     try:
-        _fxr = _fx_answer(_rmsg)
+        # 3.5.615 (Main 20:58): `_fx_answer` reaches `_fx_rates()`, which is a synchronous
+        # urlopen with a 10-second timeout, cached for an hour. On a cold cache - every new
+        # process, and every hour after - that call sits on the loop and a slow upstream is a
+        # ten-second block of the whole process. It is the only ten-second tail on the chat path
+        # and the only member of tonight's block family with that shape. Moved whole, because
+        # the answer is built from the rates and there is nothing on the loop that needs them.
+        _fxr = await _in_exec(_fx_answer, _rmsg)
         if _fxr:
             logging.getLogger("omega.fx").info(
                 "rate answered before any layer %s chars=%s", _evt("fx", "FX001"), len(str(msg or "")))

@@ -11,6 +11,23 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.615
+
+Base: 3.5.614 (`46fc7f2`). A ten-second tail on the loop.
+
+`_fx_answer` (api.py:22525) reaches `_fx_rates()` (32145), which is a synchronous
+`urllib.request.urlopen` with a **10-second timeout**, cached for an hour. On a cold cache - every
+new process, and every hour after - that call sits on the event loop, so one slow upstream blocks
+every request in the process for up to ten seconds. It is the only member of tonight's block family
+with a ten-second shape, and the shape matches the 2.966-7.416 second blocks the infra watch
+recorded at 20:13 and the ten-second stalls chased since the morning.
+
+The early rate answer now runs in `_in_exec`. One change, nothing else in the build.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.614
 
 Base: 3.5.613 (`2830fc6`). A stage name that lied, and the instruction it produced.

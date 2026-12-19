@@ -28,6 +28,15 @@ background thread started, so `last_task` named whichever loop started last and 
 An instrument that answers with confidence while measuring nothing - it briefly sent the hunt at the
 wrong loop. `legs_probe`, `self_ping`, `monitor_loop` and `reminder_deliver` mark each pass.
 
+**`/diag/sources`: the last twenty source-map decisions, where a person can read them.** Each entry
+carries a hash prefix of the question rather than its text, the classified kind, every source queried
+with its row count, the verdict and the milliseconds. The 575 record wrote to stdout, which nobody
+outside the container can read - which is why the price refusal and the news alternation have been
+blocked on visibility rather than on anything difficult. The rule this establishes, three for three
+today (`process_id`, `loop_lag`, and this): **if a decision matters, expose its last few outcomes
+where a person can read them.** Not a dashboard, not a log aggregator - one route returning the last
+N decisions.
+
 ---
 
 ## 19 December 2026 — 3.5.586

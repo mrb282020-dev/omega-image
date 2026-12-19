@@ -11,6 +11,28 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.585
+
+Base: the live 3.5.584 bytes (`5e88889`).
+
+**A DNS test, because the ten-second stalls look like a resolution timeout paid twice.** A fixed
+host, three numbers, no input from the caller: `GET /diag/latency` times a name lookup, a TCP connect
+and one HTTPS request to `api.brevo.com`, and returns the milliseconds. If resolution is about five
+seconds, the five-second store wait is one lookup and the ten-second stall is two - and every fix
+inside `_neon_sql` was always going to be insufficient.
+
+**And the measurement that reframes the day:** `loop_lag` on this build never exceeded 0.7s, so a
+10-second `/secret` stall was **not** a blocked event loop - it was a request waiting on I/O. The
+all-routes freeze (loop blocks, measured) and the single-route stall (I/O wait, measured) are two
+different faults, and today's ten-second figures are a floor set by whatever cuts the request at ten,
+not a measurement of the true duration.
+
+**Also recorded:** steady idle produces no loop blocks at all - `recent60` went 15, 5, 0 within three
+minutes of boot on 3.5.584. The twelve blocks seen in the first two minutes of a process are the
+startup threads, not a property of an idle service.
+
+---
+
 ## 19 December 2026 — 3.5.584
 
 Base: the live 3.5.583 bytes (`8cd44e0`).

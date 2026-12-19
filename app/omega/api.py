@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.584"
+VERSION = "3.5.585"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -686,6 +686,9 @@ _ROUTE_DECL = {
     ("GET", "/google/connect"): ("session", 120),
     ("GET", "/google/status"): ("session", 120),
     ("GET", "/health"): ("public", 0),
+    # 3.5.585 (Main 15:37): three millisecond numbers about one outbound call. Fixed host,
+    # no input from the caller, no addresses in the answer.
+    ("GET", "/diag/latency"): ("public", 60),
     ("GET", "/icon-192.png"): ("public", 0),
     ("GET", "/icon-512.png"): ("public", 0),
     ("GET", "/img/{name}"): ("public", 0),
@@ -8539,7 +8542,9 @@ def _loop_lag_public() -> dict:
     return {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
             "count": int(_LOOP_LAG.get("n") or 0),
             "recent60": len(_marks),
-            "last_at": int(_LOOP_LAG.get("at") or 0)}
+            "last_at": int(_LOOP_LAG.get("at") or 0),
+            "last_task": str(_LOOP_LAG.get("last_task") or ""),
+            "last_route": str(_LOOP_LAG.get("last_route") or "")}
 
 
 async def _loop_lag_watch() -> None:
@@ -8557,6 +8562,10 @@ async def _loop_lag_watch() -> None:
                 # 3.5.584 (Main 15:25): a rolling window, so a reader can tell a fresh number from
                 # an old one without running a burst to prove the counter is alive. A frozen
                 # counter that only ever grows since boot answers questions with confidence.
+                # 3.5.585 (Main 15:32): which task and which route were live when the loop was
+                # held. Counts without names answer "is it happening"; only names answer "what".
+                _LOOP_LAG["last_task"] = str(_CUR_ROUTE.get("task") or "")[:40]
+                _LOOP_LAG["last_route"] = str(_CUR_ROUTE.get("path") or "")[:80]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
                 _LOOP_LAG["marks"] = _marks[-200:]
@@ -8622,6 +8631,52 @@ async def _slow_request_log(request, call_next):
             _evt("slow_request", "WC026"), _path, _dt,
             bool(int(_STORE_DIAG.get("ops") or 0) != _ops0), "probe" if _probe else "visitor", _boot)
     return _resp
+
+
+@app.get("/diag/latency")
+def diag_latency():
+    """3.5.585 (Main 15:37): where does the time go on an outbound call - name, connect, request.
+
+    The hypothesis to test: DNS resolution in this container takes about five seconds, and the
+    ten-second stalls are the retry paying it twice. Fixed hostnames only, no input, no addresses
+    in the answer - three millisecond numbers and nothing else.
+    """
+    import socket as _sock  # noqa: PLC0415
+    import ssl as _ssl  # noqa: PLC0415
+    import http.client as _httpc  # noqa: PLC0415
+    out = {"version": VERSION}
+    host = "api.brevo.com"
+    t0 = _time.time()
+    try:
+        _infos = _sock.getaddrinfo(host, 443, proto=_sock.IPPROTO_TCP)
+        out["dns_ms"] = int((_time.time() - t0) * 1000.0)
+        out["dns_ok"] = bool(_infos)
+    except Exception as exc:  # noqa: BLE001 - the answer is the failure, not a crash
+        out["dns_ms"] = int((_time.time() - t0) * 1000.0)
+        out["dns_err"] = type(exc).__name__
+    t1 = _time.time()
+    try:
+        _sk = _sock.create_connection((host, 443), timeout=10)
+        out["connect_ms"] = int((_time.time() - t1) * 1000.0)
+        try:
+            _sk.close()
+        except Exception as exc:  # noqa: BLE001 - a close that fails is not a finding
+            out["close_err"] = type(exc).__name__
+    except Exception as exc:  # noqa: BLE001
+        out["connect_ms"] = int((_time.time() - t1) * 1000.0)
+        out["connect_err"] = type(exc).__name__
+    t2 = _time.time()
+    try:
+        _c = _httpc.HTTPSConnection(host, timeout=10, context=_ssl.create_default_context())
+        _c.request("GET", "/v3/account")
+        _r = _c.getresponse()
+        _r.read(200)
+        out["http_ms"] = int((_time.time() - t2) * 1000.0)
+        out["http_status"] = int(getattr(_r, "status", 0) or 0)
+    except Exception as exc:  # noqa: BLE001
+        out["http_ms"] = int((_time.time() - t2) * 1000.0)
+        out["http_err"] = type(exc).__name__
+    return JSONResponse(out, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/health")

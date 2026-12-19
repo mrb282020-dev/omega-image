@@ -11,6 +11,36 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.587
+
+Base: the live 3.5.586 bytes (`f81510a`).
+
+**A block of exactly 2.000s is `_NEON_LOCK_WAIT = 2.0`, and this build names who waited it out.**
+When the store's single kept-alive connection is not free, `_NEON_CYCLE.acquire(timeout=2.0)` waits
+the full timeout and then raises `_StoreBusy`. A lag that lands on exactly two seconds and stops is
+that wait, not a computation. Every raise now records the caller's function name in a small ring,
+exposed on `/health` as `store_busy_who`, so the next burst says which function waits - and whether
+it is on the event loop, which is the difference between a slow request and a frozen process.
+
+**The task marker belongs to the iteration now, not to the thread.** It was set once when a
+background thread started, so `last_task` named whichever loop started last and never changed:
+`legs_probe` appeared on every observation while `last_route` walked through five different routes.
+An instrument that answers with confidence while measuring nothing - it briefly sent the hunt at the
+wrong loop. `legs_probe`, `self_ping`, `monitor_loop` and `reminder_deliver` mark each pass.
+
+---
+
+## 19 December 2026 — 3.5.586
+
+Base: the live 3.5.585 bytes (`5287ac2`). Instrument only.
+
+**`loop_lag` keeps the last eight blocks**, each with the lag, the marker and the age of the route
+that was running. The age is what separates "a request was in flight" from "no request at all",
+which a single `last_task` could not do - and the marker itself turned out to be per-thread rather
+than per-iteration, which 3.5.587 corrects.
+
+---
+
 ## 19 December 2026 — 3.5.585
 
 Base: the live 3.5.584 bytes (`5e88889`).

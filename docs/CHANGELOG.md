@@ -11,6 +11,41 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.596
+
+Base: 3.5.595 (`c18cf0e`). **The chat path stops holding the loop, and a block names the request
+that was actually in flight.** Biggest change of the day; one commit, revert-first.
+
+**Six to nine synchronous store statements per chat turn ran on the event loop.** Traced through the
+module rather than guessed: `_turn_save_finally` -> `_mem_turn_store` -> `_kv_set`; `_sd_begin_turn`
+-> `get` -> `_neon_sql` at depth 2; `_mem_ident` -> `get` -> `_neon_sql`; `_mem_save` -> `_neon_sql`;
+`_hist_load` -> `_kv_get`; `_mem_remember_answer` and `_name_question_answer` behind them. Against a
+cross-region Neon endpoint at the 0.5-0.9s per statement we have measured, one turn held the loop for
+two to seven seconds - which is what a 10-concurrent-turn run reproduced: blocked60 15.916s, twelve
+blocks, worst 10.034, per-turn latency 10.7 to 33.0s.
+
+`_NEON_CYCLE` and `_NEON_LOCK` are `threading.Lock`, so a worker thread is safe, and `_in_exec`
+already carries a copy of the context per call. Moved onto it: the turn write in the handler's
+`finally`, `_sd_begin_turn`, `_mem_ident`, both `_hist_load` calls, and `_mem_save`. The
+`request.scope` writes stay on the loop after the await returns. The duplicate pair - identity was
+resolved in `_webchat_route_inner` and again in `_webchat_impl_inner` - now runs once, with the inner
+handler reading what the outer one wrote.
+
+**A block is attributed to the requests that were in flight, not to one global marker.** The `route`
+field was last-writer-wins, so under concurrency every block carried whichever request touched the
+marker most recently - the same defect as the sticky task marker in another field. The watchdog now
+reads an in-flight registry: one path means that request, more than one is recorded as
+`concurrent(n)` with up to three paths listed, and none means the block was not inside a request.
+
+Measured before this build (591, ten concurrent turns, two refused 429 by the per-address limit so
+eight effective): blocked60 15.916, worst 10.034, twelve blocks. The same run after deploy is the
+number this has to beat, and the gate is the worst loop gap, not wall time.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469, dup 3).
+Live state: **not deployed**; it ships after 3.5.592 and 3.5.595.
+
+---
+
 ## 19 December 2026 — 3.5.595
 
 Base: 3.5.592 (`33d134d`). **The warm gate, and nothing else** (Main 17:09).

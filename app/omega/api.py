@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.595"
+VERSION = "3.5.596"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8554,6 +8554,36 @@ _BOOT_T0 = {"at": 0.0}
 # changes a request.
 _LOOP_LAG = {"worst": 0.0, "at": 0.0, "n": 0}
 _CUR_ROUTE = {"path": "", "since": 0.0, "task": ""}
+# 3.5.596 (Main 17:17): the route field was one global marker, last writer wins, so under
+# concurrency every block was attributed to whichever request touched it most recently - the same
+# defect as the sticky task marker in a different field, and the fifth instrument today with that
+# root: one global saying "what is happening now" while several things happen at once. The watchdog
+# now reads the in-flight set: one path means that request, more than one is named concurrent with
+# the paths listed, and none means the block was not inside a request at all.
+_INFLIGHT = {}
+
+
+def _inflight_add(key, path) -> None:
+    try:
+        _INFLIGHT[str(key)] = str(path or "")[:40]
+    except Exception as _ia:  # noqa: BLE001 - a registry never fails a request
+        logging.getLogger("omega.loop").info("inflight add skipped %r", _ia)
+
+
+def _inflight_done(key) -> None:
+    try:
+        _INFLIGHT.pop(str(key), None)
+    except Exception as _id:  # noqa: BLE001
+        logging.getLogger("omega.loop").info("inflight drop skipped %r", _id)
+
+
+def _inflight_paths(limit: int = 3):
+    """(up to three paths in flight, how many there are)."""
+    try:
+        _vals = list(_INFLIGHT.values())
+        return _vals[:limit], len(_vals)
+    except Exception:  # noqa: BLE001
+        return [], 0
 
 
 def _task_mark(name: str) -> None:
@@ -8655,15 +8685,20 @@ async def _loop_lag_watch() -> None:
                 # from "no request at all".
                 _ring = list(_LOOP_LAG.get("last8") or [])
                 _in_app = int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0)
+                _paths, _n_flight = _inflight_paths()
+                _route_now = (_paths[0] if _n_flight == 1
+                              else ("concurrent(%d)" % _n_flight if _n_flight else ""))
+                _LOOP_LAG["last_route"] = _route_now
                 _ring.append({"lag": round(_lag, 3),
                               "task": _task_name_now(24),
-                              "route": str(_CUR_ROUTE.get("path") or "")[:40],
+                              "route": _route_now,
+                              "paths": _paths,
                               "age_ms": _in_app,
                               # 3.5.592 (Main 16:55): the same number under the name that says
                               # what it is. A client that saw 7.7s on /ready and a ring entry
                               # whose in_app_ms is 40 waited on something in front of the app.
-                              "in_app_ms": _in_app if _CUR_ROUTE.get("path") else None})
-                if _CUR_ROUTE.get("path"):
+                              "in_app_ms": _in_app if _n_flight else None})
+                if _n_flight:
                     _CUR_ROUTE["hit"] = round(max(float(_CUR_ROUTE.get("hit") or 0.0), _lag), 3)
                 _LOOP_LAG["last8"] = _ring[-8:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
@@ -8697,6 +8732,12 @@ async def _slow_request_log(request, call_next):
     everything under five seconds.
     """
     _t0 = _time.time()
+    # 3.5.596: register this request so a block can name who was actually in flight.
+    _inflight_key = id(request)
+    _inflight_add(_inflight_key, getattr(request.url, "path", ""))
+    if len(_INFLIGHT) > 200:  # a leaked key can never grow without bound
+        _INFLIGHT.clear()
+        _inflight_add(_inflight_key, getattr(request.url, "path", ""))
     _ops0 = int(_STORE_DIAG.get("ops") or 0)
     try:
         _CUR_ROUTE["path"] = str(getattr(request.url, "path", "") or "")
@@ -8748,6 +8789,7 @@ async def _slow_request_log(request, call_next):
             "slow request %s route=%s seconds=%.2f store_touched=%s kind=%s boot=%s",
             _evt("slow_request", "WC026"), _path, _dt,
             bool(int(_STORE_DIAG.get("ops") or 0) != _ops0), "probe" if _probe else "visitor", _boot)
+    _inflight_done(_inflight_key)
     return _resp
 
 
@@ -39485,7 +39527,11 @@ async def webchat(request: Request):
         resp = await _webchat_route_inner(request)
         return resp
     finally:
-        _turn_save_finally(request, resp)
+        # 3.5.596 (Main 17:15): the turn write is a store round trip and it ran on the loop.
+        try:
+            await _in_exec(_turn_save_finally, request, resp)
+        except Exception as _tse:  # noqa: BLE001 - a lost write never breaks the reply
+            logging.getLogger("omega.mem").warning("turn save off loop failed %r", _tse)
 
 
 async def _webchat_route_inner(request: Request):
@@ -39506,14 +39552,22 @@ async def _webchat_route_inner(request: Request):
     if not isinstance(_body0, dict):
         _body0 = {}
     try:
-        _sd_begin_turn(request, _read_session(request) or {})
+        # 3.5.596 (Main 17:15): both of these are store round trips. They run on the executor
+        # now, and the scope writes below happen back on the loop after the await returns.
+        await _in_exec(_sd_begin_turn, request, _read_session(request) or {})
         # 3.5.354: the one resolver. It mints the visitor id on a new visitor's first
         # message, so the id this turn is written under is the id the cookie carries back.
-        _sub0, _sid0 = _mem_ident(request, _body0)
+        _sub0, _sid0 = await _in_exec(_mem_ident, request, _body0)
         request.scope["omega_sub"] = str(_sub0 or "")[:80]
         request.scope["omega_sid"] = str(_sid0 or "")[:120]
         _STORE_DIAG["me_sub"] = str(_sub0 or "")[:80]
         _STORE_DIAG["sid"] = str(_sid0 or "")[:120]
+        # 3.5.596 (Main 17:15): the same two calls ran again in the inner handler. One turn
+        # resolves its identity once; the inner handler reuses what this one wrote.
+        try:
+            request.scope["omega_ident_done"] = True
+        except Exception:  # noqa: BLE001 - a flag never fails a turn
+            pass
     except Exception:  # noqa: BLE001 - identity never blocks an answer
         pass
     try:
@@ -40073,7 +40127,7 @@ async def _webchat_route_inner(request: Request):
                 # a tool turn is an instruction, not a fact about the user: never memorise it
                 _mf = {} if (isinstance(resp, dict) and resp.get("tool")) else _mem_extract(_turn.get("msg") or "")
                 if _mf:
-                    _saved_n = _mem_save(_turn.get("sub"), _mf)
+                    _saved_n = await _in_exec(_mem_save, _turn.get("sub"), _mf)
                     if _saved_n:
                         # 3.5.426: the write record the claim guard reads.
                         try:
@@ -42850,12 +42904,17 @@ async def _webchat_impl_inner(request: Request):
         # citation landing on "اكتبلي جملة قصيرة".
         _auto_search = False
     _sess = _read_session(request) or {}
-    try:
-        _sd_begin_turn(request, _sess)
-    except Exception:  # noqa: BLE001
-        pass
-    # 3.5.354: one resolver for the read and the write.
-    _me_sub = _mem_ident(request, None)[0]
+    # 3.5.596 (Main 17:15): the route already resolved identity for this turn, on the executor.
+    # Running it a second time was two more store statements on the loop for no new information.
+    if not (request.scope or {}).get("omega_ident_done"):
+        try:
+            await _in_exec(_sd_begin_turn, request, _sess)
+        except Exception as _sde:  # noqa: BLE001 - a turn marker never fails a turn
+            logging.getLogger("omega.mem").info("sd begin off loop failed %r", _sde)
+        # 3.5.354: one resolver for the read and the write.
+        _me_sub = (await _in_exec(_mem_ident, request, None))[0]
+    else:
+        _me_sub = str((request.scope or {}).get("omega_sub") or "")
     # 3.5.344: one turn reports one turn. The diagnostic used to carry the previous
     # request's keys, which is why a load key from a readiness probe appeared here.
     try:
@@ -42929,9 +42988,9 @@ async def _webchat_impl_inner(request: Request):
             _pre = await _in_exec(_preamble_read, _hist_key(_me_sub, _hist_sid), _akey0, _tool_day())
             if _pre is not None:
                 request.scope["omega_pre_count"] = (int(_pre[1]), _akey0)
-                history = _hist_load(_me_sub, _hist_sid, raw=_pre[0])
+                history = await _in_exec(_hist_load, _me_sub, _hist_sid, raw=_pre[0])
             else:
-                history = _hist_load(_me_sub, _hist_sid)
+                history = await _in_exec(_hist_load, _me_sub, _hist_sid)
             if history:
                 logging.getLogger("omega.mem").info(
                     "history restored from store turns=%d", len(history))

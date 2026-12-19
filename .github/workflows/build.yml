@@ -41,8 +41,6 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}
             ghcr.io/${{ github.repository_owner }}/omega:sha-${{ github.sha }}
-            # 3.5.560 (Main 10:20): the moving tag the service follows, so a merge reaches him
-            # without a hand on Render's settings. The version tag above stays the rollback target.
             ghcr.io/${{ github.repository_owner }}/omega:latest
 
       # 3.5.560 (Main 10:20): the last mile. Render follows :latest and deploys when that tag

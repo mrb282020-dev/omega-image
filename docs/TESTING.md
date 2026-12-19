@@ -1,0 +1,119 @@
+# TESTING — OMEGA AI
+
+What is actually run, what it proves, and what it does not. Written 19 Dec 2026 against
+`main` `f3fa770` and live `3.5.563`. Probes marked 562 were taken minutes before 3.5.563 deployed.
+
+The distinction this file exists to keep: **a green pipeline proves the pipeline ran.** It does not
+prove the change landed or that the feature works (`BUILD_LESSONS.md` §3).
+
+## 1. What runs on every push, automatically
+
+`.github/workflows/verify.yml` runs on a push to `build/**` or `verify/**` — never on `main`, so a
+failing build fails where nobody is serving from it. Steps, in order:
+
+| # | step | passes when |
+|---|---|---|
+| 1 | the build file has no secrets and no single-file pins | `Dockerfile` has exactly one `--no-server-header`, no `md5sum`, starts `FROM python:3.12-slim`, has a `HEALTHCHECK` |
+| 2 | every line under a `tags:` block is a registry reference | a comment under `tags: \|` cannot reach the build (this killed run 978 on 3.5.561) |
+| 3 | the version in the `Dockerfile` is the version in the app | `# version 3.5.NNN` equals `VERSION` in `api.py` |
+| 4 | the app tree is still within the build's own rules | `python3 ci_guard.py app ci_baseline.json` exits 0 |
+| 5 | build the image | `docker build -t omega:verify .` succeeds, which includes compiling and importing `api.py` |
+| 6 | the built image reports the version it was tagged with | `python -c "import omega.api"` inside the image prints the tag |
+| 7 | start it and wait for `/health` | 200 within 45 tries × 2 s |
+| 8 | a signed-out visitor gets the pages, with no redirect | `/ /health /privacy /terms /privacy/en /terms/en` are 200 and `/ready` is 200 or 503, none with a `Location`; the English documents carry their titles |
+| 9 | the gate is still shut on a private page | `/vault` is 302→`/login` or 503, never 200, and never the vault's HTML |
+| 10 | the `HEALTHCHECK` in the image is the one it runs | the container has a healthcheck and is not `unhealthy` |
+| 11 | tests, inside the image | `docker build --target test` then `docker run --rm omega:test` — the suite below |
+
+`.github/workflows/build.yml` runs on `main`: builds and pushes `:<version>`, `:sha-<sha>`,
+`:latest`, then calls the Render deploy hook (main only). `keepwarm.yml` pings `/health` every five
+minutes so the free instance does not sleep.
+
+## 2. The suite
+
+6 files, **17 test functions** in `tests/`:
+
+| file | functions | what it holds |
+|---|---|---|
+| `test_app.py` | 3 | the module imports, exposes `app`, `_ROUTE_DECL` has ≥ 250 entries, `VERSION` is `3.x.y`, `/health` reports that same version and an honest status |
+| `test_public_pages.py` | 5 (13 cases) | a signed-out visitor is served `/`, `/privacy`, `/terms`, `/privacy/en`, `/terms/en`, `/health` with no `Location`; `/ready` answers instead of redirecting; the documents are the documents (4 markers); the English pages are English; `/vault` is still refused |
+| `test_route_table.py` | 4 | every access class is one the gate knows; the two English documents are `public`; every first-visit path is `public`; the set of decorated-but-undeclared routes is exactly the three known ones |
+| `test_dependencies.py` | 2 | every third-party import in the tree is installed; `playwright` is still the only allowed absence; every imported distribution is in the lock |
+| `test_lock_matches_environment.py` | 3 | the lock exists with > 40 pins, every pin is installed at that version, and nothing is installed that the lock does not name |
+
+What this covers: the shell. Importability, the version contract, the public/private boundary, the
+access table's shape, dependency honesty. That is a real net for the class of failures this project
+actually had in December (image that could not import, version that disagreed with itself, a legal
+page behind the login, dependencies that existed only inside an image).
+
+What it does not cover: anything a customer does. There is no test of a chat turn, a build, a
+publish, a store write, a payment, a memory round-trip, a search answer, an upload, or an
+animation.
+
+## 3. What was run for this document
+
+| check | result | where |
+|---|---|---|
+| `python3 ci_guard.py app ci_baseline.json` on `8bcc96e` **and again on `f3fa770`** (the 3.5.563 merge) | **PASSED both times** — 31 source files, `urlopen` 108, swallowed exceptions 469, duplicate definitions 3 (`_ar_norm`, `_core_answer`, `_services_html`). 3.5.563 added 29 lines to `api.py` and no swallowed exception | run locally in this session |
+| live `/health`, `/ready` | 200, `{"status":"ok","version":"3.5.562"}` at 11:26 EET, then `3.5.563` at 11:29:09 EET (it read `starting` at 11:28:47) | https://omega-ai-z5fx.onrender.com |
+| live public pages | 200: `/`, `/privacy`, `/terms`, `/personality`, `/plans`, `/services`, `/tools`, `/business/guard`, `/business/books`, `/business/check`, `/code-lab`, `/security`, `/game`, `/contact`, `/login`, `/signup`, `/sites/nakhla`, `/robots.txt`, `/sitemap.xml` | same, measured with `curl` status + byte size |
+| live private/gated paths | 302: `/account`, `/vault`, `/studio`, `/diagnostics`, `/owner`. 404: `/selftest/keys`, `/openapi.json`, `/p/test` | same |
+| live security headers | CSP, HSTS, `x-content-type-options`, `x-frame-options`, `referrer-policy`, `permissions-policy`, `cross-origin-opener-policy`; `omega_visitor` cookie `HttpOnly; Secure; SameSite=lax; Max-Age=15552000` | same |
+| credential pattern scan of `app/` | 0 files with a key-shaped string; the only matches are LeakWatch's own detector queries | run locally |
+| CI history | 1,170 runs; `verify-build` on `build/api-3.5.563` green at 09:24Z; `build-omega-image` on `main` green at 09:12Z; `verify-build` on `build/api-3.5.561` **failed** at 08:56Z at step 3 | GitHub Actions API, public repository |
+
+## 4. What was NOT run, and why
+
+- **The pytest suite itself.** This environment has no `fastapi`, `starlette`, `pytest` and no
+  Docker, and the suite imports the app. It was last executed by CI (step 11) on the 563 branch,
+  green at 09:24Z. Anyone reading a claim here that "tests pass" should read it as "CI ran them at
+  that run id".
+- **The eight post-deploy checks** in `DEPLOY_RUNBOOK.md` (a real guest chat turn, a real build,
+  `/personality` as a guest, the memory report's closing line, an account delete, the sessions
+  list). They are manual, they are scheduled for after the January deploy, and they were not run
+  today. The `/personality` 200 and the account-delete route are the only two of the eight this
+  session touched, and only at the level of an HTTP status.
+- **Any visual verification.** No screenshot of any page was taken. The only visual evidence today
+  is HTML fetched over HTTP and inspected as text. `R-DES-02` is therefore `NEW`, not done.
+- **Load, concurrency and cost testing.** None exists in the repository and none was attempted.
+- **A dependency CVE scan.** Nothing in the workflows does one.
+- **A cross-account isolation test.** The store and knowledge-base isolation properties are
+  asserted in comments and were tested by hand on 12 December, not by CI.
+
+## 5. Known weaknesses of the current approach
+
+1. **The per-version probe scripts are not a suite.** ~60 `test_*.py` / `probe_*.py` files at the
+   repository root each assert exact strings from the version they were written for. They are
+   history, they do not run in CI, and they rot. The suite is `tests/`.
+2. **A probe that reports what you hoped is worse than no probe** (`BUILD_LESSONS.md` §6). A pass
+   must name the code path that produced it.
+3. **Nothing tests the answer engine's content.** The most valuable guard of the day — a built page
+   may not assert what the brief did not say — is a per-version probe, not a test in `tests/`.
+4. **Nothing pins the docs.** A `VERIFIED` row in `docs/` has no check behind it (R-QA-04).
+5. **`verify.yml` never runs on `main`.** The gate is on the branch; a direct push to `main` that
+   bypasses the branch would be built and deployed without steps 3–11.
+
+## 6. What a new feature must bring
+
+Before its registry row can leave `IMPLEMENTED`:
+
+1. A test in `tests/` for the happy path **and** one for the refusal (bad input, no permission, or
+   the external service failing).
+2. The acceptance test named in its requirement row, written as the exact request and the exact
+   expected answer.
+3. One measured observation on the live service after deploy, with the time and the value.
+4. If it cannot be tested here, the row says so and says why — never a blank.
+
+## 7. Reproducing the suite locally
+
+```sh
+docker build --target test -t omega:test .
+docker run --rm omega:test
+```
+
+or, with the app's dependencies installed in a virtualenv:
+
+```sh
+pip install -r requirements.lock -r requirements-dev.txt
+python -m pytest -q          # pytest.ini points at tests/
+```

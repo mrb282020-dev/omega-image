@@ -73,7 +73,12 @@ a bad edit or two; it is not a version history.
 
 ## /business/guard sells a service that does not exist
 
-The page promises, at 499 EGP a month: «موقعك تحت عين طول اليوم»، «مراقبة كل ساعة وتنبيه واتساب
+**Closed in 3.5.564** — the page now sells the daily page check at 299 EGP/month and says nothing
+about hourly monitoring or a weekly report (D-021). The delivery gap that remains is K-023: the
+watch is created on the owner's account and relayed by hand. The text below is the state before
+564, kept as the record of what was wrong.
+
+The page promised, at 499 EGP a month: «موقعك تحت عين طول اليوم»، «مراقبة كل ساعة وتنبيه واتساب
 وتقرير أسبوعي»، and a bullet «كل أسبوع تقرير بالعربي». What the code has:
 
 - Monitoring: the jobs manager starts at boot and supports one kind, page_change, and the only

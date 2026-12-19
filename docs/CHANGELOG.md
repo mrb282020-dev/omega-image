@@ -1,0 +1,139 @@
+# CHANGELOG — OMEGA AI
+
+One entry per version that reached an image. An entry says what changed, which files, how it was
+verified, and — where it applies — what it did **not** do. Entries before 3.5.555 are summarised by
+reference to `DEPLOY_RUNBOOK.md`; they were not re-verified while writing this file, and saying so
+is the point of the file.
+
+Rule for adding an entry: the entry lands in the same commit as the change, names the base commit
+and md5 it was cut against, the version, the verification performed, and the live state after
+deploy. A version with no entry is a version nobody can audit.
+
+---
+
+## 19 December 2026 — 3.5.564
+
+Base: the live 3.5.563 bytes (`f3fa770`, `app/omega/api.py` md5 `b786f2d0fa3b32970f6da99f9c8d779b`),
+which is what the builder cut against rather than the tree he had been sent. After the cut:
+`55f562713f7f7580b192eac37a241614`. `VERSION` and the first line of the `Dockerfile` moved together
+(D-001).
+
+Three changes in one version, each with its own gate so a failure names itself instead of saying
+"564 broke":
+
+1. **Every assertion about the business is the client's sentence, or it is absent.** Five sites that
+   were held to the half-the-words test now use `ok_claim`, which needs every word of the claim to be
+   in the brief: section item text (the salad), product descriptions, the tagline and eyebrow,
+   `sections[].intro`, and hours. The cta is a label, not a sentence. Where a value fails,
+   `_cl_from_brief`'s own clause replaces it, so a page keeps the client's real summary instead of
+   losing the field. The tagline matters most: it is the meta description, the og and twitter
+   descriptions and the JSON-LD description, so an invented one is invented everywhere a crawler or a
+   share card reads the page.
+2. **`docs/`** — the eleven documents, at the repository root, as D-014 requires.
+3. **`/business/guard` sells the daily check at 299 EGP/month** (D-021). The page promised hourly
+   monitoring and a weekly Arabic report; the only job kind anything creates is `page_change` at
+   24h. The page, the chat's own price row and the `/services` card now state the daily check and
+   nothing more.
+
+Verified locally, printed as values:
+
+| gate | result |
+|---|---|
+| builder's probe on the 564 bytes | **PASS, 99 checks** |
+| builder's probe on the 563 bytes (the control) | **6 FAIL**, each naming a live invented value — the gate discriminates rather than always passing |
+| `python3 ci_guard.py app ci_baseline.json` | **PASSED** — 31 files, `urlopen` 108, swallowed 469, duplicate definitions 3 |
+| `run_gates.sh`, 12 gates | **GREEN** |
+| `_product_page_html("guard")` rendered | «299 جنيه» present; «499» absent; «على مدار الساعة», «كل أسبوع», «تقرير أسبوعي», «كل ساعة» absent; «كل 24 ساعة» present |
+| `SERVICE_CATALOG` guard row | «299 جنيه في الشهر، بفحص لصفحتك كل 24 ساعة وتنبيه أول ما تتغير.» |
+
+**What 3.5.564 did not fix.** Written down because an entry that lists only the closures teaches the
+next session that the area is finished:
+
+- `ok_claim` is word containment, not meaning. A brief that contains the words anywhere still lets a
+  rearranged sentence assert something the client did not say.
+- The guard watch is created by the chat tool on the owner's own account: the alert reaches the
+  owner, who relays it. There is no per-customer delivery path and nothing turns a transfer into an
+  active watch (K-023).
+- The tagline falls back only to the brief's own clause. A brief with no description at all still
+  yields a page with no tagline, which shares as a bare title. The builder's decision; accepted.
+- `_services_html` is defined twice (`api.py:31605` and `api.py:52767`). The later definition wins,
+  so the product cards with prices in the first never render on `/services`; the guard card's price
+  was already invisible there before this version. Not fixed here.
+- When the client's own cta is not a label, the default label is still ours.
+
+---
+
+## 19 December 2026 — 3.5.538 → 3.5.563, one day
+
+Live at the end of this window: **3.5.563** (`/health`, measured 11:29:09 EET, 22 seconds after it
+reported `starting`). The window opened at 3.5.538.
+
+| version | what changed | commit(s) | how it was verified |
+|---|---|---|---|
+| 3.5.538 | the event loop stops blocking on the store; the slow-probe line stops hiding | `4a2e89b` | build + deploy (artifact path) |
+| 3.5.539 | batch 2: device price, spacing rule, conditional small-talk | `c421120`, `1513dd2` | as above |
+| 3.5.540 | `_beh_filter` runs per line, list newlines survive | `df97862` | as above |
+| 3.5.541 | steps on their own line (4أ); a model number is not a price | `abc2d0c` | as above |
+| 3.5.542 | revert the w3-03 hit-threshold hunk — a device price no longer answers a rumour | `4ea4fb6` | as above |
+| 3.5.543 | the revert as its own tree | `638cb61` | as above |
+| 3.5.544–545 | w3-04 + w3-05 (market answers) | `9aec896`, `df3a07a` | as above |
+| 3.5.546 | w3-06 office guard | `ec07dc6` | as above |
+| 3.5.547 | w3-07 English office guard | `d8ffa3c`, `ba2c1c4` | as above |
+| 3.5.548 | **flat build**: `FROM python:3.12-slim`, no previous app image in the ancestry | `2bd4cd0` | image boots and serves |
+| 3.5.549 | w3-07 on the flat base; `VERSION` moves with the tag | `ee44f38`, `8a3627d` | `/health` on the new image |
+| 3.5.550 | p431 steps rule + product-number fix; a refusal in front of a bare source line | `c698328`, `bc886d6` | artifact build |
+| 3.5.551 | **closes the `/selftest` and `/diagnostics` exposure**: harness key compared as bytes, `_admin_ok` for destructive routes, CSP on public pages, build-save script check | `2c4355f`, `f0d3e14`, `ebffffd` | endpoint probes; the non-ASCII-header bypass no longer opens the gate |
+| 3.5.553–554 | the build job records its owner, so the visitor's own link survives the build | `7d395e6`, `86237b6` | build + chat job |
+| 3.5.555 | **first build from the repository itself** (`main` `9038da0`) — no uploaded artifact in the path | `9038da0`, `f6c675b` | `verify.yml` green, deployed |
+| 3.5.556–557 | the api file carried through the repo build; the README rewritten to describe the running system; the `tests/` suite and the `Dockerfile` test stage added; the two English documents made public | `4d0915c`, `abce373`, `b299bb3`, `13189b7` | `verify.yml`: image builds, boots, serves the public pages, refuses `/vault`, runs the suite |
+| 3.5.558 | the source map stands down for a build ask; the refusal the price path writes is named; the ci ratchet drops to what the tree measures | `cbaef38`, `f660e85` | as above |
+| 3.5.559 | the builder answers a thin brief with a question and a full one with a page | `d76bb99`, `e17bb96` | build + live build job |
+| 3.5.560 | **the last mile**: build pushes `:latest` and calls the Render deploy hook after the push, on `main` only; the `Dockerfile` names the version | `cc8549a`, `573e936`, `31356cf`, `3346ba3`, `408d6a5` | merge → image → Render → `/health` advanced without a person |
+| 3.5.561 | the phone-number rules on a built page (the client's number, never OMEGA's), the brief's verbs, and the guard that every line under a `tags:` block is a registry reference | `9c3fa79`, `8d88323` | `verify.yml` (this is the version whose first run failed at 08:56Z on the version-agreement step, then passed) |
+| 3.5.562 | **the probe key reads nothing under `/selftest`; the admin key writes, and both fail closed** | `fd42e8c`, `8bcc96e` | endpoint proof: `gh-token`/`gh-put` with no credential → 404; with the admin key → the route's own 422, not the gate's 404; GET `/selftest/keys` → 404; malformed bearer neither raises nor passes |
+| 3.5.563 | (a) the admin key can reach a write route at all — the OR sits outside the try that computes the harness answer; (b) **the feature cards and the FAQ render only from the brief's own words, or not at all** | `ba5340b`, `814a112`, merge `f3fa770` (PR #9) | `verify-build` green 09:24Z; probe 81 checks, 8 fail on 3.5.562, all pass on 3.5.563; control: a brief that states the claim still renders it. Deployed: `build-omega-image` run `50470679634` success 09:26:37Z, `/health` `3.5.563` at 09:29:09Z. **Behaviour not re-measured on production** — no build was submitted to the live service |
+
+### What 3.5.562 did not do
+
+It closed the read path and gave the admin key the write path — but on the deployed image the
+admin key **cannot reach** a write route, because the middleware still asks only `_harness_ok`
+before the write check. That is the first half of 3.5.563. Until 563 ships, `OMEGA_ADMIN_KEY` is
+inert on the live service: a write under `/selftest` carrying the admin key alone answers 404,
+because the request never gets as far as `_admin_ok`. (The owner's own browser session and the
+per-boot harness key still reach those routes, so this is a missing path for the admin key, not a
+lockout.)
+
+### What 3.5.563 does not do
+
+It does not touch the tagline («أحلى كشري في المعادي» is the same family of claim but a separate
+rule), and it does not add a test to `tests/` — its gate is a per-version probe script, which is
+the pattern `TESTING.md` §5 calls a gap.
+
+---
+
+## The chain before 3.5.538 (by reference)
+
+`DEPLOY_RUNBOOK.md` "The chain as built, 17 Dec" records 3.5.526 (account deletion), 3.5.527
+(sessions you can see and end), 3.5.528 (roles through the access table + the audit log) and
+3.5.529 (TOTP), each as a separate GHCR tag with its amd64 manifest digest, its `api.py` md5 and its
+Actions run id. Those four are the most recent entries with that level of recorded evidence; the
+versions between then and 3.5.538 were shipped through the uploaded-artifact path and their
+per-version evidence lives in the runbook's later sections, not here.
+
+The runbook's §1 table still says live `3.5.498` / target `3.5.537`. It is stale (K-010). `/health`
+is the arbiter of what is live.
+
+---
+
+## Format for the next entry
+
+```markdown
+## DD Month YYYY — 3.5.NNN
+
+Base: main `abc1234`, api.py md5 `…` (live 3.5.NNN-1)
+Changed: <one line per behaviour change, with file:line>
+Verified: <the exact request/probe and its result — not "tests pass">
+Deployed: <image tag, deploy id if known, /health after>
+Did not do: <what a reader might assume this fixed and it did not>
+Issues touched: K-00x opened/closed
+```

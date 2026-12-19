@@ -37,6 +37,22 @@ jobs:
       - name: the app tree is still within the build's own rules
         run: python3 ci_guard.py app ci_baseline.json
 
+      - name: no new swallow or raw urlopen than the base commit
+        if: github.event_name == 'push'
+        run: |
+          set -eux
+          BASE="${{ github.event.before }}"
+          case "$BASE" in
+            ''|0000000000000000000000000000000000000000) echo "new branch: no base commit to compare against"; exit 0 ;;
+          esac
+          if ! git fetch -q --depth 1 origin "$BASE"; then
+            echo "base commit $BASE is not fetchable; skipping the delta check"; exit 0
+          fi
+          rm -rf /tmp/base && mkdir -p /tmp/base
+          git archive "$BASE" app | tar -x -C /tmp/base
+          if [ ! -d /tmp/base/app ]; then echo "the base commit has no app/ tree; skipping"; exit 0; fi
+          python3 ci_delta.py /tmp/base/app app
+
       - name: build the image
         run: docker build -t omega:verify .
 

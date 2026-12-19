@@ -24,7 +24,7 @@ COPY --from=app /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.1
 COPY --from=app /usr/local/bin /usr/local/bin
 COPY --from=app /app /app
 
-COPY api_3.5.551.py /app/omega/api.py
+COPY api_3.5.551_sec.py /app/omega/api.py
 
 RUN set -eux; \
     rm -rf /app/omega/__pycache__/api.*; \

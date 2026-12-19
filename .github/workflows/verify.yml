@@ -26,6 +26,37 @@ jobs:
           grep -q '^FROM python:3.12-slim' Dockerfile
           grep -q 'HEALTHCHECK' Dockerfile
 
+      # 3.5.561 (Main 10:47): build-push-action treats every line under `tags: |` as a tag, so a
+      # comment written there becomes an invalid reference and kills the build after the merge.
+      # That is how run 978 died. This reads the same lines the action does and refuses anything
+      # that is not a registry reference, so it fails on the branch instead of on main.
+      - name: every line under a tags block is a registry reference
+        run: |
+          python3 - <<'PY'
+          import io, re, sys
+          lines = io.open('.github/workflows/build.yml', encoding='utf-8').read().split('\n')
+          bad, seen = [], 0
+          for i, line in enumerate(lines):
+              if not re.match(r'^\s*tags:\s*\|\s*$', line):
+                  continue
+              indent = len(line) - len(line.lstrip())
+              for nxt in lines[i + 1:]:
+                  if not nxt.strip():
+                      continue
+                  if len(nxt) - len(nxt.lstrip()) <= indent:
+                      break
+                  seen += 1
+                  entry = nxt.strip()
+                  if entry.startswith('#') or not entry.startswith('ghcr.io/') or ':' not in entry.split('/', 1)[1]:
+                      bad.append(entry)
+          print('tags checked:', seen)
+          if seen == 0:
+              print('no tags block found'); sys.exit(1)
+          if bad:
+              print('not a registry reference:', bad); sys.exit(1)
+          print('every tag is a registry reference')
+          PY
+
       - name: the version in the Dockerfile is the version in the app
         run: |
           set -eux

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.564"
+VERSION = "3.5.565"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -55724,8 +55724,19 @@ def _cl_guard_content(c, prompt) -> dict:
                     _dropped["items"] += 1
                     continue
                 if not ok_words(it.get("title")):
-                    _dropped["items"] += 1
-                    continue
+                    # 3.5.565 (Main 11:41): the item is the client's; the name is the model's.
+                    # Dropping the item in order to drop the name lost the client's own
+                    # ingredients from a live page - brief B states «سلطة بطماطم وخيار وجزر وخس
+                    # بصلصة خفيفة» and 564 rendered no menu at all, because the model had named
+                    # it «سلطة خضار» and «خضار» is not in that brief. The name now keeps the
+                    # client's words and loses the rest; the item stays if anything of it is the
+                    # client's, and goes only when nothing is.
+                    _kept = [w for w in _re.split(r"[\s،,]+", str(it.get("title") or ""))
+                             if w and _rel_norm(w) in p]
+                    it["title"] = " ".join(_kept)[:40]
+                    if not it["title"] and not ok_claim(it.get("text")):
+                        _dropped["items"] += 1
+                        continue
                 pr = _cl_txt(it.get("price"), 24)
                 if pr:
                     if not ok_text(pr):

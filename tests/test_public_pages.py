@@ -1,7 +1,7 @@
 """What a signed-out visitor gets.
 
 The English privacy policy and terms are the two documents a store reviewer is required to
-read, and until 3.5.555 both of them answered 302 to /login for anyone not signed in. These
+read, and until 3.5.556 both of them answered 302 to /login for anyone not signed in. These
 tests hold that open, and hold the rest of the gate shut at the same time.
 """
 import conftest  # noqa: F401 - puts the app tree on sys.path

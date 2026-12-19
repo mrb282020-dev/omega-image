@@ -11,7 +11,7 @@ def test_version_is_a_three_part_version():
 
 def test_the_module_exposes_a_servable_app():
     assert api.app is not None
-    # 276 routes declared at 3.5.555. A floor rather than an equality, so adding a route does
+    # 276 routes declared at 3.5.556. A floor rather than an equality, so adding a route does
     # not need this line edited, but a table that collapses to nothing does fail here.
     assert len(api._ROUTE_DECL) >= 250, len(api._ROUTE_DECL)
 

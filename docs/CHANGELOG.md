@@ -11,6 +11,22 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.603
+
+Base: 3.5.602 (`138494e`). 602 shipped with a hole and the live gate caught it on its first run.
+
+The guard read the question from `_turn["msg"]`, and the turn dict is filled late in this request -
+the memory save twenty lines below already documents that trap and reads `_body0` for the same
+reason. So on a turn where the dict was still empty the guard saw no question, decided the
+today-word was not a claim about a row, and let the answer through unchanged: run 2 of the gate
+answered «ونشرت وزارة المالية بيانا رسميا اليوم» with no dated card and no rewrite.
+
+The question now comes from `_turn["msg"] or _body0["message"]`. Everything else in 602 stands.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.602
 
 Base: 3.5.601 (`7a4addf`). The news leg stopped refusing and started lying, which is worse.

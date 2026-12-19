@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.602"
+VERSION = "3.5.603"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40222,7 +40222,12 @@ async def _webchat_route_inner(request: Request):
             if isinstance(resp, dict) and resp.get("answer"):
                 _nc_rows = list((_turn or {}).get("news_rows") or [])
                 _nc_rows += [s for s in (resp.get("sources") or []) if isinstance(s, dict)]
-                _nc_a, _nc_keep = _news_today_fix(resp.get("answer"), _nc_rows, _turn.get("msg") or "")
+                # 3.5.603: the turn dict is filled late in this request, so `msg` can still be
+                # empty here - the same trap the memory save above documents. Read the body too,
+                # or the guard sees no question, decides the today-word is not a claim, and lets
+                # it through: 3.5.602 shipped with that hole and the live gate caught it.
+                _nc_msg = str(_turn.get("msg") or _body0.get("message") or "")
+                _nc_a, _nc_keep = _news_today_fix(resp.get("answer"), _nc_rows, _nc_msg)
                 if _nc_a != str(resp.get("answer") or ""):
                     _note_replace(resp, "news_today_fix")
                     logging.getLogger("omega.webchat").warning(

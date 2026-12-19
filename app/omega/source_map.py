@@ -10,6 +10,7 @@ Every row: {"title", "url", "snippet", "date", "source"}.
 """
 import html
 import json
+import hashlib
 import logging
 import os
 import re
@@ -379,19 +380,46 @@ BLOCKED = {
 }
 
 
+# 3.5.587 (Main 15:59): the last few decisions, where a person can read them. The 575 log line
+# writes to stdout, which nobody outside the container can read - so two open defects (the price
+# refusal and the news alternation) were blocked on visibility rather than on cleverness. No user
+# text and no identity: a hash prefix of the question, the kind, each source and its row count.
+_RECENT = []
+_RECENT_MAX = 20
+
+
+def recent(limit: int = 12) -> list:
+    """The last decisions, newest last. What /diag/sources returns."""
+    return list(_RECENT)[-int(limit or 12):]
+
+
+def _remember(entry: dict) -> None:
+    try:
+        _RECENT.append(entry)
+        if len(_RECENT) > _RECENT_MAX:
+            del _RECENT[:-_RECENT_MAX]
+    except Exception as exc:  # noqa: BLE001 - a lost record never fails an answer
+        LOG.info("sourcemap record skipped %r", exc)
+
+
 def fetch(kind, q, n=5):
     """Rows for this kind of question, or [] with the reason in the log."""
     kind = kind if kind in ROUTES else "any"
     t0 = time.time()
+    _tried = []
     for name, fn in ROUTES[kind]:
         try:
             rows = fn(q, n) or []
         except Exception as exc:  # noqa: BLE001 - one dead source is not a failed answer
             LOG.warning("sourcemap %s/%s failed err=%r", kind, name, repr(exc)[:120])
             continue
+        _tried.append({"source": name, "rows": len(rows)})
         if rows:
             LOG.info("sourcemap %s/%s rows=%d ms=%d", kind, name, len(rows),
                      int((time.time() - t0) * 1000))
+            _remember({"at": int(time.time()), "q": hashlib.sha1(str(q).encode("utf-8")).hexdigest()[:10],
+                       "qlen": len(str(q)), "kind": kind, "sources": _tried,
+                       "verdict": "rows", "ms": int((time.time() - t0) * 1000)})
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
     # 3.5.575 (Main 13:13): one line that says the whole route was walked. Without it a refusal
@@ -399,6 +427,9 @@ def fetch(kind, q, n=5):
     # the same sentence answered both.
     LOG.info("sourcemap %s exhausted sources=%s rows=0 ms=%d q=%r", kind,
              [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
+    _remember({"at": int(time.time()), "q": hashlib.sha1(str(q).encode("utf-8")).hexdigest()[:10],
+               "qlen": len(str(q)), "kind": kind, "sources": _tried,
+               "verdict": "empty", "ms": int((time.time() - t0) * 1000)})
     return []
 
 

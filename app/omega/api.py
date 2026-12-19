@@ -689,6 +689,7 @@ _ROUTE_DECL = {
     # 3.5.585 (Main 15:37): three millisecond numbers about one outbound call. Fixed host,
     # no input from the caller, no addresses in the answer.
     ("GET", "/diag/latency"): ("public", 60),
+    ("GET", "/diag/sources"): ("public", 120),
     ("GET", "/icon-192.png"): ("public", 0),
     ("GET", "/icon-512.png"): ("public", 0),
     ("GET", "/img/{name}"): ("public", 0),
@@ -8645,6 +8646,32 @@ async def _slow_request_log(request, call_next):
             _evt("slow_request", "WC026"), _path, _dt,
             bool(int(_STORE_DIAG.get("ops") or 0) != _ops0), "probe" if _probe else "visitor", _boot)
     return _resp
+
+
+@app.get("/diag/sources")
+def diag_sources(limit: int = 12):
+    """3.5.587 (Main 15:59): the last source-map decisions, where a person can read them.
+
+    The 575 record wrote to stdout, which nobody outside the container can read, so two open
+    defects - the price refusal and the news alternation - were blocked on visibility. Each entry
+    carries a hash prefix of the question rather than its text, the classified kind, every source
+    queried with its row count, the verdict, and the milliseconds.
+    """
+    try:
+        from omega import source_map as _SM  # noqa: PLC0415
+    except Exception:  # noqa: BLE001 - reported as an empty ring, never a 500
+        try:
+            import source_map as _SM  # noqa: PLC0415
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"version": VERSION, "recent": [], "err": type(exc).__name__},
+                                headers={"Cache-Control": "no-store, max-age=0"})
+    try:
+        _rows = _SM.recent(max(1, min(20, int(limit or 12))))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"version": VERSION, "recent": [], "err": type(exc).__name__},
+                            headers={"Cache-Control": "no-store, max-age=0"})
+    return JSONResponse({"version": VERSION, "count": len(_rows), "recent": _rows},
+                        headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/diag/latency")

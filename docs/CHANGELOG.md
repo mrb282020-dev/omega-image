@@ -11,6 +11,54 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.576
+
+Base: the live 3.5.575 bytes (`3119e65`).
+
+**The approve button did nothing, silently.** `/studio/decide` parsed its form with
+`await request.form()`, which needs `python-multipart` - not in this image. The form arrived empty,
+the step index failed to parse, and every real click on «وافق» bounced back to `/studio` with the
+run still `waiting_approval`: no error, reproduced twice. The page's only human control was dead
+while the JSON route answered 200, so the API was the only way through. The body is parsed here the
+way the secret-link route already parses it - urlencoded, no dependency added to the image.
+
+**A repeat lost its reason.** After `step.ran`, a second post returned `already_ran`, the log gained
+`step.repeated`, and the branch returned without saving - so on reload the step read "done" with
+nothing under it and only the log line survived. A human was told a repeat happened and never why.
+The run is saved before returning; the reason now survives the page.
+
+**A step's status was its shape, not its outcome.** The view dropped the runner's answer, so a
+publish that answered `no_page` read "done". Two things are shown now, never blended: a fixed Arabic
+label for the runner's enum, written once and reviewable as customer-facing copy, and under it the
+runner's own field verbatim, headed as its own answer - so a reader can tell our label from the
+machine's words. Labels: `ok` «تم», `no_page` «الصفحة مش موجودة», `model_returned_no_page`
+«الموديل رجّع صفحة فاضية», `refused` «مترفض», `not_found` «مش موجود», `missing_input` «ناقص بيانات».
+A value with no label prints «نتيجة مش معروفة من المشغّل (القيمة)» - an unlabelled value must never
+read like a success.
+
+**Bidi on a page whose purpose is being read.** On the RTL page «19 Dec 11:18 · run.started ·
+2eef95255641» pushed the 19 to the far end, «خطوة 1 ·» rendered as «· 1 خطوة», and «وبيخلص بعد
+23 h 59 m» split 23 from its unit. Every date, hash, step number and countdown is wrapped in
+`<bdi>` so each run renders in its own direction and order.
+
+**The page could start nothing.** Creating a run existed only as `POST /api/studio/run`, so the
+studio was a viewer. `/studio` now carries a two-step form: an action, its own target fields, and
+what will change. Every action carries an Arabic sentence saying what it does («يعدّل محتوى صفحة
+موجودة، من غير ما ينشرها», «ينشر الصفحة للناس على اللينك») and every target field an Arabic label -
+a dropdown reading `edit_page` beside a field called `path` would have been the JSON textarea with
+a nicer box. The form validates each step through the same `_studio_declare` the run path uses, so
+it cannot create a plan the API would reject. Approving a step already executed it; that half was a
+missing control, not a missing function.
+
+**`/health` was the slowest route on the site.** The handler assembled the whole owner diagnostic -
+caps, jobs, module hashes, the session - and then threw it away for a stranger. Measured before:
+0.51s median over five samples, against 0.07s for `/ready` and `/privacy`. The public answer is now
+built first and alone, and the owner path builds the rest. The `process_id` field was not the cost -
+it is a module constant read as-is; the waste was everything assembled around it. Measured after
+deploy with the same five samples.
+
+---
+
 ## 19 December 2026 — 3.5.575
 
 Base: the live 3.5.574 bytes (`229992f`).

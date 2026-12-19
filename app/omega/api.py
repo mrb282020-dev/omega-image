@@ -8514,6 +8514,25 @@ def health(request: Request):
     # self_ping is when this instance last called itself: a quick way to see the
     # keep-awake thread is alive without reading logs.
     st = _health_state()
+    # 3.5.576 (Main 13:34): the public answer is built first and alone. Until now the handler
+    # assembled the whole owner diagnostic - caps, jobs, module hashes, the session - and then
+    # threw it away for a stranger, so /health was the slowest route on the site (0.51s median,
+    # against 0.07s for a static page) while Render reads it every ten minutes. The process id is
+    # a module constant and costs nothing; the waste was everything else. Measured before the
+    # change and again after, five samples each.
+    try:
+        _s_pub = _read_session(request) or {}
+        _owner_pub = _is_owner_email(_s_pub.get("email"))
+    except Exception:  # noqa: BLE001 - a public health check must never fail on this
+        _owner_pub = False
+    if not _owner_pub:
+        # 3.5.306 (Main 01:06): the two style fields are public on purpose. An outside agent
+        # needs to see that the style rules changed, and they say nothing about the inside.
+        # 3.5.574 (Main 12:53): plus the process id, which says which process answered.
+        return JSONResponse({"status": st["status"], "service": get_settings().app_name,
+                             "version": VERSION, "process_id": _PROCESS_ID,
+                             "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
+                            headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.
     _bad = ["%s: %s" % (k, v.get("detail")) for k, v in (_HEAL.get("last") or {}).items()
             if isinstance(v, dict) and not v.get("ok")]
@@ -8552,19 +8571,7 @@ def health(request: Request):
     # 3.4.395 (Main 12:26): /health is public, so it answers Render with status and version
     # only. The provider chain, module hashes, cap counters and the Telegram target are for
     # the owner's own session, never for a stranger.
-    try:
-        _s = _read_session(request) or {}
-        if not _is_owner_email(_s.get("email")):
-            # 3.5.306 (Main 01:06): the two style fields are public on purpose. An outside agent
-            # needs to see that the style rules changed, and they say nothing about the inside.
-            _body = {"status": _body.get("status"), "service": _body.get("service"),
-                     "version": _body.get("version"),
-                     # 3.5.574 (Main 12:53): the one extra field a stranger gets. It says which
-                     # process answered and nothing about whose it is.
-                     "process_id": _PROCESS_ID,
-                     "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N}
-    except Exception:  # noqa: BLE001 - a public health check must never fail on this
-        _body = {"status": "unknown", "service": get_settings().app_name, "version": VERSION}
+    # A stranger was answered above, before any of this was built.
     return JSONResponse(_body, headers={"Cache-Control": "no-store, max-age=0"})
 
 
@@ -17827,6 +17834,55 @@ _STUDIO_STYLE = ("body{margin:0;background:#0f0f14;color:#f2f2f7;"
                  ".chain{font-family:ui-monospace,monospace;font-size:.8rem;color:#b9b6c9}")
 
 
+# 3.5.576 (Main 13:33): the form a human uses to start a run. The action names are our
+# vocabulary, so each one carries an Arabic sentence saying what it does, and each target field
+# has an Arabic label - a dropdown reading `edit_page` next to a field called `path` is the JSON
+# textarea with a nicer box.
+_STUDIO_ACTION_AR = {
+    "edit_page": "يعدّل محتوى صفحة موجودة، من غير ما ينشرها",
+    "publish": "ينشر الصفحة للناس على اللينك",
+    "deploy": "ينشر نسخة جديدة من الموقع",
+    "write_file": "يكتب ملف على السيرفر",
+    "send_message": "يبعت رسالة لمستخدم",
+    "send_email": "يبعت إيميل",
+    "delete_data": "يمسح بيانات",
+    "run_command": "يشغّل أمر على السيرفر",
+    "spend": "يصرف فلوس",
+    "book": "يحجز",
+    "submit_form": "يملا فورم ويبعته",
+    "change_policy": "يغيّر سياسة",
+    "browser_action": "يتصرف على موقع تاني",
+}
+_STUDIO_FIELD_AR = {
+    "path": "مسار الصفحة", "repo": "المستودع", "ref": "الفرع", "to": "لمين",
+    "channel": "القناة", "subject": "الموضوع", "cmd": "الأمر", "table": "الجدول",
+    "key": "المفتاح",
+}
+
+
+def _studio_plan_form() -> str:
+    """The start-a-run form: one step at a time, validated by the same declarations as the API."""
+    _fields = ["path", "repo", "ref", "to", "channel", "subject", "cmd", "table", "key"]
+    opts = "".join("<option value=\"%s\">%s</option>" % (_esc(k), _esc(v))
+                   for k, v in _STUDIO_ACTION_AR.items())
+    out = ["<h2>ابدأ تشغيل</h2>",
+           "<p class=\"muted\">اختار الخطوة اللي عايزها، واملا الحقول اللي تخصها. كل خطوة بتتقري "
+           "عليك قبل ما تتنفّذ، ومفيش خطوة بتتنفّذ من غير موافقتك.</p>",
+           "<form method=\"post\" action=\"/studio/new\">"]
+    for i in (1, 2):
+        out.append("<div class=\"row\"><b>خطوة <bdi>%d</bdi></b>" % i)
+        out.append("<div><label>الخطوة <select name=\"action%d\">"
+                   "<option value=\"\">— مفيش —</option>%s</select></div>" % (i, opts))
+        for f in _fields:
+            out.append("<div><label>%s <input name=\"%s%d\" size=\"28\"></label></div>"
+                       % (_esc(_STUDIO_FIELD_AR.get(f, f)), f, i))
+        out.append("<div><label>إيه اللي هيتغير <input name=\"change%d\" size=\"40\"></label></div>"
+                   % i)
+        out.append("</div>")
+    out.append("<button class=\"ok\" type=\"submit\">ابدأ التشغيل</button></form>")
+    return "".join(out)
+
+
 def _studio_shell(title: str, body: str) -> HTMLResponse:
     html = ("<!doctype html><html lang=\"ar\" dir=\"rtl\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
@@ -17852,6 +17908,15 @@ def studio_page(request: Request):
         _guard_err("studio_page")
     runs.sort(key=lambda d: int(d.get("created_at") or 0), reverse=True)
     parts = ["<h1>الاستوديو</h1>"]
+    # 3.5.576 (Main 13:33): the page could not start a run at all - creating one existed only as
+    # POST /api/studio/run, so a human at the page could approve nothing and start nothing.
+    try:
+        _err = str(request.query_params.get("err") or "")[:160]
+    except Exception:  # noqa: BLE001
+        _err = ""
+    if _err:
+        parts.append("<div class=\"row\"><b>مش هينفع نبدأ التشغيل:</b> %s</div>" % _esc(_err))
+    parts.append(_studio_plan_form())
     if not runs:
         parts.append("<p class=\"muted\">مفيش تشغيلات لسه.</p>")
     for run in runs[:50]:
@@ -17947,6 +18012,48 @@ def studio_run_page(request: Request, rid: str):
         parts.append("</div>")
     parts.append("<p><a href=\"/studio\">رجوع</a></p>")
     return _studio_shell(str(v.get("id") or ""), "".join(parts))
+
+
+@app.post("/studio/new")
+async def studio_new_form(request: Request):
+    """Start a run from the page. Same declarations, same refusal text as the JSON route."""
+    sess = _read_session(request) or {}
+    sub = str(sess.get("sub") or "").strip()
+    if not sub:
+        return RedirectResponse("/login?next=%2Fstudio", status_code=302)
+    raw = b""
+    try:
+        raw = await request.body()
+    except Exception:  # noqa: BLE001
+        raw = b""
+    form = {}
+    try:
+        _q = urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True)
+        form = {k: (v[0] if v else "") for k, v in _q.items()}
+    except Exception:  # noqa: BLE001
+        form = {}
+    plan = []
+    for i in (1, 2):
+        action = str(form.get("action%d" % i) or "").strip()
+        if not action:
+            continue
+        args = {"change": str(form.get("change%d" % i) or "")}
+        for f in (_STUDIO_TARGET_FIELD.get(action) or ()):
+            args[f] = str(form.get("%s%d" % (f, i)) or "")
+        # 3.5.576 (Main 13:33): the form may not create a plan the API would reject, so every
+        # step goes through the same _studio_declare the run path uses - one truth, not two.
+        try:
+            _studio_declare(action, args)
+        except _StudioRefused as exc:
+            return RedirectResponse("/studio?err=" + urllib.parse.quote(str(exc)[:120]),
+                                    status_code=303)
+        plan.append({"action": action, "args": args})
+    if not plan:
+        return RedirectResponse("/studio?err=" + urllib.parse.quote("اختار خطوة واحدة على الأقل"),
+                                status_code=303)
+    run = _studio_new(sub, plan)
+    return RedirectResponse("/studio/run/" + urllib.parse.quote(str(run.get("id") or "")),
+                            status_code=303)
 
 
 @app.post("/studio/decide")

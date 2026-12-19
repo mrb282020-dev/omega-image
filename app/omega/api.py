@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.599"
+VERSION = "3.5.600"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8370,6 +8370,7 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_agents_start, daemon=True).start()
         threading.Thread(target=_task_wrap("legs_probe", _legs_probe_loop), daemon=True).start()
         threading.Thread(target=_legtest_once, daemon=True).start()
+        _thread_gap_start()  # 3.5.600: the host-starvation probe, started with the other threads
         threading.Thread(target=_storetest_once, daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
@@ -8633,6 +8634,36 @@ def _task_wrap(name: str, fn):
                 _CUR_ROUTE["task"] = ""
                 _CUR_ROUTE["since"] = _time.time()
     return _run
+
+
+# 3.5.600 (Main 18:03): low CPU fits two opposite stories - the host is not scheduling us, or we
+# are blocked on something that waits without computing. One background thread separates them: it
+# sleeps 1ms in a loop and records how long the sleep actually took. If the host is starving the
+# process, this thread's own sleeps balloon too, because nothing in the process is running. If only
+# the loop is blocked, this thread stays near 1ms while the loop records seconds. One field, and it
+# decides between "buy more CPU" and "find the blocking call".
+_THREAD_GAP = {"worst_ms": 0.0, "n": 0, "last_ms": 0.0}
+
+
+def _thread_gap_loop() -> None:
+    while True:
+        try:
+            _t0 = _time.perf_counter()
+            _time.sleep(0.001)
+            _ms = (_time.perf_counter() - _t0 - 0.001) * 1000.0
+            _THREAD_GAP["last_ms"] = round(_ms, 1)
+            if _ms > float(_THREAD_GAP.get("worst_ms") or 0.0):
+                _THREAD_GAP["worst_ms"] = round(_ms, 1)
+            _THREAD_GAP["n"] = int(_THREAD_GAP.get("n") or 0) + 1
+        except Exception:  # noqa: BLE001 - a sleeper that dies proves nothing
+            _time.sleep(0.05)
+
+
+def _thread_gap_start() -> None:
+    try:
+        threading.Thread(target=_thread_gap_loop, name="gap-probe", daemon=True).start()
+    except Exception as _tge:  # noqa: BLE001 - no probe is a missing reading, not a failed boot
+        logging.getLogger("omega.loop").info("thread gap probe not started %r", _tge)
 
 
 def _cpu_state() -> dict:
@@ -8944,6 +8975,10 @@ def health(request: Request):
                              # far below 1.0 under load means the loop is starved of CPU, not
                              # blocked - and that is the platform's cgroup limit, not our code.
                              "cpu": _cpu_state(),
+                             # 3.5.600 (Main 18:03): the worst oversleep of a 1ms daemon thread.
+                             # Small next to a loop block means the loop was blocked, not starved.
+                             "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
+                             "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              "store_wait": {
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),

@@ -11,6 +11,25 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.600
+
+Base: 3.5.599 (`cf891e6`). One measurement that separates two opposite explanations.
+
+**`thread_gap_ms`: how late a 1ms daemon sleep actually ran.** Low CPU under load fits two stories -
+the host is not scheduling the process, or the process is blocked on something that waits without
+computing. A background thread that sleeps 1ms in a loop settles it: if the host is starving us, its
+own sleeps balloon, because nothing in the process is running; if only the event loop is blocked, the
+sleeper stays near 1ms while the loop records seconds. `/health` carries `thread_gap_ms` (worst
+since boot) and `thread_gap_n`.
+
+The two readings that motivated it: 1.51s of CPU across 39.6s of wall during a ten-turn burst (0.038
+cores) against 0.081 at rest, and the watcher's 5.3s across 247.5s of mostly idle process time.
+Neither settles the cause, and the two possible fixes are opposite.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.599
 
 Base: 3.5.598 (`99d2fe4`). Instruments keep the worst case, not the latest.

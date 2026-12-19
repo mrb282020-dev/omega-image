@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.560"
+VERSION = "3.5.561"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -23662,8 +23662,14 @@ def _wiki_fact_search(q: str, limit: int = 3, timeout: float = 4.0) -> list:
 # the words «اعمل موقع متجر» went through the ordinary answer path and the service-price router
 # answered them, because nothing in the chat path knew the builder existed.
 _BUILD_ASK = _re.compile(
-    r"(اعمل|اعملي|اعملى|اعملّي|اعمل لي|عايز|عاوز|محتاج|ابني|صمم|انشئ|أنشئ|سوي|سوّي)\s+"
-    r"(لي|لى|ليّا|ليا)?\s*(موقع|صفحه|صفحة|لاندنج|متجر|ستور|ويب\s*سايت|تطبيق|ابليكيشن)|"
+    # 3.5.561 (Main 19 Dec 10:23): the first-person forms. «ببني الموقع ده» is the same
+    # request as «اعمل موقع», and it was not in this list - so the map's stand-down (SM006)
+    # never fired for it and the builder never saw it: the customer was refused as a
+    # factual question. The site noun is still required, so «ببني بيت» stays a sentence
+    # about construction. «الموقع» takes the article, because that is how it is said.
+    r"(اعمل|اعملي|اعملى|اعملّي|اعمل لي|بعمل|بصمم|ببني|بجهز|بنشئ|بعملي|"
+    r"عايز|عاوز|محتاج|ابني|صمم|انشئ|أنشئ|سوي|سوّي)\s+"
+    r"(لي|لى|ليّا|ليا)?\s*(?:ال)?(موقع|صفحه|صفحة|لاندنج|متجر|ستور|ويب\s*سايت|تطبيق|ابليكيشن)|"
     r"(موقع|متجر|صفحه|صفحة)\s+(الكتروني|إلكتروني|احترافي|جديد)|"
     r"\b(build|make|create|design)\s+(me\s+)?(a\s+)?(website|web site|site|landing page|store)\b", _re.I)
 # 3.5.557 (Main 19 Dec 09:19): a message asking *how* to build a page is not an order to build
@@ -54886,6 +54892,25 @@ def _cl_page_desc(c, name, tag) -> str:
         return ""
 
 
+def _cl_phone_ok(num) -> bool:
+    """Is this a number at all? (bool)
+
+    3.5.562 (Main 19 Dec 10:46): measured live on 3.5.560, a brief carrying «01xxxxxxxxx»
+    produced a page whose five `tel:` hrefs all dialled «tel:01» and whose schema carried
+    the masked string as the telephone. A dial link that dials nothing is worse than no
+    number: the client sends the page to his customers and their calls fail.
+
+    This answers whether the value is a phone number, not whose it is - `_cl_is_our_number`
+    answers the other question. An Egyptian mobile is eleven digits starting 01, a landline
+    is eight to ten, and a +20 number is the same with the country code in front.
+    """
+    try:
+        d = "".join(ch for ch in str(num or "") if ch.isdigit())
+        return 8 <= len(d) <= 15
+    except Exception:  # noqa: BLE001 - an unreadable value is not a number
+        return False
+
+
 def _cl_render(c) -> str:
     """One document from content JSON, through the identity derived from the brief."""
     c = c if isinstance(c, dict) else {}
@@ -54975,7 +55000,18 @@ def _cl_render(c) -> str:
         _brief_phone = bool(_ph_d) and _ph_d in _pr_d
     except Exception:  # noqa: BLE001 - an unreadable brief keeps the rule as it was
         _brief_phone = False
+    # 3.5.561 (Main 19 Dec 10:23): the our-number rule above only ran when the number came
+    # out of the brief, so a model that returned one of our numbers put it on a client's
+    # page - that client's customers would be ringing us. It applies to the number, not to
+    # its source.
+    if phone and _cl_is_our_number(phone):
+        phone = ""
     if phone and _cl_placeholder_phone(phone) and not _brief_phone:
+        phone = ""
+    # 3.5.562 (Main 19 Dec 10:46): and a number is a number or it is nothing. This is the
+    # single point where the value becomes a tel: link and a schema telephone, so a value
+    # that fails here produces neither - the link and the field cannot disagree.
+    if phone and not _cl_phone_ok(phone):
         phone = ""
     tel_href = ""
     if phone:
@@ -56677,6 +56713,18 @@ def _cl_question_for(missing, prompt="") -> str:
         "أسئلة شائعة": "ابعتلي الأسئلة اللي بتتكرر عليك.",
         "التوصيل": "ابعتلي تفاصيل التوصيل: المناطق والمدة.",
     }
+    # 3.5.561 (Main 19 Dec 10:23): when the number in the brief is one of OMEGA's own, the
+    # page cannot carry it - so the ask says what happened instead of asking for a number
+    # the client has already given. The number is the brief's own, read by the same
+    # extractor the page uses.
+    try:
+        _pb = (_cl_from_brief(str(prompt or "")).get("phone") if prompt else "") or ""
+        if "رقم التواصل" in names and _pb and _cl_is_our_number(_pb):
+            asks = dict(asks)
+            asks["رقم التواصل"] = ("الرقم اللي بعته ده رقم OMEGA نفسه، ومش هينفع يظهر على "
+                                  "صفحتك. ابعتلي رقمك انت.")
+    except Exception:  # noqa: BLE001 - the generic ask is still the right question
+        _guard_err("codelab:own_number_ask")
     tail = " ".join(a for a in (asks.get(n) for n in names) if a)
     return (head + (" " + tail if tail else "")).strip()
 

@@ -1,16 +1,14 @@
-# version 3.5.548
-# Main 19 Dec 08:15. The flat build: 3.5.546's exact tree and runtime on a stock Python base.
+# version 3.5.549
+# Main 19 Dec 08:22. The separating test: w3-07 (the tree that failed twice as 3.5.547) on the
+# flat base that started first time as 3.5.548.
 #
-# Every build until now was FROM the previous app image, so the ancestry grew with every deploy,
-# the same files were copied over themselves, and any bad layer was inherited silently. This one
-# starts from python:3.12-slim and copies the runtime out of the 3.5.546 image, so the new image
-# has no app image anywhere in its ancestry.
+# One variable changes from 3.5.548. The base stays python:3.12-slim with the runtime copied out
+# of an image that has started; the only new thing is the app file itself. If this starts, the
+# fault in 547 was in the ancestry we removed. If it does not, the fault is in the w3-07 tree and
+# we bisect the tree, not the platform.
 #
-# It carries NO code change on purpose: if it starts, the ancestry is exonerated and every future
-# build is independent; if it does not, the fault is in what we copy and this is the clean room to
-# bisect it in. The follow-on, once a flat build is proven, is to generate a real requirements.txt
-# from this site-packages so the build no longer depends on an artifact for its dependencies.
-FROM ghcr.io/mrb282020-dev/omega@sha256:1bcf2306d1ee75505d5d04e2ef66a502de8458256d4e03338ae5cd591a02040c AS app
+# Unlike 3.5.548, VERSION moves with the tag: the app must be able to say which build it is.
+FROM ghcr.io/mrb282020-dev/omega@sha256:b73096f0a61979b8b99f922c5be7231da34d443ddeed653aa04ec056a856383e AS app
 
 FROM python:3.12-slim
 
@@ -26,9 +24,13 @@ COPY --from=app /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.1
 COPY --from=app /usr/local/bin /usr/local/bin
 COPY --from=app /app /app
 
-RUN set -eux; mkdir -p /home/omega; chown 10001:10001 /home/omega; \
-    test "$(md5sum /app/omega/api.py | cut -d' ' -f1)" = "ecb780dafb17812dad574489c4af8379"; \
-    grep -c 'VERSION = "3.5.546"' /app/omega/api.py; \
+# The one change. The copied tree brings 546's api.py; this replaces it with w3-07's, and the
+# stale bytecode beside it goes too so nothing can quietly import the old file.
+COPY api_3.5.549.py /app/omega/api.py
+
+RUN set -eux; rm -rf /app/omega/__pycache__/api.*; mkdir -p /home/omega; chown 10001:10001 /home/omega; \
+    test "$(md5sum /app/omega/api.py | cut -d' ' -f1)" = "16c3c8dc0bb561c55da5d5f8634c5abd"; \
+    grep -c 'VERSION = "3.5.549"' /app/omega/api.py; \
     python -m py_compile /app/omega/api.py; \
     cd /app && python -c "import omega.api as m; print('flat build imports, version', m.VERSION, 'routes', len(m._ROUTE_DECL))"
 

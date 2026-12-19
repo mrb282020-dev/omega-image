@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.586"
+VERSION = "3.5.587"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1835,6 +1835,7 @@ def _self_ping_loop(stop_event) -> None:
     that takes ~50s. A small request to our own /health every 10 minutes is inbound
     traffic, so the service never goes idle. No account, no card, no secret.
     """
+    _task_mark("self_ping")
     import os as _os
     base = (_os.environ.get("RENDER_EXTERNAL_URL") or _os.environ.get("OMEGA_PUBLIC_URL") or "").strip()
     if not base or _os.environ.get("OMEGA_SELF_PING", "1") == "0":
@@ -5171,6 +5172,7 @@ def _mon_run_once(only=None) -> dict:
 def _mon_loop(stop_event) -> None:
     """The schedule. Same shape as the keepalive loop, and the same reason: a free instance that
     is kept awake is the one process that can do this with no second service and no card."""
+    _task_mark("monitor_loop")
     if stop_event.wait(25):
         return
     _mon_load()
@@ -8732,6 +8734,8 @@ def health(request: Request):
                              # purpose - a diagnostic nobody outside can read is not an instrument,
                              # and this one is two numbers that say whether the loop is being held.
                              "loop_lag": _loop_lag_public(),
+                             # 3.5.587: who waited out the store lock, most recent last.
+                             "store_busy_who": list(_STORE_DIAG.get("busy_who") or [])[-4:],
                              "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.
@@ -20858,6 +20862,7 @@ def _probe_chat_legs(force: bool = False) -> None:
 
 def _legs_probe_loop() -> None:
     while True:
+        _task_mark("legs_probe")
         try:
             _probe_chat_legs()
         except Exception:  # noqa: BLE001
@@ -37077,6 +37082,20 @@ def _neon_sql(query: str, params=None):
                 # and the hold is unchanged - request, getresponse and read stay together so a
                 # socket is never handed back with an unread body.
                 if not _NEON_CYCLE.acquire(timeout=_NEON_LOCK_WAIT):
+                    # 3.5.587 (Main 15:55): a block that lands on exactly _NEON_LOCK_WAIT is a
+                    # thread waiting this timeout out. Name the caller, so the next burst says
+                    # which function is waiting - and whether it is running on the event loop,
+                    # which is the difference between a slow request and a frozen process.
+                    try:
+                        import sys as _sysm  # noqa: PLC0415
+                        _who = "%s:%s" % (_sysm._getframe(1).f_code.co_name,
+                                          _sysm._getframe(2).f_code.co_name)
+                    except Exception as _wexc:  # noqa: BLE001 - a name never fails a statement
+                        _who = "?"
+                        logging.getLogger("omega.mem").info("store caller name skipped %r", _wexc)
+                    _ring = list(_STORE_DIAG.get("busy_who") or [])
+                    _ring.append({"who": _who[:80], "at": int(_time.time())})
+                    _STORE_DIAG["busy_who"] = _ring[-8:]
                     raise _StoreBusy("cycle lock held longer than %.1fs" % _NEON_LOCK_WAIT)
                 try:
                     _conn.request("POST", "/sql", body=body, headers=headers)
@@ -37542,6 +37561,7 @@ _REM_LOOP = {"ticks": 0, "last_tick": 0.0, "cand": 0, "skip": "", "sent": 0, "er
 
 def _rem_deliver_loop(stop) -> None:
     """Push a due reminder to Telegram. The in-page banner stays as the second path."""
+    _task_mark("reminder_deliver")
     while not stop.is_set():
         try:
             now = _time.time()

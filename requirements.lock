@@ -1,0 +1,87 @@
+# requirements.lock - every Python package the running OMEGA image has, pinned exactly.
+#
+# Where this came from: the site-packages of ghcr.io/mrb282020-dev/omega:3.5.549
+# (manifest sha256:3eb86eeaf3ac8d239b42cbcc177f9c678f2a6db476f6de7e25debedb5da53744),
+# read one *.dist-info/METADATA at a time on 2026-12-19. It is not a wish list: it is the
+# set that is live, so `pip install -r requirements.lock` on python:3.12-slim reproduces the
+# runtime the site is serving today. tests/test_lock_matches_environment.py fails the build
+# if the installed environment and this file ever disagree.
+#
+# That image's apt package set is byte-for-byte python:3.12-slim's own (87 packages, no
+# additions), so this file needs no apt-get to satisfy.
+#
+# One system dependency pip cannot supply:
+#   pytesseract is a wrapper, not OCR. It needs the `tesseract` binary at run time, and this
+#   image does not install it, so any code path that OCRs an image through pytesseract fails
+#   today. To make that path work, add to the Dockerfile:
+#     RUN apt-get update && apt-get install -y --no-install-recommends \
+#           tesseract-ocr tesseract-ocr-ara && rm -rf /var/lib/apt/lists/*
+#   (Arabic matters here: the product answers in Egyptian Arabic.) Not done in 3.5.555
+#   because this build changes how the image is assembled, not what it can do.
+#
+# Deliberately absent: pip (the base image ships it) and omega-ai==0.2.0, the old setuptools
+# artifact that sat in site-packages and shadowed /app/omega. The app is not installed as a
+# package; it is copied to /app and imported from there.
+
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+attrs==26.1.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+cryptography==51.0.1
+distro==1.9.0
+edge-tts==7.4.2
+fastapi==0.168.1
+fonttools==4.69.1
+frozenlist==1.8.0
+google-auth==2.63.6
+google-genai==3.9.0
+h11==0.16.0
+httpcore==1.0.9
+httpcore2==2.18.1
+httptools==0.9.0
+httpx==0.28.1
+httpx2==2.18.1
+idna==3.22
+multidict==7.2.1
+numpy==2.5.5
+opencv-python==5.1.0.95
+opencv-python-headless==5.1.0.95
+opentelemetry-api==1.46.1
+packaging==26.4
+pillow==13.0.0
+platformdirs==4.15.1
+propcache==0.5.4
+pyasn1==0.6.5
+pyasn1_modules==0.4.2
+pycparser==3.12
+pydantic==2.14.4
+pydantic-settings==2.16.4
+pydantic_core==2.50.5
+pytesseract==0.3.13
+python-dotenv==1.2.4
+python-telegram-bot==22.8
+PyYAML==6.0.5
+requests==2.34.2
+scenedetect==0.7.4
+sniffio==1.3.1
+starlette==1.10.0
+tabulate==0.10.0
+tenacity==9.1.4
+tqdm==4.70.1
+truststore==0.10.5
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+uharfbuzz==0.57.0
+urllib3==2.8.0
+uvicorn==0.57.0
+uvloop==0.24.0
+watchfiles==1.3.0
+websockets==17.4
+yarl==1.25.1

@@ -11,6 +11,45 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.572
+
+Base: the live 3.5.571 bytes (`0bc70ea`). K-023: the guard alert reaches the customer, and `/ready`
+names its process.
+
+**K-023, closed for email addresses.** The watch ran on the owner's account and every alert stopped
+there, so a paying customer heard nothing unless someone relayed it. The jobs module already takes a
+notify hook — `notify(client_id, chat_id, text)` — and the confirm route already names the chat
+`guard:<order id>`, so `_guard_notify` finds the order, and with it the address the customer gave,
+from the hook itself.
+
+The alert is written for a shop owner who does not know what a 500 is. It says three things and only
+three: **what changed** («صفحة نور كافيه اتغيرت» + the page + the time of the last check), **what he
+can do** («افتح اللينك وشوف التغيير. لو إنت اللي عدّلت الصفحة، مفيش حاجة تعملها»), and **what it
+cost** («الفحص ده جاي ضمن الاشتراك الشهري. مفيش أي مبلغ زيادة عليه»). No status codes, no log words.
+
+**What it does not do, said plainly.** A phone number and no approved WhatsApp template is not an
+alert: the order records `last_alert_via: no_address` and the owner hears the same text, so nobody
+is told a message went out when it did not. Delivery is the app's existing mail sender
+(`_auth_send_mail`), so it is switched by `OMEGA_MAIL_ENABLED` and a provider, like every other
+message the service sends.
+
+**`/health` and `/ready` share one source, and this version makes a divergence attributable.** Both
+read the same `VERSION` constant, so they cannot disagree by construction; the 12:26 reading
+(`/health` 3.5.568, `/ready` 3.5.569) was two instances during a Render rollout, not two sources.
+`/ready` now carries `started_at` too, so two answers with two `started_at` values are two
+processes — and one process cannot report two versions.
+
+Verified locally, one run: an email order gets the alert (message sent, all three parts present, no
+status code, the page named, `last_alert_via` recorded); a phone-only order sends nothing and records
+`no_address`; a chat-created watch is untouched; the hook is wired at jobs start; `/ready` carries
+`started_at`. Builder's funnel probe **67 checks PASS**, brief-merge probe **27 checks PASS**,
+`ci_guard` PASSED at 469, `run_gates.sh` GREEN.
+
+**The alert has not been fired by a real watch on production** — that needs a real page to change
+under a real order. The gate drives the hook with a real order record and a stubbed sender.
+
+---
+
 ## 19 December 2026 — 3.5.571
 
 Base: the live 3.5.570 bytes (`7a72149`). The job link answers the browser that asked.

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.571"
+VERSION = "3.5.572"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -3152,7 +3152,10 @@ def _jobs_start() -> None:
     try:
         snap = _m.make_snapshot_from_env()
         _JOBS["snapshot"] = "kv" if snap is not None else "none"
-        _JOBS["obj"] = _m.start(db_path="/tmp/omega_jobs.db", snapshot=snap, notify=None)
+        # 3.5.572 (Main 12:40): the hook is wired, so a fired watch reaches the customer the
+        # order names - not only the owner. Before this, every alert stopped at his account.
+        _JOBS["obj"] = _m.start(db_path="/tmp/omega_jobs.db", snapshot=snap,
+                                notify=_guard_notify)
         _JOBS["state"] = "running"
         _JOBS["load_failed"] = bool(getattr(getattr(_JOBS["obj"], "s", None), "load_failed", False))
         logging.getLogger("omega.jobs").info("jobs started: snapshot=%s load_failed=%s",
@@ -8410,7 +8413,11 @@ async def ready():
         return JSONResponse({"ready": False, "version": VERSION, "why": _txt},
                             status_code=503,
                             headers={"Cache-Control": "no-store, max-age=0"})
-    return JSONResponse({"ready": True, "version": VERSION},
+    # 3.5.572 (Main 12:41): /health and /ready read the same VERSION constant, so they cannot
+    # disagree by construction - the 12:26 divergence was two instances during a Render rollout,
+    # not two sources. This field makes that attributable instead of mysterious: two answers with
+    # two started_at values are two processes, and one process cannot report two versions.
+    return JSONResponse({"ready": True, "version": VERSION, "started_at": _PROCESS_STARTED_ISO},
                         headers={"Cache-Control": "no-store, max-age=0"})
 # 3.5.306 (Main 01:06): the style rules are versioned, so an outside agent can tell they changed
 # without reading the code. _STYLE_VERSION goes up whenever a rule is added or changed, and
@@ -63314,6 +63321,74 @@ async def api_guard_confirm(request: Request):
     rec.pop("last_error", None)
     _guard_order_put(rec)
     return JSONResponse({"ok": True, "id": oid, "status": "active", "job_id": rec["job_id"]})
+
+
+def _guard_alert_body(order: dict, detail: str) -> str:
+    """The alert a shop owner can act on: what changed, what he can do, what it cost.
+
+    Written for someone who does not know what a 500 is. No status codes, no log lines, no word he
+    would have to look up.
+    """
+    _url = str((order or {}).get("url") or "")
+    _name = str((order or {}).get("name") or "").strip()
+    _when = _time.strftime("%Y-%m-%d %H:%M", _time.gmtime())
+    _lines = []
+    if _name:
+        _lines.append("صفحة %s اتغيرت." % _name)
+    else:
+        _lines.append("صفحتك اتغيرت.")
+    _lines.append("")
+    _lines.append("الصفحة: %s" % _url)
+    _lines.append("آخر فحص: %s (توقيت جرينتش)." % _when)
+    _lines.append("يعني اللي بيفتح اللينك دلوقتي بيلاقي حاجة مختلفة عن آخر مرة فحصناها.")
+    if detail:
+        _lines.append("")
+        _lines.append("اللي اتغير: %s" % str(detail)[:300])
+    _lines.append("")
+    _lines.append("تعمل إيه: افتح اللينك وشوف التغيير. لو إنت اللي عدّلت الصفحة، مفيش حاجة تعملها.")
+    _lines.append("ولو مش إنت، رد على الرسالة دي وأنا أراجعها معاك.")
+    _lines.append("")
+    _lines.append("التكلفة: الفحص ده جاي ضمن الاشتراك الشهري. مفيش أي مبلغ زيادة عليه.")
+    return "\n".join(_lines)
+
+
+def _guard_notify(client_id, chat_id, text):
+    """The jobs hook: a fired watch tells the customer, not only the owner.
+
+    `chat_id` is `guard:<order id>` for a watch this route created, so the order - and with it the
+    address the customer gave us - is found from the hook itself. A watch created in the chat has no
+    order, and keeps the old behaviour: the owner hears it.
+    """
+    try:
+        _cid = str(chat_id or "")
+        if not _cid.startswith("guard:"):
+            return None
+        _oid = _cid.split("guard:", 1)[1].strip()[:40]
+        _o = _guard_order_get(_oid)
+        if not _o:
+            return None
+        _body = _guard_alert_body(_o, text)
+        _contact = str(_o.get("contact") or "").strip()
+        _sent = ""
+        if "@" in _contact:
+            _r = _auth_send_mail(_contact, "صفحتك اتغيرت — %s" % (str(_o.get("name") or "OMEGA AI")),
+                                 _body)
+            _sent = "email:%s" % ("ok" if (_r or {}).get("ok") else (_r or {}).get("error") or "failed")
+        else:
+            # A phone number and no approved WhatsApp template: the honest answer is that nothing
+            # was delivered to him yet, not that it was. The owner gets the same text and relays it.
+            _sent = "no_address"
+        _o["last_alert_at"] = int(_time.time())
+        _o["last_alert_via"] = _sent
+        _guard_order_put(_o)
+        try:
+            logging.getLogger("omega.guard").info("guard alert order=%s via=%s", _oid, _sent)
+        except Exception:  # noqa: BLE001 - a log line never fails an alert
+            _sent = _sent
+        return {"ok": True, "via": _sent}
+    except Exception:  # noqa: BLE001 - an alert that raises must not stop the watch loop
+        _guard_err("guard_notify")
+        return None
 
 
 @app.post("/api/guard/cancel")

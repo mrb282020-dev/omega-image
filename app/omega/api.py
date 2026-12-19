@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.562"
+VERSION = "3.5.563"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1578,6 +1578,15 @@ async def _security_middleware(request: Request, call_next):
             _gate_ok = _harness_ok(request)
         except Exception:  # noqa: BLE001 - a gate that cannot answer is a closed gate
             _gate_ok = False
+        # 3.5.563 (Main 11:16): the admin key has to reach a write route for its own check to
+        # run. It is asked here, outside the try/except above, so a raise can only close the
+        # gate: _harness_ok answers first for reads, and a write may be opened by either key.
+        # Both functions fail closed on their own, so this OR cannot open what they closed.
+        if not _gate_ok and str(request.method or "").upper() != "GET" and _sp != "/openapi.json":
+            try:
+                _gate_ok = _admin_ok(request)
+            except Exception:  # noqa: BLE001 - a gate that cannot answer is a closed gate
+                _gate_ok = False
         if not _gate_ok:
             return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
         # 3.5.561 (Main 10:47): reading this tree and writing through it are different rights.
@@ -55633,6 +55642,18 @@ def _cl_guard_content(c, prompt) -> dict:
                 return False
             return all(w in p for w in ws)
 
+        # 3.5.563 (Main 19 Dec 11:20): a card or a FAQ entry is an assertion about the business,
+        # so it is the client's sentence or it is not on the page. `ok_words` is the test - every
+        # word of the claim appears in the brief - and the only words allowed to differ are the
+        # bare affirmations, which assert nothing on their own.
+        _CL_CLAIM_YES = frozenset(("نعم", "ايوه", "أيوه", "طبعا", "طبعاً", "اكيد", "أكيد",
+                                   "بالتأكيد", "لا", "ممكن", "بس", "كمان"))
+
+        def ok_claim(s):
+            t = " ".join(w for w in _re.split(r"[\s،,.!?]+", _rel_norm(s))
+                         if w and w not in _CL_CLAIM_YES)
+            return ok_words(t) if t.strip() else True
+
         ph = "".join(ch for ch in str(c.get("phone") or "") if ch.isdigit())
         if ph and ph not in pd:
             c["phone"] = ""
@@ -55660,11 +55681,19 @@ def _cl_guard_content(c, prompt) -> dict:
                 continue
             if not ok_text(_a) or not ok_text(_q):
                 continue
+            # 3.5.563: a question the brief does not answer is not answered. Not cautiously,
+            # not generically - absent.
+            if not ok_claim(_q) or not ok_claim(_a):
+                continue
             _faq.append({"q": _q, "a": _a})
         c["faq"] = _faq
         feats = []
         for f in _cl_list(c.get("features"), 6):
             if not ok_text(f.get("text")) or not ok_text(f.get("title")):
+                continue
+            # 3.5.563: the same test as the FAQ. A card the brief does not support does not
+            # render, and the section goes without it.
+            if not ok_claim(f.get("title")) or not ok_claim(f.get("text")):
                 continue
             feats.append(f)
         c["features"] = feats

@@ -50,12 +50,36 @@ ago it died, written to the store as `boot:last` so it outlives the process it d
 readings on a fresh 3.5.601 process, 75 seconds after boot with no traffic: `rss_mb` 290.5,
 `peak_mb` 341.5, `boot` n 1, `prev_at` 0, `since_prev_s` null.
 
-**The reading that is still a hypothesis.** The free instance has 512 MB. Peak 341.5 at rest, with
-nothing running, leaves roughly 170 MB of headroom - and an out-of-memory kill produces exactly this
-signature: no deploy, no ring entry, no log line, because the process is gone before it can write
-one. That is not proven. The test that would prove or clear it is a burst with `peak_mb` read after
-it. Until that is run, the cause of the 18:27:52 replacement is unmeasured, and this section records
-the shape and the instrument, not the answer.
+**The out-of-memory reading, tested and cleared the same night.** The free instance has 512 MB and
+peak read 341.5 at rest, with nothing running - about 170 MB of headroom - and an out-of-memory kill
+produces exactly this signature: no deploy, no ring entry, no log line, because the process is gone
+before it can write one. So it was run: ten concurrent chat turns on 3.5.601, `peak_mb` read before,
+immediately after, and two minutes after.
+
+| | rss_mb | peak_mb | process |
+|---|---|---|---|
+| before | 287.4 | 341.5 | `p_bf9ab7a7` |
+| immediately after (35.0s wall) | 292.8 | 341.5 | same |
+| two minutes after | 292.9 | 341.5 | same |
+
+The burst added 5 MB and did not move the peak at all. The 341.5 watermark was set during startup,
+not under load, and it was still 341.5 two minutes later - no growth, no spike, nothing to recover
+from. The process did not restart (`process_id` and `boot.n` 1 unchanged throughout). **OOM is
+cleared for concurrent chat load.** The 18:27:52 replacement is therefore still unexplained, and it
+is recorded here as unexplained rather than given a story.
+
+Two things the same burst did show, both for tomorrow rather than tonight:
+
+- One of the ten turns came back **429 Too Many Requests**. The rate limiter is in-memory and keyed
+  by IP, so ten concurrent turns from one address trip it; nine turns actually ran, and the load
+  numbers below are nine turns.
+- `store_wait` over 250ms three times in that burst: `_kv_set:_mem_turn_store` at 583 and 585 ms and
+  `_preamble_read:_run` at 438 ms. All chat-path store calls. They belong with the same fix family
+  as `_price_answer` and `_web_gate`, and none of them is the 4.4s block.
+
+The stall numbers are unchanged by 601, as expected - nothing in it touched a request path: worst
+4.439 s and `blocked60` 16.44 s against 600's 4.384 and 14.21, with `thread_gap_ms` 608.2 against
+489.0 at rest and 505.2 before.
 
 ## What was fixed, and what each fix was worth
 

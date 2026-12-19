@@ -1,5 +1,46 @@
 # The loop-stall investigation — 19 December 2026
 
+> **The finding of the day, added 23:26 at the top because it outranks everything below.**
+>
+> **92 blocking `urlopen(` call sites against 12 `run_in_executor` sites.** Counted on the 617 tree
+> (`omega/api.py`, comment lines excluded): 92 sites, of which **31 are reachable from the chat
+> path** by static call graph, and 61 sit in workers, auth, publishing and self-tests. The blocking
+> sites carry timeouts of 3, 4, 5, 8, 10, 12, 15, 20, 25 and 45 seconds, and 17 of the 31 chat-path
+> sites pass no timeout at all. The observed block lengths on 617 - 9.894, 7.753, 7.679, 7.620,
+> 7.550, 7.241, 6.901, 6.851 - sit inside that band.
+>
+> 615 moved one call off the loop (`_fx_answer` through `_in_exec`) and left ninety-one. That is
+> the freeze, and the day was spent measuring its shadow.
+>
+> The 31 chat-path sites, by function and timeout:
+>
+> | function | timeout | sites |
+> |---|---|---|
+> | `_pub_http` | 45 | 1 |
+> | `_page_text` | 15 | 1 |
+> | `_paiza` | 15 | 2 |
+> | `_anim_dispatch` | 12 | 1 |
+> | `_fx_rates` | 10 | 1 |
+> | `_gemini_list` | 10 | 1 |
+> | `_sports_feed_line` | 8 | 2 |
+> | `_weather_answer`, `_weather_wttr` | 8 | 2 |
+> | `_wiki_api` | 5 | 1 |
+> | `_wd_search` | 4 | 1 |
+> | `_wiki_fact_search` | 3 | 2 |
+> | `_cf`, `_firecrawl_scrape`, `_gemini_answer_raw`, `_gemini_grounded_search`, `_gemini_stream_call`, `_gnews_search`, `_groq_only`, `_groq_stream_call`, `_http_text`, `_judge0`, `_pool_call` (x2), `_resolve_link`, `_wd_cached_get`, `_wiki_text`, `_worker_search` | none | 17 |
+>
+> Method and its limits: functions are delimited by `def` and indentation, edges are name-calls
+> found in each function body, and reachability is a breadth-first walk from `webchat`,
+> `_webchat_impl_inner`, `_core_answer`, `_core_answer_v1`, `_price_answer` and `_fx_answer`.
+> Dynamic dispatch, `getattr` and string-keyed lookups are invisible to it, so the 31 is a floor,
+> not a ceiling - a site listed as off-path could still be reached through a table.
+>
+> `_fx_rates` (timeout 10) is on the chat path, which is consistent with the price turn being the
+> one that blocks. Tomorrow's order therefore changes: inventory first, then move the reachable
+> sites off the loop in batches, with the loop number and the turn number after each batch, and the
+> outer request marks riding in the first batch so the next one can be measured.
+
+
 Written the same evening, from the measurements, so the next session starts from numbers rather
 than from the story. Every claim here has the measurement that produced it; anything that was
 argued and not measured is marked as such.

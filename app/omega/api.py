@@ -8532,6 +8532,16 @@ def _task_wrap(name: str, fn):
     return _run
 
 
+def _loop_lag_public() -> dict:
+    """The lag picture as one small dict: worst since boot, total, and the last 60 seconds."""
+    _now = _time.time()
+    _marks = [t for t in list(_LOOP_LAG.get("marks") or []) if _now - float(t) <= 60.0]
+    return {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
+            "count": int(_LOOP_LAG.get("n") or 0),
+            "recent60": len(_marks),
+            "last_at": int(_LOOP_LAG.get("at") or 0)}
+
+
 async def _loop_lag_watch() -> None:
     import asyncio as _aio  # noqa: PLC0415
     _log = logging.getLogger("omega.loop")
@@ -8544,6 +8554,12 @@ async def _loop_lag_watch() -> None:
                 _LOOP_LAG["worst"] = max(float(_LOOP_LAG.get("worst") or 0.0), _lag)
                 _LOOP_LAG["at"] = _time.time()
                 _LOOP_LAG["n"] = int(_LOOP_LAG.get("n") or 0) + 1
+                # 3.5.584 (Main 15:25): a rolling window, so a reader can tell a fresh number from
+                # an old one without running a burst to prove the counter is alive. A frozen
+                # counter that only ever grows since boot answers questions with confidence.
+                _marks = list(_LOOP_LAG.get("marks") or [])
+                _marks.append(_time.time())
+                _LOOP_LAG["marks"] = _marks[-200:]
                 _log.warning("loop lag %.3fs last_route=%s task=%s age_ms=%d count=%d",
                              _lag, _CUR_ROUTE.get("path") or "-",
                              _CUR_ROUTE.get("task") or "-",
@@ -8633,8 +8649,7 @@ def health(request: Request):
                              # 3.5.583: the worst event-loop lag this process has seen. Public on
                              # purpose - a diagnostic nobody outside can read is not an instrument,
                              # and this one is two numbers that say whether the loop is being held.
-                             "loop_lag": {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
-                                          "count": int(_LOOP_LAG.get("n") or 0)},
+                             "loop_lag": _loop_lag_public(),
                              "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.
@@ -8646,8 +8661,7 @@ def health(request: Request):
             "started_at": _PROCESS_STARTED_ISO,
             # 3.5.583: the worst event-loop lag this process has seen, and how many times it
             # crossed 50ms. Owner-only (this dict is the owner body).
-            "loop_lag": {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
-                         "count": int(_LOOP_LAG.get("n") or 0)},
+            "loop_lag": _loop_lag_public(),
             # 3.5.574: which process answered. Counted from outside, never derived from the host.
             "process_id": _PROCESS_ID,
             "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N,

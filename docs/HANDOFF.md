@@ -8,14 +8,11 @@ reading this in a new session: this file is the state, `KNOWN_ISSUES.md` is what
 
 | | |
 |---|---|
-| live version | **3.5.572** is the deploy from this commit — read `/health`; if it still says 3.5.563 the deploy has not landed and §5 step 1 is not available yet. 3.5.563 measured `{"status":"ok","version":"3.5.563"}` and `{"ready":true,"version":"3.5.563"}` at 11:29:09 EET |
-| `main` | `f3fa770` was 563 ("Merge pull request #9", 11:27 EET); 564 merges over it as PR #10 from `build/api-3.5.564` |
-| what 564 carries | `16aa13d` (the content rule across all five sites, and `/business/guard` at 299 for the daily check) plus the `docs/` commit — the builder's six-edit cut, cut against the served 563 bytes |
-| CI | 563: `verify-build` **success** 09:24:15Z, `build-omega-image` on the merge **success** 09:26:37Z, run `50470679634`. 564: `verify-build` on `build/api-3.5.564` — read the run, do not assume it |
-| previous live | 3.5.562 from 09:12:32Z; 3.5.561 and 3.5.560 earlier the same morning |
-| keep-warm | `keep-warm` success 09:15:14Z (cron every five minutes) |
-| total CI runs | 1,170 |
-| docs | this directory, **committed** with 564 at the repository root (D-014) |
+| live version | **3.5.578**, started 2026-12-19T12:13:31Z - read `/ready` twice, not `/health` once: both reads must show the same `version` and the same `started_at` |
+| `main` | `b4643de` (3.5.578). Today's chain: 563 -> 564 -> ... -> 578, each with a branch, a green `verify-build`, and a `/ready` pair |
+| `/health` | now answers a stranger with six fields in ~0.05s (was 0.51s): status, service, version, `process_id`, style version and rules. `process_id` is a random constant made at boot, so two processes can be counted from outside |
+| CI | `verify-build` on every `build/**` push; the last run today, #57 on `b4643de`, passed before the merge |
+| docs | this directory, committed with the build it describes - **and now a line or two per build, not a rewrite** (Main, 13:51) |
 
 ## 2. What was proven today, and how
 

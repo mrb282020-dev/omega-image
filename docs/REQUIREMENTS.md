@@ -14,7 +14,30 @@ Source codes:
 - **REPO** — a rule the repository already enforces or records (`ci_guard.py`, `verify.yml`,
   `KNOWN-LIMITS.md`, a code comment with a date).
 
-## Status at a glance (19 Dec 2026, live 3.5.563)
+## Status at a glance (19 Dec 2026, live 3.5.578)
+
+Updated against 3.5.578 (Main, 13:51: keep this file current a line at a time, not by rewrite).
+What moved since the 3.5.563 baseline, each with the measurement behind it:
+
+- **Forms work at all.** `await request.form()` returned an EMPTY form because `python-multipart` is
+  not in the image, so `/account/delete`, `/studio/decide`, `/owner/support` and `/owner/sub` all
+  behaved as if nothing was typed. One shared `_form_body()` now serves all four (3.5.577).
+- **Account deletion is exercised end to end** - three real clicks on the live page: partial failure,
+  partial failure, then «حسابك اتحذف»; `/account` redirected to `/login?next=/account` and the
+  credentials were refused afterwards (3.5.578). One cleanup step still fails and is not yet named
+  in the log; the customer can leave regardless, after three attempts.
+- **`/health` is cheap and countable**: six public fields in ~0.05s median (was 0.51s), including
+  `process_id`, a random constant made at boot, so processes can be counted from outside (3.5.574,
+  3.5.576).
+- **The guard alert reached a real address once**: order `grd_56c06e5cc649`, `last_alert_at`
+  2026-12-19 14:11:31 EET, `last_alert_via email:ok`, `last_alert_ok true` (3.5.573 record shape,
+  fired on 3.5.577). The provider's message id is not persisted yet - that is the next gap.
+- **The price class still refuses**: six of six on 3.5.575 for car, fuel, appliance, rent, furniture
+  and ticket, though a furniture question answered from a shop page in an independent check. The
+  classifier now names `car` and `fuel`; neither has a source that returns a priced row.
+- **A known authorization hole is closed**: a job could name an order it did not own and make the
+  product send that order's alert; reserved chat ids are refused now, proven by a click on the live
+  page (3.5.575).
 
 | status | count | meaning here |
 |---|---|---|

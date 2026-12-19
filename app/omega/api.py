@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.615"
+VERSION = "3.5.616"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9051,6 +9051,7 @@ def health(request: Request):
                              "mem": _mem_state(),
                              "stages": _stage_public(),  # 3.5.609: which stage ate the turn
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
+                             "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
@@ -22529,6 +22530,9 @@ def _fx_answer(msg):
     uses the keyless daily feed the converter already reads, so a rate question always has
     a real figure with a real date behind it.
     """
+    # 3.5.616: the two halves, timed. `convert_ms` is everything up to the point this function
+    # could have returned for a non-rate message; `decide_ms` is the rate-word decision after it.
+    _t_c0 = _time.perf_counter()
     # 3.5.308: a message that carries an amount to convert belongs to the converter, not
     # to the one-unit rate leg.
     try:
@@ -22536,6 +22540,13 @@ def _fx_answer(msg):
             return None
     except Exception:  # noqa: BLE001 - the converter never blocks a rate
         pass
+    _t_c1 = _time.perf_counter()
+    try:
+        _FX_PROBE["convert_ms"] = int((_t_c1 - _t_c0) * 1000)
+        _FX_PROBE["n"] = int(_FX_PROBE.get("n") or 0) + 1
+        _FX_PROBE["at"] = int(_time.time())
+    except Exception:  # noqa: BLE001 - timing never costs a rate
+        _guard_err("fx_probe")
     low = _loose_ar(str(msg or "").lower())
     # 3.5.307: a question with no Arabic letters is answered in English, and the gate
     # has to recognise its wording or the rate ask falls through to the search leg.
@@ -22548,8 +22559,13 @@ def _fx_answer(msg):
     _en_low = str(msg or "").lower()
     _en_rate_words = ("rate", "exchange", "how much", "worth", "in egp", "in pounds",
                       "in egyptian")
+    _t_d0 = _time.perf_counter()
     if not any(w in low for w in ("سعر", "بكام", "بكم", "كام", "price")):
         if not (_en_fx and any(w in _en_low for w in _en_rate_words)):
+            try:
+                _FX_PROBE["decide_ms"] = int((_time.perf_counter() - _t_d0) * 1000)
+            except Exception:  # noqa: BLE001
+                _guard_err("fx_probe_decide")
             return None
     unit = next((u for u in _FX_UNITS if u[0] in low), None)
     if not unit and _en_fx:
@@ -32138,6 +32154,20 @@ _CURRENCIES = {"دولار": "USD", "usd": "USD", "dollar": "USD", "يورو": "
                "euro": "EUR", "جنيه": "EGP", "egp": "EGP", "مصري": "EGP", "مصر": "EGP",
                "ريال": "SAR", "sar": "SAR",
                "درهم": "AED", "aed": "AED", "إسترليني": "GBP", "استرليني": "GBP", "gbp": "GBP"}
+# 3.5.616 (Main 21:10): a greeting pays 586-1029ms before `_fx_answer` decides it has nothing to
+# do, and that is the last unexplained cost on every message. Stage marks cannot see inside a
+# function that runs in the executor - the context is copied into the worker and nothing comes
+# back - so the two halves are timed here and published on /health.
+_FX_PROBE = {"convert_ms": None, "decide_ms": None, "n": 0, "at": 0}
+
+
+def _fx_probe_public() -> dict:
+    try:
+        return dict(_FX_PROBE)
+    except Exception:  # noqa: BLE001 - a diagnostic never costs a body
+        return {}
+
+
 _FX_CACHE = {"at": 0.0, "rates": None}
 _FX_STAMP = {"utc": ""}
 

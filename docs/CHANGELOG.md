@@ -11,6 +11,23 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.616
+
+Base: 3.5.615 (`b189516`). The last unexplained cost on every message.
+
+`early_done` reads 586-1029ms on every turn, including «السلام عليكم», and `_fx_answer` returns
+`None` for a greeting before it ever reaches the rates. Stage marks cannot see inside it: it runs in
+the executor, the context is copied into the worker and nothing comes back, so the two halves are
+timed in `_FX_PROBE` and published on `/health` as `fx_probe` - `convert_ms` up to the point the
+function could have returned for a non-rate message, `decide_ms` for the rate-word decision after it.
+
+No behaviour changed. This build exists so the per-message second can be named before anything is
+moved, which is the rule the whole evening has been about.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.615
 
 Base: 3.5.614 (`46fc7f2`). A ten-second tail on the loop.

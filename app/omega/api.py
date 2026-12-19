@@ -621,6 +621,9 @@ _ROUTE_DECL = {
     ("GET", "/studio"): ("session", 120),
     ("GET", "/studio/run/{rid}"): ("session", 240),
     ("POST", "/studio/decide"): ("session", 30),
+    # 3.5.576 (Main 13:33): starting a run from the page. Same class as the decide route - a
+    # signed-in session, and a small bucket so a form cannot be used to spin up runs in a loop.
+    ("POST", "/studio/new"): ("session", 30),
     ("GET", "/api/account"): ("session", 120),
     ("GET", "/api/admin/audit"): ("owner", 120),
     ("GET", "/api/anim/status"): ("session", 120),

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.613"
+VERSION = "3.5.614"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -42898,6 +42898,7 @@ async def _webchat_impl_inner(request: Request):
     # 3.5.260 (Main 05:11): this gate runs before the map hook further down, so a dollar
     # question kept the er-api reference line even after the map knew the Central Bank's own
     # rate. The map is consulted here too: a local price has a local source.
+    _stage("map_in")  # 3.5.614: split the interval that was mislabelled "fx"
     try:
         _map_a, _map_s = await _in_exec(_map_first_answer, msg)
         if _map_a:
@@ -42905,6 +42906,7 @@ async def _webchat_impl_inner(request: Request):
             return {"answer": _map_a, "sources": _map_s, "tool": "source_map"}
     except Exception:  # noqa: BLE001 - the map never fails a turn
         _guard_err("webchat:map_early")
+    _stage("map_out")
     try:
         _fxr = _fx_answer(_rmsg)
         if _fxr:
@@ -42917,7 +42919,11 @@ async def _webchat_impl_inner(request: Request):
             return {"answer": _fxr, "sources": [], "tool": "fx_rate"}
     except Exception:  # noqa: BLE001 - a rate never fails a turn
         _guard_err("webchat:fx")
-    _stage("fx")
+    # 3.5.614 (Main 20:57): this mark used to be called "fx" and it measures the time AFTER the
+    # map and the early rate answer, not the rate stage itself. A stage whose name lies is the
+    # fifth instrument tonight to name something it was not measuring, and it produced a wrong
+    # instruction before it was caught. It says what it is now.
+    _stage("early_done")
     try:
         _trl = await _in_exec(_translate_run, _rmsg)
         if _trl:

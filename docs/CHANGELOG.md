@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.614
+
+Base: 3.5.613 (`2830fc6`). A stage name that lied, and the instruction it produced.
+
+The stage called `fx` measured the interval after the source-map lookup and the early rate answer,
+not the rate stage. It read 1030ms on every message, including «ازيك عامل ايه؟», and that reading
+produced a wrong instruction - make the currency stage conditional - before the code was read. It is
+the fifth instrument tonight to name something it was not measuring, and the same class as a feed
+timestamp printed as an event date.
+
+Two marks split the interval so the next measurement attributes it: `map_in` before
+`await _in_exec(_map_first_answer, msg)`, `map_out` after it, and the old `fx` mark is now
+`early_done` and says what it measures. Inside that interval sit the map lookup in the executor and
+`_fx_answer`, which can reach `_fx_rates()` - a synchronous HTTP call on the loop when the hourly
+cache is cold.
+
+No behaviour changed. This build exists so the next one can be measured through a stage whose name
+can be trusted.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed** - the hold window runs
+to 19:20Z.
+
+---
+
 ## 19 December 2026 — 3.5.613
 
 Base: 3.5.612 (`2dfdc1b`). We were paying for our own churn.

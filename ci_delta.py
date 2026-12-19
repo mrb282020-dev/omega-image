@@ -57,3 +57,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# The message is written for the person who has to unwrap it at 2am, not for the linter.

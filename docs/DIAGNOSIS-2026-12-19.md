@@ -272,3 +272,37 @@ or delete the key on the repo's Deploy keys page.
 3. Agent Studio: execute an approved step. The gate is a real click on the live page.
 4. The queue probe: a timed no-op `_in_exec` call, to prove or kill the 600ms dispatch wait.
 5. The dollar reachability: whether the product's box can reach er-api at all.
+
+---
+
+## 22:36 — the block is named: the price fetch, not the news leg
+
+Added after the record above, because it changes the first item of tomorrow.
+
+Two probes on the aged 3.5.617 process (started 19:37:02Z, up 58 minutes), each with a `/health`
+read before and after and the ring compared by timestamp:
+
+- **News.** «أخبار مصر النهاردة» → 3.05s, the honest date refusal, ring count +2 and **no new block
+  entry**. `blocked60` 0.515 → 0.849. The stage table accounts for about 2s of it. Tonight the news
+  leg does not search: it returns the refusal early, which is why it is fast and why it does not
+  block.
+- **Price.** «سعر كنبة 3 مقعد كام؟» → **15.70s**, the correct dated row, and a new ring entry:
+  `lag 7.241`, `age_ms 7339`, route `concurrent(4)`, `n_flight 4`. `blocked60` 0.334 → **8.644**.
+
+So the blocking path is the price fetch, which fits the seven single-route blocks from 22:10-22:16
+better than a leak does: the price fetch is the one path that goes out to the web, and it blocks
+when it runs.
+
+**And the marks only cover 6.3 of the 15.70 seconds.** `early_done` 733 + `pre` 3001 + `plan` 139 +
+`core` 2320 + `final_clean` 78. About 9.4s sits outside every stage - before `enter` or after
+`impl_done`, and the table cannot say which. Every wrong attribution tonight came from measuring
+inside a window that covers forty percent of the turn.
+
+**Therefore tomorrow's first build is the outer marks and nothing else**: one at the very start of
+the request and one at the very end, outside the turn, so the unaccounted time has a home. The
+furniture warm path and the news source come after it.
+
+One caveat kept as written: `n_flight 4` on a probe that sent one request is either the price turn
+opening three more tasks of its own or the style trainer's run in flight at the same moment. It is
+not read as contention. If the price turn does open three tasks of its own, the outer marks will
+show it.

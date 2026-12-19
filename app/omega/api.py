@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.563"
+VERSION = "3.5.564"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -14319,8 +14319,8 @@ SERVICE_CATALOG = (
     # with the page's own figures. They were on /business/* and in /services and in no table the
     # chat could read, so «بكام حارس الشركات؟» was answered «معرفش» while the page printed 499.
     {"name": "حارس الشركات",
-     "price_text": "499 جنيه في الشهر، بمراقبة كل ساعة وتنبيه واتساب وتقرير أسبوعي.",
-     "line": "حارس الشركات 499 جنيه في الشهر: مراقبة كل ساعة، تنبيه على واتساب، وتقرير أسبوعي.",
+     "price_text": "299 جنيه في الشهر، بفحص لصفحتك كل 24 ساعة وتنبيه أول ما تتغير.",
+     "line": "حارس الشركات 299 جنيه في الشهر: فحص لصفحتك كل 24 ساعة، وتنبيه أول ما تتغير.",
      "words": ("حارس الشركات", "حارس الشركات الصغيرة", "مراقبة الموقع", "حارس الموقع"),
      "order": "عايز حارس الشركات", "kind": "priced"},
     {"name": "الأوراق والحسابات",
@@ -31616,7 +31616,7 @@ def _services_html() -> str:
             + "'>اطلب دلوقتي</button></div>")
     # 3.5.476 (Main 09:06): the three product pages, in this page's own card language - one line
     # each, the price visible, and a link because these are ordered on their own page.
-    for _nm, _pr, _href in (("حارس الشركات الصغيرة", "499 جنيه شهريًا", "/business/guard"),
+    for _nm, _pr, _href in (("حارس الشركات الصغيرة", "299 جنيه شهريًا", "/business/guard"),
                             ("ادّي الأوراق وأنا أطلّع الحسابات", "1,200 جنيه شهريًا", "/business/books"),
                             ("فاحص المحتوى", "250 جنيه للفحص", "/business/check")):
         cards.append(
@@ -55659,13 +55659,28 @@ def _cl_guard_content(c, prompt) -> dict:
             c["phone"] = ""
         if str(c.get("address") or "") and not ok_addr(c.get("address")):
             c["address"] = ""
-        for key in ("tagline", "eyebrow", "hours", "cta"):
-            if c.get(key) and not ok_text(c.get(key)):
-                c[key] = "" if key != "cta" else c.get("cta")
-            # 3.4.549: a value that ends on a lone connector letter or a separator went out
-            # truncated («10 ص – 8 ل» on a live page), so it is not a value at all.
-            if c.get(key) and _cl_dangling(c.get(key)):
-                c[key] = "" if key != "cta" else c.get("cta")
+        # 3.5.564 (Main 19 Dec 11:30): the strict test at the four sites that assert something
+        # about the business, and a label test at the one that is a button.
+        # The tagline is the page's public summary - `_cl_page_desc` prefers it for the meta
+        # description, og:description, twitter:description and the JSON-LD description - so an
+        # invented tagline is invented in every place a crawler or a share card reads. When it
+        # fails, the brief's own surviving clause replaces it; with none, the field stays empty.
+        if c.get("tagline"):
+            if (not ok_text(c.get("tagline")) or not ok_claim(c.get("tagline"))
+                    or _cl_dangling(c.get("tagline"))):
+                try:
+                    c["tagline"] = str(_cl_from_brief(raw).get("tagline") or "")[:130]
+                except Exception:  # noqa: BLE001 - a tagline is never worth the page
+                    c["tagline"] = ""
+        if c.get("eyebrow") and (not ok_text(c.get("eyebrow"))
+                                 or not ok_claim(c.get("eyebrow"))):
+            c["eyebrow"] = ""
+        if c.get("hours") and (not ok_text(c.get("hours")) or not ok_claim(c.get("hours"))
+                               or _cl_dangling(c.get("hours"))):
+            c["hours"] = ""
+        # A call to action is a label, not a claim: it stays, unless it grew into a sentence.
+        if c.get("cta") and len(str(c.get("cta")).split()) > 3:
+            c["cta"] = "اتصل بينا"
         # 3.4.549: the hours are the client's own words when the brief states them. The model
         # rewrote «من 10 الصبح لـ 8 بالليل» into «10 ص – 8 ل»; the brief cannot be truncated.
         _hb = _cl_hours_from_brief(raw)
@@ -55719,8 +55734,17 @@ def _cl_guard_content(c, prompt) -> dict:
                         pr = pr + unit
                 it["price"] = pr
                 it["title"] = _cl_fix_cut_word(it.get("title"), raw)
+                # 3.5.564: the description is an assertion about the client's food. «سلطة وخضار»
+                # became «سلطة مشكلة بطماطم، خيار، جزر وخس بصلصة خفيفة» - five ingredients the
+                # client never named. The item keeps its name and its price and loses the prose.
+                if str(it.get("text") or "").strip() and not ok_claim(it.get("text")):
+                    it["text"] = ""
                 items.append(it)
             sec["items"] = items
+            # 3.5.564: the same test for the line under the section heading - «أشهى الأطباق
+            # المصرية» is a claim about the food, not decoration.
+            if str(sec.get("intro") or "").strip() and not ok_claim(sec.get("intro")):
+                sec["intro"] = ""
             if items or _cl_txt(sec.get("title")):
                 secs.append(sec)
         c["sections"] = secs
@@ -55729,6 +55753,12 @@ def _cl_guard_content(c, prompt) -> dict:
             if not ok_words(_p.get("name") or _p.get("title")):
                 _dropped["items"] += 1
                 continue
+            # 3.5.564: the name was grounded and the description was not, so a product's prose
+            # went to the page unchecked. A description the brief does not support is dropped;
+            # the product itself stays with its name and price.
+            for _dk in ("text", "desc", "note"):
+                if str(_p.get(_dk) or "").strip() and not ok_claim(_p.get(_dk)):
+                    _p[_dk] = ""
             prods.append(_p)
         c["products"] = prods
         c["_dropped"] = int(_dropped["items"])
@@ -64698,16 +64728,19 @@ document.getElementById('pf').addEventListener('submit', async function(e){
 """
 
 _PRODUCTS = {
+    # 3.5.564 (Main 11:32): the page sold hourly monitoring and a weekly Arabic report; the only
+    # job kind anything creates is a page_change check every 24 hours. So the page now sells that,
+    # at 299. The hourly tier and the report are deferred, not deleted (D-021).
     "guard": {
         "title": "حارس الشركات الصغيرة",
-        "head": "موقعك تحت عين طول اليوم، وتقرير بالعربي كل أسبوع",
-        "lead": "خدمة واحدة لصاحب شركة صغيرة: نعرفك أول ما موقعك يقع، ونقولك لو فيه حاجة مكشوفة.",
-        "bullets": ["بنتابع موقعك على مدار الساعة، وأول ما يقع بيوصلك تنبيه على واتساب.",
-                    "كل أسبوع تقرير بالعربي: الموقع شغال ولا لأ، وإيه اللي اتغير.",
-                    "لو ظهر مفتاح أو كلمة سر مكشوفة في كود موقعك، بنبلغك فورًا.",
-                    "مفيش تركيب ومفيش كود تحطه في موقعك — إحنا بنتابع من عندنا."],
-        "price": "499 جنيه", "unit": "في الشهر",
-        "pnote": "موقع واحد. تنبيهات فورية + تقرير أسبوعي على واتساب.",
+        "head": "صفحتك تتفحص كل 24 ساعة، وأول ما تتغير بيوصلك تنبيه",
+        "lead": "خدمة واحدة لصاحب شركة صغيرة: بنقرا صفحة موقعك كل يوم، ولما تتغير تعرف.",
+        "bullets": ["بنفحص صفحة موقعك كل 24 ساعة: بنقراها ونقارنها باللي قبلها.",
+                    "أول ما الصفحة تتغير، بيوصلك تنبيه وفي إيدك تعرف إيه اللي اتغير.",
+                    "الفحص بيقرا الصفحة اللي موقعك بيعرضها للناس، من غير أي كود تحطه في موقعك.",
+                    "مفيش تركيب ومفيش كود — إحنا بنتابع من عندنا."],
+        "price": "299 جنيه", "unit": "في الشهر",
+        "pnote": "صفحة واحدة. فحص كل 24 ساعة، وتنبيه أول ما تتغير.",
         "ph": "اسم الموقع أو اللينك، وإيه اللي مقلقك فيه", "proof": ""},
     "books": {
         "title": "ادّي الأوراق وأنا أطلّع الحسابات",

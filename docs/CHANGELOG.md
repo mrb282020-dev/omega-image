@@ -11,6 +11,22 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.594
+
+Base: 3.5.592 (`33d134d`). **Held: the build after 3.5.592** (Main 17:05).
+
+**A request counter with a route split on `/health`.** There was no request counter anywhere the app
+exposes, so a load question could only be answered against a watcher's own probe count - blocks per
+hundred requests could not be computed at all, which is why the 591 sample had to be reported against
+probe counts rather than traffic. `/health` now carries `requests`: the total since boot, a split by
+route, and a capped bucket for everything past forty distinct routes. Two integer increments per
+request, no allocation growth, and every later load question is answerable without a new instrument.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469, dup 3).
+Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.592
 
 Base: the live 3.5.591 bytes (`b2397ac`). Instruments and one answer rule. **Held on the branch

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.592"
+VERSION = "3.5.594"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8660,6 +8660,29 @@ async def _loop_lag_watch() -> None:
             _log.info("loop lag watchdog skipped %r", exc)
 
 
+# 3.5.594 (Main 17:05): there was no request counter anywhere the app exposes, so a load question
+# could only be answered against a watcher's own probe count - blocks per hundred requests could not
+# be computed at all. A total and a split by route cost two integer increments and make every later
+# load question answerable without a new instrument.
+_REQ_COUNT = {"total": 0, "by_route": {}, "other": 0}
+
+
+def _req_count(path: str) -> None:
+    """One increment per request. Never raises, never allocates beyond forty route names."""
+    try:
+        _REQ_COUNT["total"] = int(_REQ_COUNT.get("total") or 0) + 1
+        _routes = _REQ_COUNT["by_route"]
+        _key = str(path or "")[:40] or "/"
+        if _key in _routes:
+            _routes[_key] = int(_routes[_key]) + 1
+        elif len(_routes) < 40:
+            _routes[_key] = 1
+        else:
+            _REQ_COUNT["other"] = int(_REQ_COUNT.get("other") or 0) + 1
+    except Exception as _rce:  # noqa: BLE001 - a counter never fails a request
+        logging.getLogger("omega.loop").info("request count skipped %r", _rce)
+
+
 @app.middleware("http")
 async def _slow_request_log(request, call_next):
     """3.5.489 (Main 12:23): any request over two seconds logs its route, its duration and
@@ -8674,6 +8697,10 @@ async def _slow_request_log(request, call_next):
     everything under five seconds.
     """
     _t0 = _time.time()
+    try:
+        _req_count(getattr(request.url, "path", ""))
+    except Exception as _rce:  # noqa: BLE001 - a counter never fails a request
+        logging.getLogger("omega.loop").info("request count call skipped %r", _rce)
     _ops0 = int(_STORE_DIAG.get("ops") or 0)
     try:
         _CUR_ROUTE["path"] = str(getattr(request.url, "path", "") or "")
@@ -8847,6 +8874,11 @@ def health(request: Request):
                              # 3.5.592 (Main 16:55): requests that contained a block, with the
                              # app's own duration, so the next one says app or proxy.
                              "blocked_requests": list(_STORE_DIAG.get("req_blocks") or [])[-4:],
+                             # 3.5.594 (Main 17:05): requests since boot, split by route, so a
+                             # block count can be read per hundred requests instead of per probe.
+                             "requests": {"total": int(_REQ_COUNT.get("total") or 0),
+                                          "other": int(_REQ_COUNT.get("other") or 0),
+                                          "by_route": dict(_REQ_COUNT.get("by_route") or {})},
                              "store_wait": {
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),

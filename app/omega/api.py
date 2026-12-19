@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.556"
+VERSION = "3.5.557"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -21605,6 +21605,13 @@ def _drop_today_claim(a: str) -> str:
     return s.strip()
 
 
+# 3.5.558 (Main 09:19): a price stamp dates a price. A number that is not a price - a model
+# number, a year, a count of sources - is not what this stamp is for, and a sentence without one
+# is not a figure a customer could mistake for today's.
+_PRICE_FIGURE_RE = _re.compile(
+    r"(\d[\d,.]*)\s*(جنيه|ج\.م|دولار|ريال|درهم|دينار|يورو|egp|usd|sar|aed|eur)", _re.I)
+
+
 def _stamp_figures(text, results, intent: str) -> str:
     """A live number always carries the date it came from.
 
@@ -21614,6 +21621,14 @@ def _stamp_figures(text, results, intent: str) -> str:
     """
     a = str(text or "").strip()
     if not a or intent not in ("price", "news"):
+        return a
+    # 3.5.558 (Main 09:19): a date in front of «مش لاقي» reads as an audit performed on the
+    # customer. A refusal gets no stamp, and a price stamp needs a price in the sentence. The
+    # no-invented-figure property is untouched: this decides whether a date is written, never
+    # whether a number is.
+    if _is_refusal_text(a):
+        return a
+    if intent == "price" and not _PRICE_FIGURE_RE.search(a):
         return a
     dates = sorted({_src_date(r) for r in results if _src_date(r)})
     if not dates:
@@ -23636,6 +23651,19 @@ _BUILD_ASK = _re.compile(
     r"(لي|لى|ليّا|ليا)?\s*(موقع|صفحه|صفحة|لاندنج|متجر|ستور|ويب\s*سايت|تطبيق|ابليكيشن)|"
     r"(موقع|متجر|صفحه|صفحة)\s+(الكتروني|إلكتروني|احترافي|جديد)|"
     r"\b(build|make|create|design)\s+(me\s+)?(a\s+)?(website|web site|site|landing page|store)\b", _re.I)
+
+
+def _is_build_reply(resp) -> bool:
+    """True when this turn's answer came from the builder, not from a claim about the world.
+
+    3.5.557 (Main 09:18): the marker is set by the bridge at the moment it claims the turn, so a
+    guard never has to read the customer's message to tell "make me a page from what I tell you"
+    from "tell me something about the world".
+    """
+    try:
+        return bool(isinstance(resp, dict) and resp.get("build"))
+    except Exception:  # noqa: BLE001 - a predicate that errors never opens a guard
+        return False
 
 
 async def _chat_build_reply(msg, request=None):
@@ -28796,6 +28824,11 @@ def _ground_nosource(msg: str, ans: str) -> str:
 def _stamp_freshness(ans: str, results: list, intent: str) -> str:
     """If the newest source is old, the reply must not read as if it were today's news."""
     if intent not in ("news", "price") or not results:
+        return ans
+    # 3.5.558 (Main 09:19): the same rule at the other end of the answer. A refusal is not a news
+    # claim that needs dating, and «آخر تحديث لقيته للخبر ده» under one is the product talking
+    # about its plumbing to a customer who asked a question.
+    if _is_refusal_text(ans):
         return ans
     dates = sorted({str(r.get("published") or "").strip()[:10] for r in results if r.get("published")})
     if not dates:
@@ -38804,7 +38837,8 @@ async def _webchat_route_inner(request: Request):
                         _a = str(resp.get("answer") or "")
                         logging.getLogger("omega.code").info(
                             "code turn restored: len=%d nl=%d", len(_a), _a.count("\n"))
-                    if not _n and not _prov and not _is_refusal_text(_a):
+                    if (not _n and not _prov and not _is_build_reply(resp)
+                            and not _is_refusal_text(_a)):
                         _a = _mark_uncertain_person(_a, _turn.get("msg") or "")
                     resp["answer"] = _a
                     # 3.5.218 (Main 19:43): this is the last place the answer is set, so the
@@ -38822,7 +38856,7 @@ async def _webchat_route_inner(request: Request):
                         _a2, _ndrop = await _in_exec(_claim_source_net, resp.get("answer"),
                                                      _turn.get("msg") or "",
                                                      resp.get("sources") or [])
-                        if _ndrop:
+                        if _ndrop and not _is_build_reply(resp):
                             resp["answer"] = _a2
                             # 3.5.556 (Main 09:11): the card rule above ran before this one, so a
                             # claim that became a refusal kept the card it no longer had a claim
@@ -39146,6 +39180,7 @@ async def _webchat_route_inner(request: Request):
         try:
             if isinstance(resp, dict) and str(resp.get("answer") or "").strip() \
                     and not (resp.get("sources") or []) \
+                    and not _is_build_reply(resp) \
                     and _re.search(r"مواعيد|يفتح|يقفل|ساعات العمل|عنوان الفرع|الفرع",
                                    str(_turn.get("msg") or "")):
                 logging.getLogger("omega.webchat").warning(
@@ -41285,6 +41320,13 @@ async def _webchat_impl_inner(request: Request):
     try:
         _bl = await _chat_build_reply(msg, request)
         if _bl:
+            # 3.5.557 (Main 09:18): a build owns its turn, and it says so on the response object
+            # the way a price row and a clock answer carry their provenance. The guards below
+            # rewrite an answer that makes a claim about the world; an artifact reference is not
+            # one, and deciding that from the customer's words is what refused a brief that
+            # carried every fact the page needed.
+            if isinstance(_bl, dict):
+                _bl["build"] = True
             return _bl
     except Exception:  # noqa: BLE001
         _guard_err("webchat:build_bridge_call")

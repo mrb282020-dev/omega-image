@@ -8,7 +8,7 @@ reading this in a new session: this file is the state, `KNOWN_ISSUES.md` is what
 
 | | |
 |---|---|
-| live version | **3.5.570** is the deploy from this commit — read `/health`; if it still says 3.5.563 the deploy has not landed and §5 step 1 is not available yet. 3.5.563 measured `{"status":"ok","version":"3.5.563"}` and `{"ready":true,"version":"3.5.563"}` at 11:29:09 EET |
+| live version | **3.5.571** is the deploy from this commit — read `/health`; if it still says 3.5.563 the deploy has not landed and §5 step 1 is not available yet. 3.5.563 measured `{"status":"ok","version":"3.5.563"}` and `{"ready":true,"version":"3.5.563"}` at 11:29:09 EET |
 | `main` | `f3fa770` was 563 ("Merge pull request #9", 11:27 EET); 564 merges over it as PR #10 from `build/api-3.5.564` |
 | what 564 carries | `16aa13d` (the content rule across all five sites, and `/business/guard` at 299 for the daily check) plus the `docs/` commit — the builder's six-edit cut, cut against the served 563 bytes |
 | CI | 563: `verify-build` **success** 09:24:15Z, `build-omega-image` on the merge **success** 09:26:37Z, run `50470679634`. 564: `verify-build` on `build/api-3.5.564` — read the run, do not assume it |

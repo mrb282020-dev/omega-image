@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.570"
+VERSION = "3.5.571"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -24002,7 +24002,17 @@ async def _chat_build_reply(msg, request=None):
         # session when there is one, and the signed visitor id otherwise, the same identity
         # /api/codelab/build records.
         try:
-            _own_chat = (("anon:" + _anon_sid_of(request)) if request is not None else "")
+            # 3.5.571 (Main 12:34): this recorded the visitor id even for a signed-in client, so
+            # the job's owner was an identity the reader could never resolve - the reader asks the
+            # session first - and the browser that asked for the page got 404 on its own job.
+            _own_sess = ""
+            try:
+                _own_sess = str((_read_session(request) or {}).get("sub")
+                                or (_read_session(request) or {}).get("email") or "")[:120]
+            except Exception:  # noqa: BLE001 - no session is the anonymous case
+                _own_sess = ""
+            _own_chat = _own_sess or (("anon:" + _anon_sid_of(request))
+                                      if request is not None else "")
         except Exception:  # noqa: BLE001 - an unreadable visitor id must not stop the build
             _own_chat = ""
         _cl_job_put(_jid, {"status": "building", "at": _time.time(), "own": _own_chat})
@@ -58171,7 +58181,7 @@ setTimeout(poll,2500)});})();
 </script></body></html>"""
 
 
-def _cl_job_readable(is_owner, caller, own) -> bool:
+def _cl_job_readable(is_owner, caller, own) -> bool:  # noqa: C901 - one comparison, two forms
     """3.5.505 (Main 15:52): a job id is not a credential.
 
     The job endpoint used to answer anyone holding the id, and its payload carries the page's
@@ -58184,10 +58194,13 @@ def _cl_job_readable(is_owner, caller, own) -> bool:
         if is_owner:
             return True
         _own = str(own or "")
-        _cal = str(caller or "")
-        if not _own or not _cal:
+        if not _own:
             return False
-        return _own == _cal
+        # 3.5.571: `caller` is a list of candidate identities (session account, signed visitor
+        # id). A string is still accepted, so every existing caller keeps working.
+        _cands = ([str(x) for x in caller if x] if isinstance(caller, (list, tuple))
+                  else [str(caller or "")])
+        return any(c and _own == c for c in _cands)
     except Exception:  # noqa: BLE001 - an unreadable identity is not an owner
         return False
 
@@ -58215,19 +58228,26 @@ def _codelab_job(jid, request: Request, fmt: str = ""):
         _is_own = bool(_owner_ok(request))
     except Exception:  # noqa: BLE001 - an unreadable session is not the owner
         _is_own = False
-    _caller = ""
+    # 3.5.571 (Main 12:34): two candidate identities, not one. The session's account, and the
+    # signed visitor id of the browser making the request. A job recorded before this build
+    # carries "anon:<visitor id>" even though its client was signed in, and the browser that made
+    # it still holds that cookie - so it can still read its own job. A stranger holds neither.
+    _callers = []
     if not _is_own:
         try:
             _cs = _read_session(request) or {}
-            _caller = str(_cs.get("sub") or _cs.get("email") or "")
-        except Exception:  # noqa: BLE001
-            _caller = ""
-        if not _caller:
-            try:
-                _caller = "anon:" + _anon_sid_of(request)
-            except Exception:  # noqa: BLE001
-                _caller = ""
-    if not _cl_job_readable(_is_own, _caller, j.get("own")):
+            _c0 = str(_cs.get("sub") or _cs.get("email") or "")
+            if _c0:
+                _callers.append(_c0)
+        except Exception:  # noqa: BLE001 - no readable session is no candidate identity
+            _c0 = ""
+        try:
+            _v0 = _anon_sid_of(request)
+            if _v0:
+                _callers.append("anon:" + _v0)
+        except Exception:  # noqa: BLE001 - no readable cookie is no candidate identity
+            _v0 = ""
+    if not _cl_job_readable(_is_own, _callers, j.get("own")):
         return JSONResponse({"error": "not_found"}, status_code=404)
     # 3.4.889 (Main 11:22): the chat now hands this link in the first second, so a client opens
     # it in a browser and used to read raw JSON. A browser gets a page that follows the build

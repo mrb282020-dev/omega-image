@@ -11,43 +11,38 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
-## 19 December 2026 — 3.5.570
+## 19 December 2026 — 3.5.571
 
-Base: the live 3.5.569 bytes (`b400493`). Three things in one version, each with its own gate: the
-one-mark guard, the brief merge on the build path, and the routing from 569 carried through.
+Base: the live 3.5.570 bytes (`7a72149`). The job link answers the browser that asked.
 
-**Why 569 does not fix the mark, stated plainly.** 569 went out at 12:24:33 with the routing change
-alone: it was built from the 568 bytes plus that one hunk, because the corrected tree arrived after
-569 had already been merged and deployed. So live 569's `/p/page-19d554` carries **two** «اتعملت بـ
-OMEGA AI» lines — measured, not assumed. It is the process case, not a merge that dropped the guard.
-A published tag is not re-pushed, so the guard ships here.
+**The defect.** A client asks in the chat, gets a job link, and that link answers `not_found` in the
+same browser. The chat build path recorded `own = "anon:<visitor id>"` **unconditionally**
+(`api.py:24005`), even for a signed-in client, while the job reader resolves the session's account
+first (`_codelab_job`). The two paths disagreed about who the owner was, so the owner could not read
+his own job. Measured: an anonymous request with its cookie jar read its job (`own`
+`anon:QR3m9iHlG0GvxTabLv89G7wy`, 200); the signed-in browser that built `32d8b6924c99c904` got
+`{"error":"not_found"}`.
 
-**The build-path defect this closes.** The model returned a menu section with no items, and
-`_cl_apply_brief` filled sections from the brief only when the model returned *no sections at all* —
-so three priced items the client typed were dropped and the product then asked him for «المنيو». The
-brief's items now merge into an empty section under whatever heading the model wrote. Two supporting
-fixes: a one-digit price was invisible to the reader, and the menu check wanted the word «منيو»
-rather than two priced items on the page. The opposite direction still holds: a brief that names a
-menu with no items returns `brief_incomplete`.
+**The fix, in two halves, and neither loosens the check.**
+1. The chat path records the session's account when there is one and falls back to the visitor id.
+2. The reader accepts two candidate identities — the session account and the signed visitor id — and
+   a job is readable when its owner matches either. That also opens jobs recorded before this build,
+   whose owner is the visitor id of a browser that still holds that cookie. A stranger holds neither
+   the session nor the cookie, so nothing becomes readable to anyone else.
+`_cl_job_readable` takes a list or a string, so every existing caller keeps working.
 
-Verified locally:
+**Also:** `README.md`'s three stale figures corrected against the measured tree — 3.5.571, 65,487
+lines, 469 swallowed exceptions (it said 3.5.557, 64,135, 471).
 
-| gate | result |
-|---|---|
-| builder's brief-merge probe, on the exact job that dropped the items | **PASS, 27 checks** |
-| builder's funnel probe (11 groups, through the real routes) | **PASS, 67 checks** |
-| `gate_569_routing.py`: free → `/p/`, no `_gh_publish` call, served bytes carry noindex and the mark, no `seo:pub:`, paid → github.io, second account → 403 | PASS |
-| `ci_guard.py app ci_baseline.json` | PASSED |
-| `run_gates.sh`, 12 gates | GREEN |
+Verified locally: `_cl_job_readable` six cases — a session account cannot read an anon job, the same
+browser can by its visitor id, a string caller still works, a stranger's visitor id does not, no
+identity no read, the owner reads anything — all PASS; the chat path's source carries the session-first
+owner. Builder's funnel probe **67 checks PASS**, brief-merge probe **27 checks PASS**,
+`gate_569_routing.py` PASS, `ci_guard` PASSED, `run_gates.sh` GREEN.
 
-Live on 569 before this version, measured: a free publish returned
-`https://omega-ai-z5fx.onrender.com/p/page-19d554`, 200, `<meta name="robots" content="noindex">`, the
-page's own content, **2 marks**, and the repository count under `mrb282020-dev` stayed at **4** before
-and after — a free publish creates no repository.
-
-**The day's lesson.** A version was reported live with a fix that was in a different file than the one
-deployed. Reading the deployed file's md5 from the remote, not the version string, is now the
-standard for every build we call done.
+**The paid publish leg is still proven against a stub, not live**, because no paid account exists on
+production and creating one is what we refused. The live confirmation of the brief-merge page is
+measured on the live service rather than assumed.
 
 ---
 

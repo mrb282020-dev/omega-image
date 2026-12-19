@@ -2,13 +2,13 @@
 
 The source and the build for the site at <https://omega-ai-z5fx.onrender.com>.
 
-This README describes the system that is running, at 3.5.557. It is not the v0.2 README that
+This README describes the system that is running, at 3.5.571. It is not the v0.2 README that
 used to sit in `/app` and describe a DuckDuckGo-backed SQLite assistant with a Telegram approval
 queue; that program does not exist any more, and the file describing it is gone from the image.
 
 ## What the system is
 
-One FastAPI application, served by uvicorn, in one file: `app/omega/api.py`, 64,135 lines,
+One FastAPI application, served by uvicorn, in one file: `app/omega/api.py`, 65,487 lines,
 3.86 MB, 1,613 functions of which 155 are `async`. The router, the HTML, the CSS and the
 JavaScript are all inside that file as string constants. There is no `templates/` directory and
 no `static/` directory, in the repo or in the image: the served tree is the Python tree.
@@ -17,7 +17,7 @@ no `static/` directory, in the repo or in the image: the served tree is the Pyth
   `_ROUTE_DECL`. The middleware refuses any path that table does not name, so a route without a
   class is a 404, not an open door.
 - Longest function: `_webchat_impl_inner`, 1,721 lines. Second: `_core_answer`, 931.
-- 471 exceptions swallowed by `pass`/`continue`, 108 raw `urlopen` calls. `ci_guard.py` holds
+- 469 exceptions swallowed by `pass`/`continue`, 108 raw `urlopen` calls. `ci_guard.py` holds
   those two counts at their current number and fails the build on the next one; it does not ask
   for the existing ones to be rewritten.
 
@@ -61,7 +61,7 @@ docker build -t omega:local .
   check; a hash of one file only tells you that file has not changed.
 
 **The version lives in two places and they must agree**: the first line of the `Dockerfile`
-(`# version 3.5.557`) is the image tag, and `VERSION` in `app/omega/api.py` is what the app
+(`# version 3.5.571`) is the image tag, and `VERSION` in `app/omega/api.py` is what the app
 reports on `/health`. `verify.yml` fails if they disagree. The app reporting one version while
 the tag says another cost an hour on 19 December and is not allowed again.
 
@@ -124,7 +124,7 @@ Not a backlog, just what a reader should not be surprised by:
   re-bound by assignment later in the file, 24 `globals()[...] = ...` reassignments at runtime.
   Behaviour depends on load order. Nothing here fixes that; this change only makes the build
   reproducible.
-- 471 swallowed exceptions and 108 raw `urlopen` calls are grandfathered. New ones fail the build.
+- 469 swallowed exceptions and 108 raw `urlopen` calls are grandfathered. New ones fail the build.
 - Three routes are decorated but missing from `_ROUTE_DECL`, so they answer 404 today:
   `/api/agentmem`, `/selftest/funnel`, `/selftest/warm`. `test_route_table.py` pins that list so
   it cannot grow quietly.

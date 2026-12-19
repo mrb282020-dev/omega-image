@@ -11,6 +11,34 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.607
+
+Base: 3.5.606 (`905d1f1`). The date was never being read, and the reason was ours.
+
+606 could only ever refuse the today question, because every row came back unread. The cause is not
+the sites and not the markup: `urllib` cannot send a request whose path contains Arabic - it raises
+`UnicodeEncodeError` before the request leaves the process - and almost every Egyptian outlet
+carries an Arabic slug in the article URL.
+
+Proven against a live youm7 article, both ways from the same box:
+
+- the raw URL raises `UnicodeEncodeError: 'ascii' codec can't encode ...` and nothing is fetched;
+- the same URL with a percent-encoded path answers **200**, and the page states
+  `article:published_time` `2026-12-19T19:29:01Z` and `datePublished` `2026-12-19T19:29:01+02:00`.
+
+So the site does not refuse our egress, the markup is exactly where we look, and the cache was not
+the problem. `_page_text` now percent-encodes the path and query when the URL is not ASCII, keeping
+its cache keyed by the original URL. After the fix, `_article_date` on that same article returns
+`2026-12-19`.
+
+This is also why the news leg's date rule could only refuse: unread meant undated, and undated means
+dropped from a today question.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged (raw urlopen 108, swallow 469, dup 3). Live state:
+**not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.606
 
 Base: 3.5.605 (`893d821`). Main 19:50: a feed timestamp is never an event date.

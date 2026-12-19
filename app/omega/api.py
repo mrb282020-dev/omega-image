@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.606"
+VERSION = "3.5.607"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -30244,7 +30244,21 @@ def _page_text(url: str):
     if hit and now - hit[0] < 600:
         return hit[1], hit[2]
     try:
-        req = urllib.request.Request(url, headers={
+        # 3.5.607 (Main 20:01): urllib cannot send a path with Arabic in it - it raises
+        # UnicodeEncodeError before the request leaves. Almost every Egyptian outlet carries an
+        # Arabic slug (youm7, masrawy), so every such page was unreadable and every such row
+        # undated, which is why the today question could only ever refuse. Proven: the same youm7
+        # article raises unencoded and answers 200 with `article:published_time` percent-encoded.
+        # The cache stays keyed by the original url.
+        _req_url = url
+        try:
+            url.encode("ascii")
+        except UnicodeEncodeError:
+            _sp = urllib.parse.urlsplit(url)
+            _req_url = urllib.parse.urlunsplit((_sp.scheme, _sp.netloc,
+                                                urllib.parse.quote(_sp.path),
+                                                urllib.parse.quote(_sp.query, safe="=&?"), ""))
+        req = urllib.request.Request(_req_url, headers={
             "user-agent": "Mozilla/5.0 (compatible; OMEGA-AI/2.1; +https://omega-ai-z5fx.onrender.com)",
             "accept": "text/html,application/xhtml+xml",
             "accept-encoding": "identity",

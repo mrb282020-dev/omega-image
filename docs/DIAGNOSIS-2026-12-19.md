@@ -4,7 +4,7 @@ Written the same evening, from the measurements, so the next session starts from
 than from the story. Every claim here has the measurement that produced it; anything that was
 argued and not measured is marked as such.
 
-## The two families, and their sizes
+## The two stall families, and their sizes
 
 1. **Host starvation, up to about half a second.** `thread_gap_ms` on 3.5.600: 153,382 sleeps of a
    1ms daemon thread, worst gap 550.7ms. The process is genuinely not being scheduled in short
@@ -18,6 +18,44 @@ argued and not measured is marked as such.
    `_in_exec` between them and the loop.
 
 Do not let one explain the other. They are different causes with different fixes.
+
+## The third class: a process replaced with no deploy behind it
+
+Found at 18:35, after the fact, and it is neither of the two above.
+
+At 18:27:52 the 3.5.600 process that 3.5.600's own deploy had started at 16:16:20 was replaced. The
+version stayed 3.5.600; `started_at` moved to 16:27:41; the loop ring, `wall_s`, `cpu` and every
+age since boot reset with it. Nothing else moved: main was still `832fea9`, no deploy ran, no
+version changed. Uptime at the moment it was replaced was eleven and a half minutes.
+
+It was found from outside, and only because two readings disagreed with what we already knew: a
+client timed out mid-request, and an age that should have been forty minutes read four. There was
+nothing in our own record to say the process had changed - no ring entry, no log line, no counter -
+because the old process never got to write one, and the new one had no way to know it was not the
+first.
+
+**Why it matters more than a stall.** A stall costs seconds. A replacement costs the turn that was
+in flight, silently: the client sees a timeout with no error behind it, and every measurement taken
+afterwards is about a different process than the one before. Worse, the two look identical from
+outside unless you know to check `started_at` - which is why the deploy proof is `/ready` twice,
+and why a version match with a new `started_at` is a silent restart, not a deploy.
+
+**How to tell them apart.** A blocked loop keeps its age. Only a replacement resets it. Any reading
+that resets without a version change is this class, not the ten-second family, and it must never be
+pooled with it.
+
+**What makes it visible now (3.5.601).** `mem` on `/health` gives resident and peak from
+`/proc/self/status`; `boot` gives a boot counter, the previous process's start, and how many seconds
+ago it died, written to the store as `boot:last` so it outlives the process it describes. The first
+readings on a fresh 3.5.601 process, 75 seconds after boot with no traffic: `rss_mb` 290.5,
+`peak_mb` 341.5, `boot` n 1, `prev_at` 0, `since_prev_s` null.
+
+**The reading that is still a hypothesis.** The free instance has 512 MB. Peak 341.5 at rest, with
+nothing running, leaves roughly 170 MB of headroom - and an out-of-memory kill produces exactly this
+signature: no deploy, no ring entry, no log line, because the process is gone before it can write
+one. That is not proven. The test that would prove or clear it is a burst with `peak_mb` read after
+it. Until that is run, the cause of the 18:27:52 replacement is unmeasured, and this section records
+the shape and the instrument, not the answer.
 
 ## What was fixed, and what each fix was worth
 

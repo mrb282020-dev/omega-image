@@ -17278,8 +17278,8 @@ async def _acct_delete_post(request: Request):
                   sub[:8], _n, _labels, _forced)
         try:
             _AUTH_LIVE_CACHE.pop(sub, None)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001 - a cache, not a record
+            log.debug("forced delete: live cache drop failed sub=%s err=%r", sub[:8], exc)
         body = ("<h1 style=\"font-size:1.35rem;margin:0 0 14px\">حسابك اتحذف</h1>"
                 "<p>الحساب اتقفل واتشال، ومش هتقدر تدخل بيه تاني.</p>"
                 "<p>فضل عندنا جزء صغير من بياناتك بنشيله من عندنا، ومش محتاج تعمل حاجة. "
@@ -17292,8 +17292,8 @@ async def _acct_delete_post(request: Request):
         return _resp
     try:
         _kv_set("acctdel:" + sub, "")
-    except Exception:  # noqa: BLE001 - a stale counter on a deleted account is harmless
-        pass
+    except Exception as exc:  # noqa: BLE001 - a stale counter on a deleted account is harmless
+        log.debug("delete counter clear failed sub=%s err=%r", sub[:8], exc)
     total = sum(int(r[2]) for r in rows)
     lines = "".join("<li>%s: %d</li>" % (r[0], int(r[2])) for r in rows)
     log.info("account deleted sub=%s rows=%d steps=%d", sub[:8], total, len(rows))

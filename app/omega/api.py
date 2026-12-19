@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.589"
+VERSION = "3.5.590"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -44592,7 +44592,7 @@ def _row_asks_a_question(title, text="") -> bool:
 
 
 _FOREIGN_UNIT_RE = _re.compile(r"(دولار|يورو|ريال|درهم|دينار|جنية استرليني|\$|usd|eur|aed|sar|gbp)")
-def _price_row_verdict(msg, text) -> str:
+def _price_row_verdict(msg, text, title="") -> str:
     """Why this row is or is not the price of the thing asked, as one word.
 
     Same test as before, with a name for each exit. The order is the order of the causes: a
@@ -44644,7 +44644,14 @@ def _price_row_verdict(msg, text) -> str:
         # the local currency, not a question, not foreign-only, and a stated price rather than a
         # movement. A qualifier is now optional only when the row is a price list that states one.
         _head_ok = bool(toks) and toks[0] in hay
-        _listy = bool(_re.search(r"أسعار|اسعار|قائمة|سعر", hay)) and any(f for f, _b in figs)
+        # 3.5.590 (Main 16:38): head noun alone is too loose - live on 589, «سعر كرسي المريخ كام؟»
+        # was answered with «الكرسي الأبيض بـ700 جنيه» from an article about premium train seats,
+        # because كرسي matched and the figure was framed. A qualifier is waived only when the row
+        # is a price list ABOUT the thing: the head noun has to follow a list word in the title
+        # itself - «قائمة أسعار الكنبة», «أسعار البنزين» - not merely appear somewhere in the text.
+        _title = _srch_norm(str(title or text or ""))
+        _listy = bool(_re.search(r"(?:أسعار|اسعار|قائمة|قائمه|دليل)\s*(?:\S+\s*){0,2}?(?:ال)?" + _re.escape(toks[0])
+                                if toks else r"$^", _title)) and any(f for f, _b in figs)
         if not _head_ok:
             if all(any(p in _srch_norm(t) for p in _PLACE_TOKENS) for t in toks):
                 return "row_place_only"
@@ -44795,7 +44802,7 @@ def _live_rows_answer(msg, rows) -> str:
         if _price and not _re.search(r"(جنيه|ج\.م|EGP|ريال|درهم|دولار|\$)", _txt):
             continue
         if _price:
-            _verdict = _price_row_verdict(msg, _txt)
+            _verdict = _price_row_verdict(msg, _txt, str(r.get("title") or ""))
             if _verdict == "row_priced":
                 _log.info("answer row answered reason=row_priced %s tokens=%s url=%s",
                           _evt("row_priced", "WC046"),

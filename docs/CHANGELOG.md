@@ -11,6 +11,41 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.590
+
+Base: the live 3.5.589 bytes (`99a8ef4`).
+
+**589 answered a question about a chair on Mars with the price of a train seat.** Live, minutes
+after 589: «سعر كرسي المريخ كام؟» returned «الكرسي الأبيض بـ700 جنيه» from an article about premium
+train seats. The head-noun rule was too loose - كرسي matched and the figure was framed - and a
+plausible wrong number is worse than the refusal it replaced.
+
+A qualifier is now waived only when the row is a price list *about the thing*: the head noun has to
+follow a list word in the title itself («قائمة أسعار الكنبة», «أسعار البنزين»), not merely appear
+somewhere in the text. The same test, run against every case that created a rule:
+
+- «سعر كنبة 3 مقعد كام؟» -> the sofa price list, 2000 جنيه, answered.
+- «سعر بنزين 92 النهاردة كام؟» -> 1060 جنيه, answered.
+- «سعر كرسي المريخ كام؟» -> refused (was answered wrongly on 589).
+- «سعر الذهب النهاردة» against a movement headline -> refused.
+- «سعر ايفون كام» against a dollar rumour -> refused.
+- «سعر كنبة 3 مقعد كام؟» against a car-with-ten-seats row -> refused.
+
+`_price_row_verdict` takes the row's title as its own argument instead of reaching for a row
+variable it never had - the NameError that made the first cut of this fix refuse the sofa again, and
+a reminder that the handler around a verdict turns a bug into a verdict.
+
+Verified: 12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469,
+dup 3). Live state: **not deployed at the time of writing**.
+
+**Held, not shipped: `/ready` reporting "warming" for the first 25 seconds.** Main asked for it on
+the startup-block hypothesis. A 503 during warm-up can fail the platform's own health check, and
+the health-check path of the Render service cannot be read from outside, so shipping it blind could
+turn a slow first minute into a deploy that never passes. It needs the health-check path confirmed
+first, and then it is a small change.
+
+---
+
 ## 19 December 2026 — 3.5.589
 
 Base: the live 3.5.588 bytes (`960c2ea`).

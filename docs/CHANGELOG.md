@@ -11,6 +11,22 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.597
+
+Base: 3.5.596 (`4d600c7`). One field removed.
+
+**`in_app_ms` is gone from the loop_lag ring.** It was added in 3.592 as the same number as
+`age_ms` under a name that claimed to be a different measurement, and on the live build all eight
+entries read exactly equal (1196=1196, 1896=1896, 394=394). A field that reads like a measurement and
+is not one is the worst kind of instrument defect, because the next person trusts it. A block is
+recorded while the request is still running, so at that instant there is no completed duration to
+report; the real one exists only when the request finishes, and `blocked_requests` carries it there.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed** - it ships after the
+evening's measurement windows so it does not restart the process under a measurement.
+
+---
+
 ## 19 December 2026 — 3.5.596
 
 Base: 3.5.595 (`c18cf0e`). **The chat path stops holding the loop, and a block names the request

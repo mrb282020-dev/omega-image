@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.596"
+VERSION = "3.5.597"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8693,11 +8693,13 @@ async def _loop_lag_watch() -> None:
                               "task": _task_name_now(24),
                               "route": _route_now,
                               "paths": _paths,
-                              "age_ms": _in_app,
-                              # 3.5.592 (Main 16:55): the same number under the name that says
-                              # what it is. A client that saw 7.7s on /ready and a ring entry
-                              # whose in_app_ms is 40 waited on something in front of the app.
-                              "in_app_ms": _in_app if _n_flight else None})
+                              "age_ms": _in_app})
+                # 3.5.597 (Main 17:35): `in_app_ms` was removed from the ring. It carried the
+                # same number as age_ms under a name that claimed to be a different measurement -
+                # a plausible-looking lie, and the worst kind, because the next reader trusts it.
+                # A block is recorded while the request is still running, so at that instant there
+                # is no completed duration to report. The real in-app duration exists only when
+                # the request finishes, and that is where blocked_requests carries it.
                 if _n_flight:
                     _CUR_ROUTE["hit"] = round(max(float(_CUR_ROUTE.get("hit") or 0.0), _lag), 3)
                 _LOOP_LAG["last8"] = _ring[-8:]

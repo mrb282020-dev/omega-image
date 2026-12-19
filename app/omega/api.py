@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.604"
+VERSION = "3.5.605"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12746,7 +12746,12 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
                 _seen_titles.add(_dup)
             # 3.5.376 (Main 17:40): each headline carries its own day, printed beside it, so a
             # block of three can never show one date for the whole thing.
-            _day = str(r.get("published") or "")[:10]
+            # 3.5.605: a feed row's `published` can be RFC-822 («Sat, 19 Dec 2026 ...»), and
+            # `[:10]` of that is «Sat, 19 De» - the date the reader needs, cut in half. The same
+            # normalisers the source cards use are applied here, so the sentence carries a real
+            # date. The live gate caught this as "event with no date" three times out of three.
+            _day = (_feed_date(r.get("published")) or _norm_date(r.get("published"))
+                    or str(r.get("published") or "")[:10])
             _lead = (_srm_stamp(_day) + " \u2014 ") if _day else ""
             out.append(_lead + (("%s [%d]" if _ends_q else "%s [%d].") % (_t3, len(cards) + 1)))
             # 3.5.444 news: the card keeps the headline exactly as the feed wrote it, so the exit

@@ -11,6 +11,24 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.605
+
+Base: 3.5.604 (`0972618`). 604 fixed the classifier and the feed answered, and the live gate caught
+the next thing in the same minute: every headline was stamped «Sat, 19 De —».
+
+A feed row's `published` can be RFC-822 («Sat, 19 Dec 2026 ...»), and `_news_from_rows` took
+`str(published)[:10]`, which is «Sat, 19 De». The date a reader needs was being cut in half - so the
+answer named the Al-Ayat collision and carried no usable date, which is the rule Main set at 19:35
+failing in a new place. The news builder now runs the same `_feed_date` / `_norm_date` normalisers
+the source cards already use, and the sentence reads «19 ديسمبر».
+
+The gate that found it asserts exactly the strengthened rule: an answer naming an event must carry a
+date; a refusal passes. It failed three times out of three on 604.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.604
 
 Base: 3.5.603 (`92f734e`). Main 19:35: «do not say today over a stale row» was too weak - it left

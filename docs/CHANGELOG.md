@@ -11,6 +11,28 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.595
+
+Base: 3.5.592 (`33d134d`). **The warm gate, and nothing else** (Main 17:09).
+
+**`/ready` answers 503 for the first ten seconds of a process.** The twenty-minute passive window
+settled the shape of the freeze: blocked60 reached 25.4 seconds inside the first two minutes, two
+real chat turns were delayed 2.6 and 3.5 seconds in that window, and from three minutes to ten and
+a half there were zero blocks in every sample. `/ready` answered "ready" throughout, so every
+monitor we run fired real requests into a process that could not serve them and added to the
+starvation it was measuring.
+
+Ten seconds is arithmetic rather than taste. The repository carries no `render.yaml` and no
+`healthCheckPath` anywhere, so the platform's check is a TCP probe by default - but a dashboard-set
+path cannot be read from here. Render removes an instance from routing after 15 seconds of
+consecutive failures and restarts it after 60. A ten-second window cannot reach either threshold,
+so this cannot cause a restart loop even if `/ready` is the configured health path.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469, dup 3).
+Live state: **not deployed**; it ships as the build after 3.5.592, alone.
+
+---
+
 ## 19 December 2026 — 3.5.592
 
 Base: the live 3.5.591 bytes (`b2397ac`). Instruments and one answer rule. **Held on the branch

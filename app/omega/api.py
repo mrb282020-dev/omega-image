@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.592"
+VERSION = "3.5.595"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8417,6 +8417,11 @@ async def _ready_store_refresh():
             pass
 
 
+# 3.5.595 (Main 17:09): ten seconds, chosen against Render's 15s removal and 60s restart
+# thresholds rather than against a guess about the dashboard. See the gate in the handler.
+_WARM_GATE_S = 10.0
+
+
 @app.get("/ready")
 async def ready():
     """The deploy gate: this process answers, and the store is reachable. No model call.
@@ -8488,7 +8493,25 @@ async def ready():
     # healthCheckPath, so the platform's check is a TCP probe, but nobody has read the service's
     # dashboard value and a 503 there could turn a slow first minute into a restart loop.
     _up = _time.time() - _PROC_START
-    return JSONResponse({"ready": True, "warming": bool(_up < 25.0),
+    # 3.5.595 (Main 17:09): the gate itself. Every dated block of the investigation landed in the
+    # first two minutes of a process, and the twenty-minute passive window settled it: blocked60
+    # reached 25.4 seconds in the first two minutes, then zero from three minutes to ten and a
+    # half - with two real chat turns delayed 2.6 and 3.5 seconds in that window. /ready answered
+    # "ready" throughout, so every monitor fired traffic into a process that could not serve it.
+    #
+    # The window is TEN seconds and the number is arithmetic, not taste: the repository carries no
+    # render.yaml and no healthCheckPath anywhere, so the platform's check is a TCP probe - but a
+    # dashboard path cannot be read from here, and Render removes an instance from routing after
+    # 15 seconds of consecutive failures and restarts it after 60. A ten-second window cannot
+    # reach either threshold, so this cannot cause a restart loop even if /ready IS the path.
+    if _up < _WARM_GATE_S:
+        return JSONResponse({"ready": False, "warming": True, "version": VERSION,
+                             "started_at": _PROCESS_STARTED_ISO, "uptime_s": round(_up, 1),
+                             "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},
+                            status_code=503,
+                            headers={"Cache-Control": "no-store, max-age=0",
+                                     "Retry-After": str(max(1, int(_WARM_GATE_S - _up) + 1))})
+    return JSONResponse({"ready": True, "warming": False,
                          "uptime_s": round(_up, 1),
                          "version": VERSION, "started_at": _PROCESS_STARTED_ISO,
                          "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},

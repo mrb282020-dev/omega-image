@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.581"
+VERSION = "3.5.582"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8513,6 +8513,15 @@ async def _slow_request_log(request, call_next):
     _ops0 = int(_STORE_DIAG.get("ops") or 0)
     _resp = await call_next(request)
     _dt = _time.time() - _t0
+    # 3.5.582 (Main 15:00): say how long the app itself took, on every response, so the queue can
+    # be located from outside without reading logs. If a client sees 0.4s and this header says 5ms,
+    # the wait is before the app - gateway, CPU share or accept queue - and no amount of code
+    # inside the handler will move it. Two numbers that can disagree are worth more than one.
+    try:
+        _resp.headers["x-omega-ms"] = str(int(_dt * 1000.0))
+        _resp.headers["x-omega-recv-ms"] = str(int(_t0 * 1000.0))
+    except Exception as _hexc:  # noqa: BLE001 - a header that cannot be set never fails a request
+        logging.getLogger("omega.slow").info("timing header skipped %r", _hexc)
     if _dt >= 2.0:
         _path = str(getattr(request.url, "path", "") or "")
         _probe = _path in ("/health", "/ready")

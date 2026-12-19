@@ -11,6 +11,25 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.582
+
+Base: the live 3.5.581 bytes (`1073aa7`).
+
+**The app now says how long it took, on every response.** Two headers: `x-omega-ms` (time inside the
+app, from middleware entry to the response being ready) and `x-omega-recv-ms` (when the app received
+the request, epoch milliseconds). The point is that the two numbers can disagree. If a client under
+ten-way load sees 0.4s while `x-omega-ms` says 5ms, the wait is before the app - gateway, CPU share
+or the accept queue - and no change inside a handler will move it. Until now every measurement of the
+freeze was end-to-end from outside, which cannot separate the app from everything in front of it.
+
+Two hypotheses are already dead by reading, not by guessing: `_EXEC` is a 48-worker pool, so ten
+clients cannot be queued by it; and `/privacy` touches no store, so `_NEON_CYCLE` is not on its path.
+
+**Not claimed:** nothing about the freeze. This build adds the instrument that can locate it, and the
+next measurement is the one that counts.
+
+---
+
 ## 19 December 2026 — 3.5.581
 
 Base: the live 3.5.580 bytes (`5743522`).

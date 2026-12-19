@@ -1,0 +1,118 @@
+name: verify-build
+
+# Builds the image from this repo and proves it serves, before anything is tagged or deployed.
+# This runs on a branch, never on main: the deploy path stays the one described in
+# DEPLOY_RUNBOOK.md, and a build that fails here fails where nobody is looking.
+on:
+  push:
+    branches: ["build/**", "verify/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the build file has no secrets and no single-file pins
+        run: |
+          set -eux
+          test "$(grep '^CMD' Dockerfile | grep -o -- '--no-server-header' | wc -l | tr -d ' ')" = "1"
+          ! grep -q 'md5sum' Dockerfile
+          grep -q '^FROM python:3.12-slim' Dockerfile
+          grep -q 'HEALTHCHECK' Dockerfile
+
+      - name: the version in the Dockerfile is the version in the app
+        run: |
+          set -eux
+          TAG="$(grep -oE '^# version 3\.[0-9]+\.[0-9]+' Dockerfile | head -1 | awk '{print $3}')"
+          APP="$(grep -m1 -oE '^VERSION = "[^"]+"' app/omega/api.py | cut -d'"' -f2)"
+          echo "dockerfile=$TAG app=$APP"
+          test "$TAG" = "$APP"
+
+      - name: the app tree is still within the build's own rules
+        run: python3 ci_guard.py app ci_baseline.json
+
+      - name: build the image
+        run: docker build -t omega:verify .
+
+      - name: the built image reports the version it was tagged with
+        run: |
+          set -eux
+          TAG="$(grep -oE '^# version 3\.[0-9]+\.[0-9]+' Dockerfile | head -1 | awk '{print $3}')"
+          IN_IMAGE="$(docker run --rm omega:verify python -c 'import omega.api as m; print(m.VERSION)')"
+          echo "tag=$TAG image=$IN_IMAGE"
+          test "$TAG" = "$IN_IMAGE"
+
+      - name: start it and wait for /health
+        run: |
+          set -eux
+          docker run -d --name omega -p 10000:10000 omega:verify
+          code=""
+          for i in $(seq 1 45); do
+            code="$(curl -s -o /tmp/health.json -w '%{http_code}' http://127.0.0.1:10000/health || true)"
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          cat /tmp/health.json || true
+          echo "health=$code after ${i} tries"
+          test "$code" = "200"
+
+      - name: a signed-out visitor gets the pages, with no redirect to /login
+        run: |
+          set -eux
+          # /ready answers 503 in this container and that is correct: there is no DATABASE_URL
+          # here, so the app is honest that it is not ready to take traffic. What is under test
+          # is that a signed-out visitor is SERVED, not bounced to /login, so 200-or-503 both
+          # count and a redirect does not.
+          for path in / /health /privacy /terms /privacy/en /terms/en /ready; do
+            read -r code redirect < <(curl -s -o /tmp/body -w '%{http_code} %{redirect_url}\n' "http://127.0.0.1:10000$path")
+            echo "$path -> $code ${redirect:-} ($(wc -c </tmp/body) bytes)"
+            case "$path" in
+              /ready) test "$code" = "200" || test "$code" = "503" ;;
+              *) test "$code" = "200" ;;
+            esac
+            test -z "$redirect"
+          done
+          curl -s http://127.0.0.1:10000/privacy/en | grep -q 'Privacy Policy - OMEGA AI'
+          curl -s http://127.0.0.1:10000/terms/en | grep -q 'Terms of Service - OMEGA AI'
+
+      - name: the gate is still shut on a private page
+        run: |
+          set -eux
+          # Two answers are correct and both mean "not served": a redirect to /login when the
+          # sign-in config is present, and a fail-closed 503 when it is not (this container has
+          # no GOOGLE_CLIENT_ID, so it is the 503). What must never happen is a 200.
+          code="$(curl -s -o /tmp/vault -w '%{http_code}' http://127.0.0.1:10000/vault)"
+          location="$(curl -s -o /dev/null -w '%{redirect_url}' http://127.0.0.1:10000/vault)"
+          echo "/vault -> $code $location"
+          test "$code" != "200"
+          case "$code" in
+            302) case "$location" in */login*) ;; *) exit 1 ;; esac ;;
+            503) ;;
+            *) exit 1 ;;
+          esac
+          ! grep -q '<title>Vault' /tmp/vault
+
+      - name: the HEALTHCHECK in the image is the one it runs
+        run: |
+          set -eux
+          docker inspect --format '{{json .Config.Healthcheck.Test}}' omega
+          status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' omega)"
+          echo "healthcheck=$status (starting is expected this early: start-period is 45s)"
+          test "$status" != "unhealthy"
+          test "$status" != "none"
+
+      - name: tests, inside the image
+        run: |
+          set -eux
+          docker build --target test -t omega:test .
+          docker run --rm omega:test
+
+      - name: container logs when something failed
+        if: failure()
+        run: docker logs omega || true

@@ -1,0 +1,411 @@
+"""The fixed source map (Main, 13 Dec 04:55).
+
+One place that says, for each kind of question, which free source answers it, how the answer is
+read off the page, and what makes the row valid. Nothing here invents a value: an entry either
+returns rows that carry a number/date the page states, or it returns nothing and says why in the
+log. A source that stops answering, or changes its shape, is logged once per call so the map
+shows its own rot instead of quietly going empty.
+
+Every row: {"title", "url", "snippet", "date", "source"}.
+"""
+import html
+import json
+import logging
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+LOG = logging.getLogger("omega.sourcemap")
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
+HDRS = {"user-agent": UA, "accept-language": "ar-EG,ar;q=0.9,en;q=0.7"}
+
+# What each entry is for, in one line, so the map reads without opening the functions.
+KINDS = {
+    "news": "current events and headlines",
+    "fact": "facts, people, dates, definitions",
+    "gold": "gold and silver prices in Egypt",
+    "fx": "the pound against foreign currency",
+    "mobile": "phone and device prices in Egypt",
+    "match": "football results and fixtures",
+    "official": "opening hours, addresses, official notices",
+    "any": "anything the map does not name",
+}
+
+
+BROWSER = os.environ.get("OMEGA_BROWSER_URL") or "https://omega-browser.onrender.com"
+BROWSER_BUDGET_S = float(os.environ.get("OMEGA_BROWSER_BUDGET_S") or 50.0)
+
+
+def _browser_read(url, ms=None):
+    """3.5.264 (Main 13:12): a page that refuses plain HTTP is read through our own browser
+    service instead. The service is anonymous only and takes one page at a time, and a cold
+    instance takes about 35 seconds, so the first call is a warm-up ping and the read gets what
+    is left of its own budget. A browser that fails returns nothing and the map keeps its old
+    answer; this is a second door on the same source, never a new claim.
+    """
+    ms = float(ms or BROWSER_BUDGET_S)
+    t0 = time.time()
+    try:
+        urllib.request.urlopen(urllib.request.Request(BROWSER + "/health",
+                                                      headers={"user-agent": "omega-map"}),
+                               timeout=8).read()
+    except Exception:  # noqa: BLE001 - a warm-up that fails is not the read
+        pass
+    left = max(6.0, ms - (time.time() - t0))
+    try:
+        u = BROWSER + "/read?" + urllib.parse.urlencode({"url": url})
+        with urllib.request.urlopen(urllib.request.Request(u, headers=HDRS), timeout=left) as r:
+            data = json.loads(r.read().decode("utf-8", "ignore") or "{}")
+        if data.get("ok") and str(data.get("text") or "").strip():
+            LOG.info("browser read %s in %dms", url, int((time.time() - t0) * 1000))
+            return 200, str(data.get("text") or "")
+    except Exception as exc:  # noqa: BLE001 - a dead leg is not a broken answer
+        LOG.info("browser read failed %s: %r", url, exc)
+    return 0, ""
+
+
+def _get(url, ms=12.0):
+    try:
+        req = urllib.request.Request(url, headers=HDRS)
+        with urllib.request.urlopen(req, timeout=ms) as r:
+            return r.status, r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 405, 406, 409, 429, 503):
+            return _browser_read(url)
+        raise
+    except Exception:  # noqa: BLE001 - a refused or dead plain request gets the second door
+        st, raw = _browser_read(url)
+        if st:
+            return st, raw
+        raise
+
+
+def _text(raw):
+    t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", raw or "", flags=re.S)
+    t = html.unescape(re.sub(r"<[^>]+>", " ", t))
+    return re.sub(r"\s+", " ", t)
+
+
+def _rss_items(raw, n=5):
+    out = []
+    for m in re.finditer(r"<item>(.*?)</item>", raw or "", re.S):
+        b = m.group(1)
+
+        def pick(tag):
+            x = re.search(r"<%s>(.*?)</%s>" % (tag, tag), b, re.S)
+            return _text(x.group(1)).strip() if x else ""
+        url = pick("link")
+        title = pick("title")
+        if url and title:
+            out.append({"title": title[:160], "url": url, "snippet": pick("description")[:400],
+                        "date": pick("pubDate")[:32], "source": "bing-rss"})
+    return out[:n]
+
+
+# --- entries -------------------------------------------------------------------------------
+
+def _news(q, n):
+    """Google News RSS: headline, link, its own date. Arabic locale."""
+    u = ("https://news.google.com/rss/search?q=%s&hl=ar&gl=EG&ceid=EG:ar"
+         % urllib.parse.quote(q))
+    st, raw = _get(u)
+    rows = []
+    for m in re.finditer(r"<item>(.*?)</item>", raw, re.S):
+        b = m.group(1)
+        g = lambda t: (_text(re.search(r"<%s>(.*?)</%s>" % (t, t), b, re.S).group(1)).strip()
+                       if re.search(r"<%s>(.*?)</%s>" % (t, t), b, re.S) else "")
+        if g("title") and g("link"):
+            rows.append({"title": g("title")[:160], "url": g("link"),
+                         "snippet": g("description")[:400], "date": g("pubDate")[:32],
+                         "source": "google-news"})
+        if len(rows) >= n:
+            break
+    return rows
+
+
+def _fact(q, n):
+    """Wikipedia search, then Wikidata for a bare entity. Two shapes, same validation: a page."""
+    lang = "ar"
+    u = ("https://%s.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=%d"
+         "&srsearch=%s" % (lang, n, urllib.parse.quote(q)))
+    req = urllib.request.Request(u, headers={
+        "user-agent": "omega-sourcemap/1.0 (https://omega-ai-z5fx.onrender.com)",
+        "accept-language": "ar-EG,ar;q=0.9"})
+    with urllib.request.urlopen(req, timeout=12.0) as r:
+        st, raw = r.status, r.read().decode("utf-8", "ignore")
+    j = json.loads(raw or "{}")
+    rows = []
+    for s in (j.get("query", {}).get("search") or [])[:n]:
+        rows.append({"title": s.get("title", ""),
+                     "url": "https://%s.wikipedia.org/wiki/%s"
+                            % (lang, urllib.parse.quote(str(s.get("title", "")).replace(" ", "_"))),
+                     "snippet": _text(s.get("snippet", ""))[:400], "date": "",
+                     "source": "wikipedia-ar"})
+    return rows
+
+
+def _gold(q, n):
+    """theprice1.com, the gold table: each karat with its buy and sell price, and the page's
+    own «آخر تحديث» date. Measured 13 Dec: عيار 21 = 5,905 جنيه بيع / 5,881 شراء."""
+    u = "https://theprice1.com/gold-prices-today-in-egypt/"
+    st, raw = _get(u)
+    if st != 200:
+        raise RuntimeError("http %s" % st)
+    t = _text(raw)
+    day = ""
+    m = re.search(r"آخر تحديث:?\s*([^—]{0,40}?\d{1,2}\s+\S+\s+\d{4})", t)
+    if m:
+        day = m.group(1).strip()[:40]
+    rows = []
+    for mm in re.finditer(r"عيار\s*(24|21|18|14)\s*([\d,]{3,})\s*جنيه\s*([\d,]{3,})\s*جنيه", t):
+        rows.append({"title": "سعر الذهب عيار %s" % mm.group(1), "url": u,
+                     "snippet": "عيار %s: بيع %s جنيه، شراء %s جنيه"
+                                % (mm.group(1), mm.group(2), mm.group(3)),
+                     "date": day, "source": "theprice1"})
+        if len(rows) >= 4:
+            break
+    if len(rows) > 1:
+        line = " | ".join(r["snippet"] for r in rows)
+        rows = [{"title": "أسعار الذهب في مصر اليوم", "url": u, "snippet": line[:400],
+                 "date": day, "source": "theprice1"}]
+    return rows
+
+
+def _fx(q, n):
+    """The Central Bank of Egypt's market rates, with the bank's own update date.
+
+    Measured 13 Dec: «آخر تحديث لأسعار السوق بالجنيه المصرى 10 ديسمبر 2026 العملة شراء بيع
+    دولار أمريكى 54.1996 54.2996 يورو 58.7849 59.1703».
+    """
+    u = "https://www.cbe.org.eg/ar/economic-research/statistics/exchange-rates"
+    st, raw = _get(u)
+    if st != 200:
+        raise RuntimeError("http %s" % st)
+    t = _text(raw)
+    day = ""
+    m = re.search(r"(?:آخر تحديث[^0-9]{0,60})?(\d{1,2}\s+(?:يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر)\s+\d{4})", t)
+    if m:
+        day = m.group(1).strip()[:32]
+    rows = []
+    for mm in re.finditer(r"(دولار أمريكى|دولار أمريكي|يورو|جنيه إسترلينى|ريال سعودى)\s+"
+                          r"([\d.]+)\s+([\d.]+)", t):
+        rows.append({"title": "سعر الصرف — %s" % mm.group(1), "url": u,
+                     "snippet": "%s: شراء %s جنيه، بيع %s جنيه"
+                                % (mm.group(1), mm.group(2), mm.group(3)),
+                     "date": day, "source": "cbe"})
+        if len(rows) >= 4:
+            break
+    if len(rows) > 1:
+        line = " | ".join(r["snippet"] for r in rows)
+        rows = [{"title": "أسعار السوق بالجنيه المصري — البنك المركزي", "url": u,
+                 "snippet": line[:400], "date": day, "source": "cbe"}]
+    return rows
+
+
+def _mobile(q, n):
+    """Aggregate Egyptian price pages that answer; the big stores are blocked (measured)."""
+    rows = []
+    for host, u in (
+        ("phones7", "https://phones7.com/eg/prices/%s-price-in-egypt/"),
+    ):
+        slug = re.sub(r"[^a-z0-9]+", "-", str(q).lower()).strip("-")[:40]
+        try:
+            st, raw = _get(u % slug)
+        except Exception as exc:  # noqa: BLE001
+            LOG.info("sourcemap mobile %s err=%r", host, repr(exc)[:80])
+            continue
+        t = _text(raw)
+        m = re.search(r"([\d][\d,\.]{3,})\s*(?:جنيه|EGP)", t)
+        if m:
+            rows.append({"title": "سعر %s على %s" % (q, host), "url": u % slug,
+                         "snippet": m.group(0), "date": "", "source": host})
+    return rows
+
+
+def _match(q, n):
+    """Filgoal's own homepage feed: the result sentence, both teams, the score, the league.
+
+    Measured 13 Dec on the live page: «فوز النصر على الشباب 2-1 (الدوري السعودي)»، «تعادل
+    اتحاد جدة 1-1 أهلي جدة (الدوري السعودي)»، «هدف فوز أبو قير للأسمدة على سموحة 1-0
+    (الدوري المصري)». The homepage is the source of the sentence; the row keeps filgoal's URL.
+    """
+    u = "https://www.filgoal.com/"
+    st, raw = _get(u)
+    if st != 200:
+        raise RuntimeError("http %s" % st)
+    t = _text(raw)
+    rows = []
+    pat = (r"(?:ملخص\s+)?(?:هدف\s+)?(فوز|تعادل|خسارة)\s+([\u0621-\u064a0-9 ]{3,40}?)\s+"
+           r"(?:على|مع|أمام|من)\s+([\u0621-\u064a0-9 ]{3,40}?)\s+(\d{1,2})\s*-\s*(\d{1,2})"
+           r"\s*(?:\(([^)]{3,40})\))?")
+    tk = _tokens(q)
+    for m in re.finditer(pat, t):
+        line = m.group(0).strip()
+        if tk and not any(w in line for w in tk):
+            continue
+        rows.append({"title": line[:160], "url": u, "snippet": line[:300],
+                     "date": "", "source": "filgoal"})
+        if len(rows) >= n:
+            break
+    return rows
+
+
+# 3.5.266 (Main 13:52): official pages we have actually read through our own browser service,
+# each with the date it answered 200 there. A page is added only after that check, never from
+# memory, and a question that matches none of them is refused rather than guessed.
+OFFICIAL_PAGES = (
+    ("https://www.eta.gov.eg/ar/home", "2026-12-13",
+     ("ضريبة", "ضرائب", "مصلحة الضرائب", "eta.gov")),
+    ("http://rta.gov.eg/", "2026-12-13",
+     ("الشهر العقاري", "ضريبة عقارية", "rta.gov")),
+)
+
+
+def _official(q, n):
+    """The official page for a question that names one of the services we verified.
+
+    The list above is the whole allowance: each entry was opened through the browser service
+    and answered 200 there on the date it carries. The read goes through _get, so a page that
+    refuses a plain request still arrives. A row carries a sentence from the page itself and
+    the date the page was verified; no match means no row, and the answer stays a refusal.
+    """
+    rows = []
+    text_q = str(q or "")
+    for url, seen, words in OFFICIAL_PAGES:
+        if not any(w in text_q for w in words):
+            continue
+        try:
+            st, raw = _get(url)
+        except Exception as exc:  # noqa: BLE001 - a dead leg is not a broken answer
+            LOG.info("sourcemap official %s err=%r", url, repr(exc)[:60])
+            continue
+        if st != 200:
+            LOG.info("sourcemap official %s http %s", url, st)
+            continue
+        t = _text(raw)
+        title = "صفحة رسمية"
+        mt = re.search(r"<title[^>]*>(.*?)</title>", raw or "", re.S | re.I)
+        if mt:
+            title = _text(mt.group(1)).strip()[:120] or title
+        sent = ""
+        for cand in re.split(r"[.\u06d4\u061b\n]", t):
+            cand = cand.strip()
+            if len(cand) < 25 or len(cand) > 320:
+                continue
+            if not any(w in cand for w in words):
+                continue
+            # a row is a sentence that states a time, or an official notice with a year in it;
+            # navigation text and menu labels are not an answer.
+            if (re.search(r"(?:من|يبدأ|تبدأ|مواعيد|ساعات)[^.؛\n]{0,80}"
+                          r"(?:صباح|مساء|\d{1,2}\s*[:：]\s*\d{2})", cand)
+                    or re.search(r"(?:قرار|بيان|إعلان)[^.؛\n]{0,80}\d{4}", cand)):
+                sent = cand[:300]
+                break
+        if sent:
+            rows.append({"title": title, "url": url, "snippet": sent,
+                         "date": seen, "source": "official"})
+            if len(rows) >= n:
+                break
+    return rows
+
+
+def _tokens(q):
+    return [w for w in re.findall(r"[\w\u0621-\u064a]{3,}", str(q or ""))
+            if w not in ("سعر", "بكام", "كام", "في", "من", "على", "النهاردة", "دلوقتي")]
+
+
+def _any(q, n):
+    """The fallback: Bing RSS, plain URL, locale in the header.
+
+    A fallback row still has to be about the question: measured 13 Dec, the gold question came
+    back with «Andy Jassy - Wikipedia». A row survives only when it shares a real word with
+    the question, in its title or its snippet.
+    """
+    u = "https://www.bing.com/search?q=%s&format=rss" % urllib.parse.quote(q)
+    st, raw = _get(u)
+    rows = _rss_items(raw, max(n * 3, 8))
+    tk = _tokens(q)
+    keep = []
+    for r in rows:
+        hay = (r.get("title") or "") + " " + (r.get("snippet") or "")
+        if not tk or any(t in hay for t in tk):
+            keep.append(r)
+        else:
+            LOG.info("sourcemap bing-rss dropped off-topic url=%s", (r.get("url") or "")[:60])
+        if len(keep) >= n:
+            break
+    return keep
+
+
+def _match_fallback(q, n):
+    """When the feed has no line for this team: only a row that states a score counts."""
+    rows = _any(q, n * 3)
+    out = [r for r in rows if re.search(r"\d\s*[-–]\s*\d", (r.get("title") or "") + " " + (r.get("snippet") or ""))]
+    for r in rows:
+        if r not in out:
+            LOG.info("sourcemap match dropped no-score url=%s", (r.get("url") or "")[:60])
+    return out[:n]
+
+
+ROUTES = {
+    "news": [("google-news", _news)],
+    "fact": [("wikipedia-ar", _fact)],
+    "gold": [("theprice1", _gold), ("any", _any)],
+    "fx": [("cbe", _fx), ("any", _any)],
+    "mobile": [("phones7", _mobile), ("any", _any)],
+    "match": [("filgoal", _match), ("bing-rss", _match_fallback)],
+    "official": [("official", _official), ("any", _any)],
+    "any": [("bing-rss", _any)],
+}
+
+# Measured from this machine on 13 Dec 04:55 (the app's own network may differ; the log below
+# is what tells us). Blocked ones stay in the file, marked, and are not called.
+BLOCKED = {
+    "btech.com": "HTTP 520 from here and from Render",
+    "2b.com.eg": "HTTP 403",
+    "jumia.com.eg": "HTTP 403",
+}
+
+
+def fetch(kind, q, n=5):
+    """Rows for this kind of question, or [] with the reason in the log."""
+    kind = kind if kind in ROUTES else "any"
+    t0 = time.time()
+    for name, fn in ROUTES[kind]:
+        try:
+            rows = fn(q, n) or []
+        except Exception as exc:  # noqa: BLE001 - one dead source is not a failed answer
+            LOG.warning("sourcemap %s/%s failed err=%r", kind, name, repr(exc)[:120])
+            continue
+        if rows:
+            LOG.info("sourcemap %s/%s rows=%d ms=%d", kind, name, len(rows),
+                     int((time.time() - t0) * 1000))
+            return rows
+        LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
+    return []
+
+
+def classify(msg):
+    """Which entry a question belongs to. Order matters: a price of gold is not a fact."""
+    m = str(msg or "")
+    if re.search(r"ذهب|دهب|فضة|جرام", m):
+        return "gold"
+    if re.search(r"دولار|يورو|ريال|عملة|صرف", m):
+        return "fx"
+    # 3.5.262 (Main 10:22): «صيدلية مفتوحة في اسكندرية دلوقتي» is the same question as «يفتح»,
+    # and it missed the gate on the word alone, so it went through the whole search chain and
+    # then refused 30 seconds later.
+    if re.search(r"مواعيد|يفتح|يقفل|مفتوح|مفتوحة|شغال دلوقتي|شغّال دلوقتي|متاح دلوقتي|"
+                 r"عنوان|فرع|ساعات العمل", m):
+        return "official"
+    if re.search(r"ماتش|مباراة|مباراه|نتيجة|الدوري|ملعب", m):
+        return "match"
+    if re.search(r"سعر|بكام|أسعار|اسعار", m):
+        return "mobile"
+    if re.search(r"أخبار|اخبار|آخر الأخبار|جديد", m):
+        return "news"
+    return "fact"

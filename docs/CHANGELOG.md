@@ -11,6 +11,54 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.569
+
+Base: the live 3.5.568 bytes (`faa5e12`). The routing decision, taken by Main on 12:18.
+
+**A free page no longer publishes into his public GitHub.** `_gh_publish` writes into a public
+repository under his account, and until this morning only a paid account could publish there. Now
+anyone can, five an hour, so one abusive page from a stranger would put at risk the account the
+build, the deploy hook and the image registry all hang off. That is a risk to the deploy path, not a
+moderation problem.
+
+- **free tier → `/p/<slug>` on our own origin**, the path that already exists and already carries the
+  `connect-src 'none'` CSP from 3.5.551, the `noindex` and the mark. It never calls `_gh_publish`.
+- **paid tier → GitHub Pages**, because a paying customer wants an address that is his, and he is the
+  one whose content we are vouching for. The local publish stays its fallback.
+- The success sentence already followed `indexable:false`, so a free publish stops handing over a
+  github.io address it does not own. The rate limit and the sitemap guard are unchanged on both legs:
+  a free page is not written to `seo:pub:` and never enters `/sitemap.xml`.
+
+**The drift question, answered rather than assumed.** `/p/<slug>` serves the same stored bytes the
+GitHub leg would have pushed: `_pub_free_markup` is applied to `_html` before either leg, and the
+local leg then applies `_pub_seo_apply` and rewrites `__OMEGA_CANONICAL__` to the address the page is
+actually served from. The gate reads the served page and finds the robots tag, the mark and the
+page's own content in it.
+
+Verified locally, `gate_569_routing.py`, one run:
+
+| case | result |
+|---|---|
+| a free publish lands on `/p/` with `via: own_domain` and `indexable: false` | PASS |
+| `_gh_publish` was not called at all for a free publish | PASS |
+| `/p/<slug>` serves 200 with the robots `noindex` tag, the OMEGA mark and the page's content | PASS |
+| a free page writes no `seo:pub:` entry | PASS |
+| a paid publish lands on github.io, `indexable: true`, `_gh_publish` called once | PASS |
+| a second account publishing the same page → 403 `not_yours` | PASS |
+
+Also green: the builder's funnel probe (65 checks, including its end-to-end and restart groups),
+`gate_566.py`, `gate_567_funnel.py`, `ci_guard`, `run_gates.sh`.
+
+**One thing for whoever reads a publish log:** a GitHub Pages publish returns **404 for roughly the
+first 40 seconds** while Pages builds the repository. 3.5.568's live walkthrough saw exactly that
+and then a 200 with the full page. A publish inside that window is building, not broken.
+
+**What this did not do.** The paid publish leg is proven against a stub, not live: there is no paid
+account on production to drive it with, and creating one to test is the thing we just refused to do.
+The free leg is proven live.
+
+---
+
 ## 19 December 2026 — 3.5.568
 
 Base: the live 3.5.567 bytes (`03502a0`, md5 `04dc07e1cbe7717fbd85d88064f4b99d`). This is the

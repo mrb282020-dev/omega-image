@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.568"
+VERSION = "3.5.569"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -2921,6 +2921,21 @@ async def api_publish(request: Request, body: dict = Body(default=None)):
     _title = _htmllib.unescape(re.sub(r"\s+", " ", _m.group(1)).strip())[:90] if _m else ""
     _prompt = str(hit[2] or "") if len(hit) > 2 else ""
     _slug = "omega-%s-%s" % (_pub_repo_slug(_title or _prompt), _time.strftime("%Y%m%d", _time.gmtime()))
+    # 3.5.569 (Main 12:18): a free page is served from our own origin, never published into his
+    # public GitHub. _gh_publish writes into a repository under his account, and one abusive page
+    # from a stranger would put at risk the account the build, the deploy hook and the image
+    # registry all depend on. A paid page still goes there: that customer wants an address that is
+    # his, and he is the one whose content we are vouching for.
+    if not _indexable:
+        _local = _cl_publish_local("%s-%s" % (_pub_repo_slug(_title or _prompt), tok[:6]),
+                                   _html, _title or "", indexable=False)
+        if _local.get("ok"):
+            _pub_count(cid)
+            _cl_page_adopt(tok, cid)
+            _cl_page_pub_set(tok, _local["host"])
+            return JSONResponse({"ok": True, "url": _local["host"], "via": "own_domain",
+                                 "indexable": False, "line": _PUB_FREE_LINE})
+        return JSONResponse({"ok": False, "error": "publish_failed"}, status_code=502)
     out = _gh_publish(slug=_slug, title=_title or _slug, body="", html=_html,
                       indexable=_indexable)
     if not out.get("url") or out.get("pages") not in (200, 201, 409):

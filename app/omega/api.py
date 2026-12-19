@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.580"
+VERSION = "3.5.581"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -14348,7 +14348,12 @@ def _strike_line() -> str:
 
 
 # Filled with Main's line before this ever goes live.
-_CAP_DELETE_MSG = "اتمسحت محادثتك. تقدر تكمل عادي."
+# 3.5.581 (Main 14:53): one sentence of what happened, one of what did not, and the command
+# spelled out. Memory is a separate store with a separate command, and the old reply said only
+# the first sentence - a person who was told "your chat is deleted" reasonably believed their
+# saved facts were gone too. A privacy reply that hedges is worse than a blunt one.
+_CAP_DELETE_MSG = ("اتمسحت محادثتك. اللي فاكراه عنك لسه موجود — عشان يمسحه اكتب: "
+                   "امسح اللي فاكراه عني")
 # Nothing to delete is not a delete. Word for word.
 _CAP_NOTHING_MSG = "مفيش محادثة محفوظة عندنا للمسح."
 _CAP = {"ready": False, "err": "", "saved": 0, "deleted": 0, "failed": 0, "skipped": 0}
@@ -48728,14 +48733,29 @@ _MEM_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 
 
 def _mem_shown_put(cid, keys) -> None:
-    """3.5.413: the order this identity was just shown, so a number means that row."""
+    """3.5.413: the order this identity was just shown, so a number means that row.
+
+    3.5.581 (Main 14:53): the order also goes to the store, not only to this process's dict.
+    A follow-up request - "امسح 2" - can land on another instance or after a restart, and then
+    the dict is empty and the product answers "ask me for the list first" immediately after
+    showing it. That is the second time today that state a later request depends on lived in a
+    module-level dict in a service that runs more than one process (the first was `rndr-id`
+    standing in for an instance id). The rule, for the changelog and for the next session:
+    anything a follow-up request depends on belongs in the store or in the request.
+    """
     try:
         cid = str(cid or "")[:120]
         if not cid:
             return
+        _keys = [str(k)[:80] for k in list(keys or [])]
         if len(_MEM_SHOWN) > _MEM_SHOWN_MAX:
             _MEM_SHOWN.clear()
-        _MEM_SHOWN[cid] = (_time.time(), [str(k)[:80] for k in list(keys or [])])
+        _MEM_SHOWN[cid] = (_time.time(), _keys)
+        try:
+            _kv_set("memshown:" + cid, json.dumps({"at": int(_time.time()), "keys": _keys},
+                                                  ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001 - the dict still answers on this process
+            logging.getLogger("omega.memory").info("memory order store write skipped %r", exc)
     except Exception:  # noqa: BLE001 - a lost order only means "ask me for the list again"
         logging.getLogger("omega.memory").debug("memory order cache write failed", exc_info=True)
 
@@ -48764,9 +48784,13 @@ def _mem_report_numbered(text, n) -> str:
     out = []
     i = 0
     for ln in str(text or "").split("\n"):
-        if i < int(n) and ln.startswith("- "):
+        # 3.5.581 (Main 14:53): every row is numbered, not only the ones that begin "- ". A
+        # fragment line that was left bare made the list read "2. ..." next to an unnumbered row,
+        # and a delete keyed on a number is only as reliable as the numbering.
+        _body = ln[2:] if ln.startswith("- ") else ln
+        if i < int(n) and _body.strip():
             i += 1
-            out.append("%d. %s" % (i, ln[2:]))
+            out.append("%d. %s" % (i, _body))
         else:
             out.append(ln)
     return "\n".join(out)
@@ -48821,6 +48845,16 @@ def _mem_delete_answer(request, msg, body=None):
         return {"answer": "مش عارف أمسح حاجة من غير ما أعرفك. جرّب تاني.",
                 "sources": [], "seconds": 0}
     keys = _mem_shown_get(cid)
+    if not keys:
+        # 3.5.581: the other process, or the process before a restart, may have shown the list.
+        try:
+            _raw = _kv_get("memshown:" + cid)
+            _d = json.loads(_raw) if _raw else {}
+            if isinstance(_d, dict) and _d.get("keys") and \
+                    (_time.time() - float(_d.get("at") or 0)) <= _MEM_SHOWN_TTL:
+                keys = [str(k) for k in _d["keys"]]
+        except Exception as exc:  # noqa: BLE001 - no stored order means the same old answer
+            logging.getLogger("omega.memory").info("memory order store read skipped %r", exc)
     if not keys:
         return {"answer": "قولي «افتكرني إيه؟» الأول، وبعدها «امسح 2» يمسح الحاجة رقم 2 من اللي "
                           "هتشوفه.",

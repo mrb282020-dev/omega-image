@@ -11,6 +11,34 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.581
+
+Base: the live 3.5.580 bytes (`5743522`).
+
+**A named class, not two fixes: state a follow-up request depends on must live in the store or in
+the request, never in a module-level dict.** Today it bit twice. This morning `rndr-id` stood in for
+an instance id and produced a confident wrong version split; this afternoon `_mem_shown_put()` kept
+the order the memory list had just shown in a process-local dict, so «امسح 2» - a follow-up request -
+landed on the other instance, found nothing, and answered «قولي «افتكرني إيه؟» الأول» immediately
+after showing the list. Both were invisible from outside and both produced a confident wrong answer.
+The memory order is written to the store as well now (`memshown:<cid>`, same 30-minute TTL) and read
+back when this process has nothing.
+
+**The list numbers every row it prints.** `_mem_report_numbered()` only numbered lines beginning
+`- `, so a fragment line stayed bare next to a numbered one - and a delete keyed on a number is only
+as reliable as the numbering.
+
+**«امسح المحادثة» says what it did and what it did not.** The reply is now: «المحادثة اتمسحت. اللي
+فاكراه عنك لسه موجود — عشان يمسحه اكتب: امسح اللي فاكراه عني». Memory is a separate store with a
+separate command, and the old reply said only the first sentence; a person told their chat was
+deleted reasonably believed their saved facts went with it.
+
+**Not claimed:** the numbered delete is fixed at the code level and has not been exercised on the
+live page - the gate is the same five-step retest on a fresh account (save, list, delete by number,
+re-list, clear chat and confirm memory survives with the new wording), and it is the next thing run.
+
+---
+
 ## 19 December 2026 — 3.5.580
 
 Base: the live 3.5.579 bytes (`146de83`).

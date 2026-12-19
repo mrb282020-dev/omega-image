@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.601"
+VERSION = "3.5.602"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12431,6 +12431,98 @@ def _news_has_today(results) -> bool:
 def _news_newest(results) -> str:
     days = sorted({_src_date(r) for r in (results or []) if _src_date(r)})
     return days[-1] if days else ""
+
+
+# 3.5.602 (Main 19:18): the news leg answered «ايه اللي حصل في مصر النهاردة» with the Al-Ayat
+# train collision of 2026-11-08 - six weeks old - and wrote «النهارده» over it. Five earlier
+# observations had refused, which was honest; this was worse than refusing, because a customer
+# reads "today" and believes it. Three rules, all applied at the last place an answer is set so
+# every path passes them, not only the news builder.
+_TODAY_WORD_RE = _re.compile("\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0647|"
+                             "\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629|"
+                             "\u0627\u0644\u064a\u0648\u0645|today", _re.I)
+_OFFICIAL_WORD_RE = _re.compile("\u0628\u064a\u0627\u0646|\u0631\u0633\u0645\u064a|"
+                                "\u0623\u0639\u0644\u0646\u062a|\u0627\u0639\u0644\u0646\u062a|"
+                                "\u0648\u0632\u0627\u0631", _re.I)
+_FB_RE = _re.compile(r"facebook|fb\.com|\u0641\u064a\u0633\u0628\u0648\u0643", _re.I)
+# «اليوم السابع» carries the word «اليوم» and is an outlet, not a claim: it is swapped for a
+# sentinel with no today-word in it before the match and put back afterwards.
+_OUTLET_SENTINEL = "\u2063OUTLET7\u2063"
+
+
+def _card_is_article(url) -> bool:
+    """3.5.602: a source card must resolve to the article, not to a front page.
+
+    Both cards on the bad answer were bare domains - https://www.facebook.com and
+    https://aawsat.com - so the reply looked sourced while a reader could reach neither the
+    article nor its date. A bare domain is not a source, and a Facebook page never is: rule 3
+    of the same message, an official statement credited to facebook.com reads as fabricated.
+    """
+    try:
+        _u = str(url or "").strip()
+        if not _u:
+            return False
+        _sp = urllib.parse.urlsplit(_u)
+        if _sp.scheme not in ("http", "https"):
+            return False
+        _host = (_sp.netloc or "").lower()
+        if not _host or _FB_RE.search(_host):
+            return False
+        return len((_sp.path or "").strip("/")) >= 3
+    except Exception:  # noqa: BLE001 - an unreadable card is dropped, never kept
+        return False
+
+
+def _news_today_fix(ans, rows, msg) -> tuple:
+    """3.5.602: never say today about a row that is not today.
+
+    Returns (answer, keep_cards). The rule is the price path's rule, in one place: if the row
+    is today in Cairo the word stands; if the row is older the date leads, in the same shape
+    the price answer uses; and if there is no date to stand on the turn refuses, because a
+    refusal costs a customer one answer and a six-week-old crash described as today costs
+    them everything else the product says.
+    """
+    try:
+        _a = str(ans or "")
+        # «اليوم السابع» is the name of an outlet, not a claim about today: held out of the
+        # match so a source byline is never read as one.
+        _a = _a.replace("\u0627\u0644\u064a\u0648\u0645 \u0627\u0644\u0633\u0627\u0628\u0639",
+                        _OUTLET_SENTINEL)
+        if not _a.strip() or not _TODAY_WORD_RE.search(_a):
+            return str(ans or ""), True
+        _rows = [r for r in (rows or []) if isinstance(r, dict)]
+        # the question has to be about news for a today-word to be a claim about a row; an
+        # ordinary turn that happens to say «النهاردة» is not ours to rewrite.
+        if not _rows and not _re.search("\u0623\u062e\u0628\u0627\u0631|\u0627\u062e\u0628\u0627\u0631|"
+                                       "\u062e\u0628\u0631|\u062d\u0635\u0644|\u062d\u0627\u062f\u062b|"
+                                       "\u0627\u0646\u0641\u062c\u0627\u0631|\u062a\u0635\u0627\u062f\u0645",
+                                       str(msg or "")):
+            return _a, True
+        if _news_has_today(_rows):
+            return _a, True
+        _newest = _news_newest(_rows)
+        if not _newest:
+            return _NO_SOURCE_LINE, False
+        _lead = "\u0622\u062e\u0631 \u062e\u0628\u0631 \u0645\u0639\u0631\u0648\u0641 \u0645\u0646 %s \u2014 " % _srm_stamp(_newest)
+        _cut = _TODAY_WORD_RE.sub("", _a)
+        _cut = _re.sub(r"\s{2,}", " ", _cut).strip(" \u060c,.-")
+        _cut = _cut.replace(_OUTLET_SENTINEL, "\u0627\u0644\u064a\u0648\u0645 \u0627\u0644\u0633\u0627\u0628\u0639")
+        if not _cut:
+            return _NO_SOURCE_LINE, False
+        return _lead + _cut, True
+    except Exception:  # noqa: BLE001 - a guard never costs an answer
+        return str(ans or ""), True
+
+
+def _sources_article_only(sources, answer) -> list:
+    """3.5.602: keep only cards that resolve to an article, and never a Facebook attribution."""
+    try:
+        _keep = [c for c in (sources or []) if isinstance(c, dict) and _card_is_article(c.get("url"))]
+        if _FB_RE.search(str(answer or "")) and _OFFICIAL_WORD_RE.search(str(answer or "")):
+            return []
+        return _keep
+    except Exception:  # noqa: BLE001
+        return list(sources or [])
 
 
 _NEWS_REFUSAL_ANY = _re.compile(r"مش\s*(?:لاقي|لاقيه|قادر|قدرت|عرفت|متأكد)|مفيش\s*مصدر|مش\s*هقول")
@@ -40123,6 +40215,27 @@ async def _webchat_route_inner(request: Request):
         except Exception:  # noqa: BLE001 - cleaning never blocks a reply
             _guard_err("webchat:8919")
             pass
+        # 3.5.602 (Main 19:18): the news leg may not date a stale row as today, may not show a
+        # bare domain as a source, and may not credit an official statement to a Facebook page.
+        # Last, so every path that answers passes it.
+        try:
+            if isinstance(resp, dict) and resp.get("answer"):
+                _nc_rows = list((_turn or {}).get("news_rows") or [])
+                _nc_rows += [s for s in (resp.get("sources") or []) if isinstance(s, dict)]
+                _nc_a, _nc_keep = _news_today_fix(resp.get("answer"), _nc_rows, _turn.get("msg") or "")
+                if _nc_a != str(resp.get("answer") or ""):
+                    _note_replace(resp, "news_today_fix")
+                    logging.getLogger("omega.webchat").warning(
+                        "news today-claim rewritten %s", _evt("news_today_fix", "WC027"))
+                    resp["answer"] = _nc_a
+                _nc_src = _sources_article_only(resp.get("sources"), resp.get("answer")) if _nc_keep else []
+                if len(_nc_src) != len(resp.get("sources") or []):
+                    logging.getLogger("omega.webchat").info(
+                        "source cards dropped: %d -> %d %s", len(resp.get("sources") or []),
+                        len(_nc_src), _evt("source_card_drop", "WC028"))
+                    resp["sources"] = _nc_src
+        except Exception:  # noqa: BLE001 - a guard never costs an answer
+            _guard_err("webchat:news_today_fix")
         # 3.4.245: generation that produced nothing is said out loud, never sent blank.
         try:
             if (isinstance(resp, dict) and not str(resp.get("answer") or "").strip()

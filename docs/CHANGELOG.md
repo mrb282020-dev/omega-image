@@ -11,6 +11,38 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.602
+
+Base: 3.5.601 (`7a4addf`). The news leg stopped refusing and started lying, which is worse.
+
+**What happened.** «ايه اللي حصل في مصر النهاردة» answered three times out of four on 3.5.601 and
+what it answered with was the Al-Ayat train collision of 8 November 2026 - six weeks old, with both
+publishers' own dates confirming it. The wording claimed the day: «حصل تصادم بين قطارين في العياط
+النهارده», «بيانا رسميا اليوم». For five observations the same class had refused, which was honest.
+An answer that dates a stale fact as today is the defect the whole day was about, in its worst
+shape, because the reader has no way to tell.
+
+**Three rules, applied at the last place an answer is set** (`_news_today_fix`,
+`_sources_article_only`), so every path passes them and not only the news builder:
+
+1. **No today-word without a row dated today in Cairo.** If the newest row is older, the date leads
+   in the price path's own shape: «آخر خبر معروف من ٨ نوفمبر — ...». If there is no date to stand on,
+   the turn refuses with the honest line instead of answering. Same rule as 3.5.592, same wording,
+   one place.
+2. **A card must resolve to an article.** Both cards on the bad answer were bare domains
+   (`https://www.facebook.com`, `https://aawsat.com`): the reply looked sourced and a reader could
+   reach neither the article nor its date. A bare domain is now dropped rather than shown.
+3. **Never credit an official statement to a Facebook page.** A Facebook host is never a card, and
+   an answer that names Facebook while claiming an official statement drops its cards.
+
+Two details that would otherwise misfire: «اليوم السابع» is an outlet name and is held out of the
+today match, and an ordinary turn that happens to say «النهارده» without news rows or a news word in
+the question is left alone.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.601
 
 Base: 3.5.600 (`832fea9`). The third class: a process replacement with no deploy behind it.

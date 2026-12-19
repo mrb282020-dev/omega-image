@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.609"
+VERSION = "3.5.610"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8780,6 +8780,11 @@ async def _loop_lag_watch() -> None:
                 _LOOP_LAG["last_route"] = _route_now
                 _ring.append({"lag": round(_lag, 3),
                               "task": _task_name_now(24),
+                              # 3.5.610 (Main 20:25): the count as a number, not only inside a
+                              # route string. The seven blocks at 20:13 could not be attributed
+                              # because nobody could say how many turns were in flight; this
+                              # field is the answer for every block from now on.
+                              "n_flight": int(_n_flight),
                               "route": _route_now,
                               "paths": _paths,
                               "age_ms": _in_app, "at": int(_time.time())})
@@ -9022,6 +9027,7 @@ def health(request: Request):
                              # visible from inside instead of inferred from a client timeout.
                              "mem": _mem_state(),
                              "stages": _stage_public(),  # 3.5.609: which stage ate the turn
+                             "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "boot": dict(_BOOT),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
@@ -12713,6 +12719,16 @@ def _news_topic_ok(msg, row) -> bool:
 # the page does not state one, the row prints undated with its outlet named.
 _PUB_DATE_CACHE = {}
 _PUB_CACHE_TTL = 1800
+_NEWS_DATE_RING = []  # 3.5.610: the last few answers, by what their rows' dates turned out to be
+
+
+def _news_dates_public() -> list:
+    try:
+        return list(_NEWS_DATE_RING[-5:])
+    except Exception:  # noqa: BLE001 - a diagnostic never costs a body
+        return []
+
+
 _PAGE_META_DATE = {}
 
 # 3.5.609 (Main 20:14, approved wording, ship verbatim): four sentences that carry the fact in
@@ -12805,6 +12821,31 @@ def _news_verify_dates(rows, cap: int = 3):
                     _r["pub_unreach"] = not bool(_pg)
                 except Exception:  # noqa: BLE001 - an unreadable page is not a crash
                     _r["pub_unreach"] = True
+        # 3.5.610 (Main 20:25): the counter. Until now "the date was not read" was one bucket,
+        # and an Arabic-slug encoding bug hid inside it for weeks looking like a publisher
+        # problem. Verified, dated-old, unreachable and unreadable are four different facts.
+        try:
+            _today = _cairo_now().strftime("%Y-%m-%d")
+            _v = _old = _unr = _unrd = 0
+            for _r in (rows or []):
+                if not isinstance(_r, dict):
+                    continue
+                _d = str(_r.get("pub_date") or "")[:10]
+                if _d and _d == _today:
+                    _v += 1
+                elif _d:
+                    _old += 1
+                elif _r.get("pub_unreach"):
+                    _unr += 1
+                else:
+                    _unrd += 1
+            _NEWS_DATE_RING.append({"at": int(_time.time()), "rows": len(rows or []),
+                                    "verified": _v, "old": _old,
+                                    "unreach": _unr, "unread": _unrd})
+            if len(_NEWS_DATE_RING) > 5:
+                del _NEWS_DATE_RING[0]
+        except Exception:  # noqa: BLE001 - a counter never costs the answer
+            _guard_err("news_date_counter")
         return rows
     except Exception:  # noqa: BLE001 - verification never costs the answer
         return rows

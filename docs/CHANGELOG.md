@@ -11,6 +11,27 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.610
+
+Base: 3.5.609 (`841f3d8`). Two counters, both because a number was being inferred from a label.
+
+**`n_flight` on every loop-lag block.** The seven blocks of 2.966 to 7.416 seconds at 20:13 could
+not be attributed: the ring said `/api/webchat`, the task label said `legs_probe`, and nothing said
+how many turns were in flight, so the reading became a story in both directions. The count is now a
+field of its own on every entry. The route string already carried it, but only as text inside
+`concurrent(n)` - a fact a reader has to decode is a fact that gets skipped.
+
+**`news_dates` on `/health`.** The last five news answers, each counted by what its rows' dates
+turned out to be: verified-today, dated-old, unreachable (the page would not open) and unreadable
+(the page opened and states no published date). Until now all four were "the date was not read", and
+an Arabic-slug encoding bug hid inside that bucket for weeks looking exactly like a publisher
+problem. The unread sentence now shipping live is evidence of a gap as much as of a fix, and this is
+the counter that shows which gap.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.609
 
 Base: 3.5.608 (`d8f70ec`).

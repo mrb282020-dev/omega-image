@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.562"
+VERSION = "3.5.563"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1578,6 +1578,15 @@ async def _security_middleware(request: Request, call_next):
             _gate_ok = _harness_ok(request)
         except Exception:  # noqa: BLE001 - a gate that cannot answer is a closed gate
             _gate_ok = False
+        # 3.5.563 (Main 11:16): the admin key has to reach a write route for its own check to
+        # run. It is asked here, outside the try/except above, so a raise can only close the
+        # gate: _harness_ok answers first for reads, and a write may be opened by either key.
+        # Both functions fail closed on their own, so this OR cannot open what they closed.
+        if not _gate_ok and str(request.method or "").upper() != "GET" and _sp != "/openapi.json":
+            try:
+                _gate_ok = _admin_ok(request)
+            except Exception:  # noqa: BLE001 - a gate that cannot answer is a closed gate
+                _gate_ok = False
         if not _gate_ok:
             return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
         # 3.5.561 (Main 10:47): reading this tree and writing through it are different rights.

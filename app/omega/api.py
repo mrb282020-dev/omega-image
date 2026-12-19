@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.585"
+VERSION = "3.5.586"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8544,7 +8544,8 @@ def _loop_lag_public() -> dict:
             "recent60": len(_marks),
             "last_at": int(_LOOP_LAG.get("at") or 0),
             "last_task": str(_LOOP_LAG.get("last_task") or ""),
-            "last_route": str(_LOOP_LAG.get("last_route") or "")}
+            "last_route": str(_LOOP_LAG.get("last_route") or ""),
+            "last8": list(_LOOP_LAG.get("last8") or [])}
 
 
 async def _loop_lag_watch() -> None:
@@ -8566,6 +8567,17 @@ async def _loop_lag_watch() -> None:
                 # held. Counts without names answer "is it happening"; only names answer "what".
                 _LOOP_LAG["last_task"] = str(_CUR_ROUTE.get("task") or "")[:40]
                 _LOOP_LAG["last_route"] = str(_CUR_ROUTE.get("path") or "")[:80]
+                # 3.5.586 (Main 15:47): a ring of the last eight blocks with the lag, what was
+                # marked, and how long ago that route started. The task marker is set once when a
+                # background thread starts, so on its own it says which loop started last, not
+                # which one held the loop - the age is what separates "a request was in flight"
+                # from "no request at all".
+                _ring = list(_LOOP_LAG.get("last8") or [])
+                _ring.append({"lag": round(_lag, 3),
+                              "task": str(_CUR_ROUTE.get("task") or "")[:24],
+                              "route": str(_CUR_ROUTE.get("path") or "")[:40],
+                              "age_ms": int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0)})
+                _LOOP_LAG["last8"] = _ring[-8:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
                 _LOOP_LAG["marks"] = _marks[-200:]

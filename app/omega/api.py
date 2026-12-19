@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.611"
+VERSION = "3.5.612"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12729,6 +12729,31 @@ def _news_dates_public() -> list:
         return []
 
 
+# 3.5.612 (Main 20:38): the news leg may only speak from outlets on this list. The aggregator
+# was offering facebook.com, a Saudi paper and a football scores site as "what happened in Egypt
+# today", and no date rule can save a source that is not a news source. An outlet that cannot
+# supply an article URL and its own date is out, with the reason stated where it matters.
+_NEWS_HOST_ALLOW = (
+    "youm7.com", "masrawy.com", "shorouknews.com", "almasryalyoum.com", "elwatannews.com",
+    "dostor.org", "cairo24.com", "mobtada.com", "albawabhnews.com", "skynewsarabia.com",
+    "asharqalawsat.com", "alwafd.news", "gate.ahram.org.eg", "ahram.org.eg", "mubasher.info",
+    "amwalalghad.com", "elfagr.org", "akhbarelyom.com", "roayahnews.com", "sada-elbalad.com",
+)
+
+
+def _news_host_ok(url) -> bool:
+    """True only for an outlet on the list. A facebook page is never a news source."""
+    try:
+        _h = urllib.parse.urlsplit(str(url or "")).netloc.lower()
+        if _h.startswith("www."):
+            _h = _h[4:]
+        if not _h:
+            return False
+        return any(_h == _d or _h.endswith("." + _d) for _d in _NEWS_HOST_ALLOW)
+    except Exception:  # noqa: BLE001 - an unreadable url is not an outlet
+        return False
+
+
 _PAGE_FINAL_HOST = {}
 _PAGE_META_DATE = {}
 
@@ -12889,6 +12914,11 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
                           "\u0627\u0644\u064a\u0648\u0645|today", str(msg or ""), _re.I):
                 if _pub != _cairo_now().strftime("%Y-%m-%d"):
                     continue
+            # 3.5.612 (Main 20:38): the outlet list is the source guard. Anything not on it is
+            # dropped by construction, not by a rule that has to keep catching facebook and
+            # scores sites one at a time.
+            if not _news_host_ok(r.get("url")):
+                continue
             # 3.5.606 (Main 19:50, point 4): a hashtag or a video row is not a news item. It was
             # printed as a headline every time this question was asked.
             _u0 = str(r.get("url") or "")

@@ -11,6 +11,33 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.612
+
+Base: 3.5.611 (`aee3fc8`). The source guard, shipped alone because it is what keeps the current
+junk out of an answer.
+
+`news_dates` on 611 showed the six rows behind «ايه اللي حصل في مصر النهاردة» resolving to
+**www.facebook.com, aawsat.com and www.365scores.com** - not articles at all, so the date rule had
+been asking a football scores page for a publication date and a Facebook page for one it could never
+carry. The outlet list is now the guard: a row whose host is not a listed Egyptian outlet is dropped
+by construction (`_news_host_ok`), not caught one at a time by a rule.
+
+If that leaves nothing, the answer is the honest one. A product that says it does not know is worth
+more than one that says a football result happened in Egypt.
+
+Checked against known rows: a facebook row and a scores row are both dropped, a youm7 article with a
+publisher date prints «19 ديسمبر — ...».
+
+**Not built, and it is tomorrow's design:** the three-step leg - outlet whitelist, sitemap for
+article URLs, article page for `datePublished`, an outlet that cannot supply both is out with the
+reason stated. Sitemap `lastmod` is an edit time and is never printed as a publication date; a
+sitemap index is not a list of articles. youm7 disallows non-Googlebot in robots.txt and answers an
+empty channel to everyone else, so it is respected rather than worked around.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.611
 
 Base: 3.5.610 (`555c713`). The counter's first reading was six rows, six unreadable, none

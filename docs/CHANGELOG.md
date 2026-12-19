@@ -11,6 +11,32 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.591
+
+Base: the live 3.5.590 bytes (`3e32e96`). Instruments and wording only; no route changes.
+
+**`/ready` says `warming: true` for the first 25 seconds.** Every dated multi-second block of the
+investigation landed early in a process's life (7.699s at 5.5 minutes, two more at 54-55 seconds,
+blocked60 19.13s on a one-minute-old process) while `/ready` answered "ready" throughout, so every
+monitor we run fired real requests into a process that could not serve them and added to the
+starvation it was measuring. The field is on the 200 body on purpose: the repository carries no
+`healthCheckPath`, so the platform's check is a TCP probe by default, but nobody has read the
+service's dashboard value and a 503 there could turn a slow first minute into a restart loop. The
+503 variant waits for that one value.
+
+**The price answer cites an outlet and stops repeating itself.** The citation printed the headline
+as the source, so a customer read the same sentence twice and a headline where an outlet belongs:
+«قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه — قائمة أسعار الكنبة السرير في مصر.. (المصدر:
+قائمة أسعار ... - الوطن، 2026-06-10)». Now the outlet is the tail of the headline and the headline is
+printed once: «قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه (المصدر: الوطن، 2026-06-10)».
+The dedupe keeps whichever half carries the number, because the number is the answer.
+
+Verified: 12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108, swallowed 469,
+dup 3). Live state: **branch pushed, not deployed at the time of writing** - the build and the live
+gate on both sentences are the next run's first step.
+
+---
+
 ## 19 December 2026 — 3.5.590
 
 Base: the live 3.5.589 bytes (`99a8ef4`).

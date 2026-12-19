@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.590"
+VERSION = "3.5.591"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8481,7 +8481,16 @@ async def ready():
     # disagree by construction - the 12:26 divergence was two instances during a Render rollout,
     # not two sources. This field makes that attributable instead of mysterious: two answers with
     # two started_at values are two processes, and one process cannot report two versions.
-    return JSONResponse({"ready": True, "version": VERSION, "started_at": _PROCESS_STARTED_ISO,
+    # 3.5.591 (Main 16:48): every dated multi-second block so far landed in the first minutes of a
+    # process's life, and /ready answered "ready" throughout, so monitors fired real requests into
+    # a process that could not serve them. This says warming for the first 25 seconds so the
+    # monitors we control back off. It stays a 200 on purpose: the repository carries no
+    # healthCheckPath, so the platform's check is a TCP probe, but nobody has read the service's
+    # dashboard value and a 503 there could turn a slow first minute into a restart loop.
+    _up = _time.time() - _PROC_START
+    return JSONResponse({"ready": True, "warming": bool(_up < 25.0),
+                         "uptime_s": round(_up, 1),
+                         "version": VERSION, "started_at": _PROCESS_STARTED_ISO,
                          "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},
                         headers={"Cache-Control": "no-store, max-age=0"})
 # 3.5.306 (Main 01:06): the style rules are versioned, so an outside agent can tell they changed
@@ -44825,13 +44834,33 @@ def _live_rows_answer(msg, rows) -> str:
                       str(r.get("url") or "")[:80])
             continue
         _title = str(r.get("title") or "").strip()[:90]
+        # 3.5.591 (Main 16:48): the citation printed the headline as the source, so the customer
+        # read the same sentence twice and a headline where an outlet belongs. A news headline
+        # ends with its outlet («- الوطن»); that tail is the citation, the headline stays the
+        # claim, and a row with neither says «مصدر» rather than repeating itself.
+        _outlet = ""
+        _om = _re.search(r"[-\u2013\u2014]\s*([^-\u2013\u2014]{2,40})\s*$", _title)
+        if _om:
+            _outlet = _om.group(1).strip()
+        _who = _outlet or str(r.get("source") or "").strip() or "مصدر"
+        _head = _title
+        if _outlet:
+            _cut = _head.rfind(_outlet)
+            if _cut > 0:
+                _head = _head[:_cut].rstrip(" -\u2013\u2014").strip()
         _line = _first
-        if _title and _title not in _line:
-            _line = "%s — %s" % (_title, _line)
+        # the snippet of a news row is its headline, so printing the headline first and the
+        # snippet after it said the same sentence twice. One of them is enough.
+        _same = bool(_head) and (_head[:40] in _line or _line[:40] in _head)
+        if _head and not _same:
+            _line = "%s — %s" % (_head, _line)
+        elif _head and not _re.search(r"\d", _line) and _re.search(r"\d", _head):
+            # the number is the answer: never drop the half of the row that carries it
+            _line = _head
         if _date:
-            _line += " (المصدر: %s، %s)" % (_title or "مصدر", _date)
+            _line += " (المصدر: %s، %s)" % (_who, _date)
         else:
-            _line += " (المصدر: %s، من غير تاريخ)" % (_title or "مصدر")
+            _line += " (المصدر: %s، من غير تاريخ)" % _who
         _prov_add(r.get("url"), _title)
         return _line
     return ""

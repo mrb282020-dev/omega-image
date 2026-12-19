@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.601
+
+Base: 3.5.600 (`832fea9`). The third class: a process replacement with no deploy behind it.
+
+**`mem` and `boot` on `/health`.** At 18:27:52 a 3.5.600 process was replaced with no deploy behind
+it - the same version, a fresh `started_at`, a `wall_s` reset - and nothing in our own record said
+so; it had to be inferred from a client timeout and an age reset from outside. Two readings make it
+visible from inside:
+
+- `mem`: resident size and peak from `/proc/self/status`. The free instance has half a gigabyte and
+  the app holds large page payloads and forty-eight executor threads, so an out-of-memory kill looks
+  exactly like a silent replacement - no deploy, no ring entry, no log line, because the process
+  never got to write one. A resident size climbing toward the ceiling during a burst answers it.
+- `boot`: a boot counter, when the previous process started, and how many seconds ago it died,
+  written to the store (`boot:last`) so it survives the process it describes.
+
+A restart is not a stall and must not be pooled with the ten-second family: a blocked loop keeps its
+age, only a replacement resets it. That distinction is now in the diagnosis document with the other
+two classes.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.600
 
 Base: 3.5.599 (`cf891e6`). One measurement that separates two opposite explanations.

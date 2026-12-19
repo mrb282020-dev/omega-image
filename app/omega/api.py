@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.600"
+VERSION = "3.5.601"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8371,6 +8371,7 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_task_wrap("legs_probe", _legs_probe_loop), daemon=True).start()
         threading.Thread(target=_legtest_once, daemon=True).start()
         _thread_gap_start()  # 3.5.600: the host-starvation probe, started with the other threads
+        threading.Thread(target=_boot_record, daemon=True).start()  # 3.5.601
         threading.Thread(target=_storetest_once, daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
@@ -8664,6 +8665,46 @@ def _thread_gap_start() -> None:
         threading.Thread(target=_thread_gap_loop, name="gap-probe", daemon=True).start()
     except Exception as _tge:  # noqa: BLE001 - no probe is a missing reading, not a failed boot
         logging.getLogger("omega.loop").info("thread gap probe not started %r", _tge)
+
+
+# 3.5.601 (Main 18:35): a process was replaced at 18:27:52 on 600 with no deploy behind it, and
+# nothing in our own record said so - it had to be inferred from a client timeout and a wall_s
+# reset. Two things make it visible from inside: the memory the process is holding (an out-of-memory
+# kill looks exactly like a silent replacement, and the free instance has half a gigabyte), and a
+# boot line that says this process started, when the previous one did, and how long it lived.
+# import time is the closest thing to process start available this early in the module
+_BOOT = {"n": None, "prev_at": 0, "since_prev_s": None, "at": int(_time.time())}
+
+
+def _mem_state() -> dict:
+    """Resident size now and the peak, in MB, from /proc. None where the platform has no /proc."""
+    _rss = _peak = None
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8", errors="ignore") as _f:
+            for _ln in _f:
+                if _ln.startswith("VmRSS:"):
+                    _rss = int(_ln.split()[1]) / 1024.0
+                elif _ln.startswith("VmHWM:"):
+                    _peak = int(_ln.split()[1]) / 1024.0
+    except Exception as _me:  # noqa: BLE001 - no /proc is a missing reading, not a zero
+        logging.getLogger("omega.loop").info("mem state skipped %r", _me)
+    return {"rss_mb": round(_rss, 1) if _rss is not None else None,
+            "peak_mb": round(_peak, 1) if _peak is not None else None}
+
+
+def _boot_record() -> None:
+    """Say in the store that this process started, and how long the previous one lasted."""
+    try:
+        _raw = _kv_get("boot:last")
+        _d = json.loads(_raw) if _raw else {}
+        _prev = int(_d.get("at") or 0)
+        _n = int(_d.get("n") or 0) + 1
+        _BOOT.update({"n": _n, "prev_at": _prev,
+                      "since_prev_s": int(_time.time() - _prev) if _prev else None})
+        _kv_set("boot:last", json.dumps({"at": int(_time.time()), "n": _n,
+                                         "version": VERSION, "pid": os.getpid()}))
+    except Exception as _be:  # noqa: BLE001 - a boot record never costs a boot
+        logging.getLogger("omega.loop").info("boot record skipped %r", _be)
 
 
 def _cpu_state() -> dict:
@@ -8977,6 +9018,10 @@ def health(request: Request):
                              "cpu": _cpu_state(),
                              # 3.5.600 (Main 18:03): the worst oversleep of a 1ms daemon thread.
                              # Small next to a loop block means the loop was blocked, not starved.
+                             # 3.5.601 (Main 18:35): memory and boot, so a silent replacement is
+                             # visible from inside instead of inferred from a client timeout.
+                             "mem": _mem_state(),
+                             "boot": dict(_BOOT),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              "store_wait": {

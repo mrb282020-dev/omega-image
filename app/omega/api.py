@@ -8654,6 +8654,21 @@ def diag_latency():
     except Exception as exc:  # noqa: BLE001 - the answer is the failure, not a crash
         out["dns_ms"] = int((_time.time() - t0) * 1000.0)
         out["dns_err"] = type(exc).__name__
+    # 3.5.585 (Main 15:39): a name the resolver cannot answer from cache. A cached name says
+    # nothing about resolver latency; this one always misses, so the number is the resolver.
+    _rand = "w%d" % int(_time.time() * 1000.0 % 1000000000)
+    t_u = _time.time()
+    try:
+        _sock.getaddrinfo("%s.%s" % (_rand, host), 443, proto=_sock.IPPROTO_TCP)
+        out["dns_uncached_ms"] = int((_time.time() - t_u) * 1000.0)
+        out["dns_uncached"] = "resolved"
+    except _sock.gaierror as _ge:
+        out["dns_uncached_ms"] = int((_time.time() - t_u) * 1000.0)
+        out["dns_uncached"] = "nxdomain"
+        out["dns_uncached_err"] = str(getattr(_ge, "errno", ""))[:8]
+    except Exception as exc:  # noqa: BLE001 - the failure is the answer
+        out["dns_uncached_ms"] = int((_time.time() - t_u) * 1000.0)
+        out["dns_uncached_err"] = type(exc).__name__
     t1 = _time.time()
     try:
         _sk = _sock.create_connection((host, 443), timeout=10)

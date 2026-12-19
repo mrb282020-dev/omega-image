@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.577"
+VERSION = "3.5.578"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -17081,6 +17081,31 @@ _ACCT_DELETE_EXPLAIN = (
 )
 
 
+# 3.5.578 (Main 14:06): a customer's right to leave must not depend on our cleanup code.
+# Content cleanup failing keeps the account alive (fail closed - never half-delete someone), but
+# only for a bounded number of attempts. After that the account row goes anyway, the person is
+# told they are deleted, and what is left is queued for us with an alert. Deleting the account is
+# their decision; cleaning our tables is our problem, and it must not be outsourced to their
+# patience.
+_ACCT_DEL_TRIES = 3
+
+
+def _acct_del_state(sub: str) -> dict:
+    try:
+        raw = _kv_get("acctdel:" + str(sub or ""))
+        d = json.loads(raw) if raw else {}
+        return d if isinstance(d, dict) else {}
+    except Exception:  # noqa: BLE001 - an unreadable counter is a fresh counter
+        return {}
+
+
+def _acct_del_state_put(sub: str, d: dict) -> None:
+    try:
+        _kv_set("acctdel:" + str(sub or ""), json.dumps(d, ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 - a counter that cannot be written is logged
+        logging.getLogger("omega.account").warning("delete counter write failed: %r", exc)
+
+
 async def _form_body(request) -> dict:
     """The fields of a submitted HTML form, parsed without python-multipart.
 
@@ -17214,13 +17239,61 @@ async def _acct_delete_post(request: Request):
     except Exception as exc:  # noqa: BLE001 - the cache is an optimisation, not a record
         log.debug("live cache drop failed: %r", exc)
     if failed:
-        log.warning("delete incomplete sub=%s failed=%d", sub[:8], len(failed))
-        body = ("<h1 style=\"font-size:1.35rem;margin:0 0 14px\">الحذف ما كملش</h1>"
-                "<p>مسحنا جزء من البيانات، لكن حاجة منها ما اتمسحتش، فالحساب لسه موجود. "
-                "جرّب تاني بعد شوية، ولو فضلت المشكلة "
+        # 3.5.578 (Main 14:05): name the steps that refused, not just how many. The click gate on
+        # 3.5.577 reached the partial-failure page and nothing outside could say which of the
+        # eight deletes had failed, because only the count was logged. Labels only - no customer
+        # data, no table rows.
+        _labels = [str(r[1] or r[0]) for r in failed]
+        log.warning("delete incomplete sub=%s failed=%d steps=%s", sub[:8], len(failed), _labels)
+        _st = _acct_del_state(sub)
+        _n = int(_st.get("n") or 0) + 1
+        _st["n"] = _n
+        _st["at"] = (list(_st.get("at") or []) + [int(_time.time())])[-6:]
+        _st["steps"] = _labels
+        _acct_del_state_put(sub, _st)
+        if _n < _ACCT_DEL_TRIES:
+            body = ("<h1 style=\"font-size:1.35rem;margin:0 0 14px\">الحذف ما كملش</h1>"
+                    "<p>مسحنا جزء من البيانات، لكن حاجة منها ما اتمسحتش، فالحساب لسه موجود. "
+                    "جرّب تاني بعد شوية، ولو فضلت المشكلة "
+                    "<a href=\"/contact\" style=\"color:#b6a6f2\">كلّمنا</a>.</p>"
+                    "<p><a href=\"/account/delete\" style=\"color:#b6a6f2\">جرّب تاني</a></p>")
+            return _acct_page("الحذف ما كملش", body, 500)
+        # Bounded attempts are spent: the account goes anyway. What could not be cleaned is
+        # queued for us and somebody is told, because a person who cannot leave is a broken
+        # promise, and our tables are not their problem.
+        _forced = False
+        try:
+            _auth_store().delete_user(sub)
+            _forced = True
+        except Exception as exc:  # noqa: BLE001 - reported, never a 500
+            log.error("forced account delete failed sub=%s err=%r", sub[:8], exc)
+        try:
+            _kv_set("acctcleanup:" + sub, json.dumps(
+                {"at": int(_time.time()), "steps": _labels, "attempts": _n,
+                 "deleted": _forced}, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            log.error("cleanup queue write failed sub=%s err=%r", sub[:8], exc)
+        _guard_err("account_purge_stuck")
+        log.error("account purge stuck sub=%s attempts=%d steps=%s forced_delete=%s",
+                  sub[:8], _n, _labels, _forced)
+        try:
+            _AUTH_LIVE_CACHE.pop(sub, None)
+        except Exception:  # noqa: BLE001
+            pass
+        body = ("<h1 style=\"font-size:1.35rem;margin:0 0 14px\">حسابك اتحذف</h1>"
+                "<p>الحساب اتقفل واتشال، ومش هتقدر تدخل بيه تاني.</p>"
+                "<p>فضل عندنا جزء صغير من بياناتك بنشيله من عندنا، ومش محتاج تعمل حاجة. "
+                "لو عايز تتأكد، "
                 "<a href=\"/contact\" style=\"color:#b6a6f2\">كلّمنا</a>.</p>"
-                "<p><a href=\"/account/delete\" style=\"color:#b6a6f2\">جرّب تاني</a></p>")
-        return _acct_page("الحذف ما كملش", body, 500)
+                "<p><a href=\"/\" style=\"color:#b6a6f2\">الصفحة الرئيسية</a></p>")
+        _resp = _acct_page("حسابك اتحذف", body)
+        _resp.delete_cookie(SESSION_COOKIE)
+        _resp.delete_cookie(STATE_COOKIE)
+        return _resp
+    try:
+        _kv_set("acctdel:" + sub, "")
+    except Exception:  # noqa: BLE001 - a stale counter on a deleted account is harmless
+        pass
     total = sum(int(r[2]) for r in rows)
     lines = "".join("<li>%s: %d</li>" % (r[0], int(r[2])) for r in rows)
     log.info("account deleted sub=%s rows=%d steps=%d", sub[:8], total, len(rows))

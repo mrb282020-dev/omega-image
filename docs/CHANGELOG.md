@@ -11,6 +11,34 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.578
+
+Base: the live 3.5.577 bytes (`14a7bc3`).
+
+**The deletion click gate, run for the first time on 3.5.577:** a new throwaway account, created at
+`/signup`, signed in, `/account/delete`, the password typed, «احذف الحساب نهائياً» pressed. No 401 -
+the form fix works, proven by a click. It ended on «الحذف ما كملش»: content was partly removed, one
+of the eight purge steps refused, so the account row was kept by design and the account survived two
+attempts. That page had never been rendered before.
+
+**The failure is now nameable.** Only the count was logged (`failed=3`); the step labels are logged
+now, so the next attempt says which table refused instead of leaving it to guesswork.
+
+**A customer's right to leave no longer depends on our cleanup code.** Keeping the account row until
+every content step succeeds is right - never half-delete someone - but if one step is permanently
+broken the person can never leave, however many times they try, and nobody at our end is told. After
+three recorded attempts the account row is deleted anyway, the customer is told the account is gone
+and that a little data is being removed from our side, the remaining steps are queued under
+`acctcleanup:<sub>` with their labels and the attempt count, and `account_purge_stuck` is raised as
+a guard error plus an error log. Deleting the account is their decision; cleaning our tables is our
+problem, and it is not outsourced to their patience.
+
+**Not claimed:** deletion has still not completed cleanly. The gate for this build is the same click,
+three times, until the account is gone and `/account` stops loading - and if a step still refuses,
+the queue row and the guard error are the record, not a promise.
+
+---
+
 ## 19 December 2026 — 3.5.577
 
 Base: the live 3.5.576 bytes (`9be293c`).

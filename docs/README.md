@@ -21,7 +21,8 @@ to `main` re-pushes the image tag and deploys nothing (see DECISIONS D-014).
 
 ## Read in this order
 
-1. `HANDOFF.md` — the state right now, what is finished, what is not, the next step.
+1. `HANDOFF.md` — the state right now, what is finished, what is not, the next step. **This is the state document.** If you are looking for a `PROJECT_STATE.md`,
+   there is not one: this file is it, and it is kept current a line or two per build (19 Dec 2026).
 2. `KNOWN_ISSUES.md` — what is wrong, by severity. Two entries are money.
 3. `REQUIREMENTS.md` — what the owner asked for, with stable IDs.
 4. `SECURITY.md` — the posture and the two real holes closed today.

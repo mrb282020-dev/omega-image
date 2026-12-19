@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.558"
+VERSION = "3.5.559"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -19332,7 +19332,9 @@ go.onclick=function(){
   fetch('/api/codelab/build',{method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({prompt:p})}).then(function(r){return r.json()}).then(function(d){
     if(!d||!d.ok){go.disabled=false;note.textContent='';
-      show(d&&d.cap?CAP:BUSY);return}
+      /* 3.5.557: a brief with nothing to build from is answered with what it is missing, not
+         with a job that dies. */
+      show(d&&d.question?d.question:(d&&d.cap?CAP:BUSY));return}
     var t0=Date.now();
     (function poll(){
       fetch('/api/codelab/job/'+d.job).then(function(r){return r.json()}).then(function(j){
@@ -19344,6 +19346,8 @@ go.onclick=function(){
           if(safe(j.edit)){out.appendChild(link(j.edit,'عدّل'))}
           if(!safe(j.url)){out.textContent=BUSY}
           return}
+        if(st==='needs_input'){go.disabled=false;note.textContent='';
+          show((j&&j.question)||BUSY);return}
         if(st==='error'){go.disabled=false;note.textContent='';show(BUSY);return}
         if(Date.now()-t0>150000){go.disabled=false;note.textContent='';show(BUSY);return}
         setTimeout(poll,2500);
@@ -23662,6 +23666,14 @@ _BUILD_ASK = _re.compile(
     r"(لي|لى|ليّا|ليا)?\s*(موقع|صفحه|صفحة|لاندنج|متجر|ستور|ويب\s*سايت|تطبيق|ابليكيشن)|"
     r"(موقع|متجر|صفحه|صفحة)\s+(الكتروني|إلكتروني|احترافي|جديد)|"
     r"\b(build|make|create|design)\s+(me\s+)?(a\s+)?(website|web site|site|landing page|store)\b", _re.I)
+# 3.5.557 (Main 19 Dec 09:19): a message asking *how* to build a page is not an order to build
+# one. «قولي 3 خطوات بالترتيب أعمل بيهم صفحة تعريفية لمشروعي» built a page out of the question
+# and handed it over as the answer. The chat answers the question; the builder is for the
+# message that says what the page is for.
+_BUILD_HOW = _re.compile(
+    r"(?:^|\s)(?:ازاي|إزاي|إزاى|كيف|how)\s+(?:أ|ا)?(?:عمل|صمم|بني|بدأ|بدا|"
+    r"start|build|make|create|do)\b|"
+    r"(?:قولي|قولّي|قوللى|اشرحلي|علمني|وريني)\b[^.،]{0,40}(?:خطوات|طريقة)", _re.I)
 
 
 def _is_build_reply(resp) -> bool:
@@ -23682,6 +23694,26 @@ async def _chat_build_reply(msg, request=None):
     try:
         if not _BUILD_ASK.search(str(msg or "")):
             return None
+        if _BUILD_HOW.search(str(msg or "")):
+            return None
+        # 3.5.557: a brief with nothing to build from does not start a build. Measured on 555,
+        # the name-only brief produced a page whose every sentence was invented and handed it
+        # over as done. The answer asks for the missing facts and points at the form that asks
+        # for all of them in one screen.
+        _rdy = _cl_brief_ready(msg)
+        if not _rdy.get("ok"):
+            _base0 = str(_OMEGA_PUBLIC or "").rstrip("/")
+            _en0 = not _re.search(r"[\u0600-\u06FF]", str(msg or ""))
+            logging.getLogger("omega.webchat").info(
+                "chat build asked instead of starting %s missing=%d",
+                _evt("codelab_ask", "CL005"), len(_rdy.get("missing") or []))
+            if _en0:
+                return {"answer": "%s\nYou can also fill the form here: %s/brief"
+                                  % (_rdy.get("question"), _base0),
+                        "sources": [], "tool": "codelab_build_ask"}
+            return {"answer": "%s\nتقدر كمان تملأ الفورم هنا: %s/brief"
+                              % (_rdy.get("question"), _base0),
+                    "sources": [], "tool": "codelab_build_ask"}
         _jid = secrets.token_hex(8)
         # 3.5.554 (Main 19 Dec 08:55): the chat's job was stored with no owner, so
         # _cl_job_readable answered 404 to the visitor on the first poll - the link the chat
@@ -55721,6 +55753,50 @@ _CL_JOBS_MAX = 200
 _CL_JOB_LOCK = threading.Lock()
 
 
+def _cl_job_view(rec) -> dict:
+    """The part of a job a page or a poll may see.
+
+    3.5.557 (Main 19 Dec 09:19): a job record carries the built page's content and the runner's
+    verdict, and none of that belongs in a page's first paint. This is the bounded projection
+    the job page is rendered from and the store keeps.
+    """
+    r = rec if isinstance(rec, dict) else {}
+    v = r.get("verdict") if isinstance(r.get("verdict"), dict) else {}
+    return {"status": str(r.get("status") or ""), "ok": bool(r.get("ok")),
+            "url": str(r.get("url") or ""), "edit": str(r.get("edit") or ""),
+            "error": str(r.get("error") or "")[:160],
+            "question": str(r.get("question") or "")[:400],
+            "missing": [str(x)[:60] for x in (r.get("missing") or [])][:8],
+            "verdict": {"state": str(v.get("state") or ""),
+                        "missing": [str(x)[:60] for x in (v.get("missing") or [])][:8]},
+            "own": str(r.get("own") or ""), "at": r.get("at") or 0,
+            "done_at": r.get("done_at") or 0}
+
+
+def _cl_job_store(jid, rec) -> None:
+    """Mirror the job to the store the built page already uses.
+
+    3.5.557 (Main 19 Dec 09:19): the job map is this instance's memory, so a deploy or a restart
+    between the build and the poll answered 404 to the link the client was handed, and the page
+    went on saying «بيتبني» forever. The mirror is the same record, without the page content.
+    """
+    try:
+        _kv_set("cljob:%s" % str(jid or ""),
+                json.dumps(_cl_job_view(rec), ensure_ascii=False))
+    except Exception:  # noqa: BLE001 - an unmirrored job still serves this instance
+        _guard_err("codelab:job_store")
+
+
+def _cl_job_kv(jid):
+    """The mirrored job, or None. A record with no owner stays the owner's, as in memory."""
+    try:
+        raw = _kv_get("cljob:%s" % str(jid or ""))
+        rec = json.loads(raw) if raw else None
+        return rec if isinstance(rec, dict) else None
+    except Exception:  # noqa: BLE001 - an unreadable mirror is no mirror
+        return None
+
+
 def _cl_job_put(jid, rec):
     try:
         with _CL_JOB_LOCK:
@@ -55729,6 +55805,7 @@ def _cl_job_put(jid, rec):
                 _CL_JOBS.pop(next(iter(_CL_JOBS)))
     except Exception:  # noqa: BLE001 - a job map that errors must not lose the build
         _guard_err("codelab:job_put")
+    _cl_job_store(jid, rec)
 
 
 # --- 3.4.552 (Main 05:04): every client gets a Worker named after them ------------------------
@@ -56278,6 +56355,190 @@ def _cl_brief_has(h: str, t: str, rid: str) -> bool:
     return True
 
 
+# --- 3.5.557 (Main 19 Dec 09:19): a build that cannot succeed does not start ----------------
+# Measured on 3.5.555, on the live site: «اعمل صفحة لمشروع اسمه نور كافيه» built a page and
+# handed it over as done. Its tagline («قهوة وصباحات مليانة نور»), its claims («بنستخدم أحسن
+# حبوب القهوة») and a whole FAQ promising free Wi-Fi and sandwiches were all invented - a
+# promise to the client's own customers that the client never made - and the verdict said ok,
+# because a brief that names nothing gives the check nothing to compare against.
+#
+# The rule is the one the intake form already follows: a page needs a name and at least two
+# facts a page can state (a description, a way to make contact, hours, a place, prices). Below
+# that the product asks for what is missing instead of building. It runs before a model call is
+# spent, and every entry point runs it: the chat, the form, the API, and the worker itself.
+_CL_READY_WORDS = frozenset((
+    "اعمل", "اعملي", "اعمللي", "اعملوا", "صمم", "صممي", "صمملي", "ابني", "ابنلي", "انشئ",
+    "أنشئ", "انشئلي", "جهز", "جهزلي", "عايز", "عاوز", "عايزة", "محتاج", "ممكن", "لو", "سمحت",
+    "موقع", "سايت", "صفحة", "صفحه", "لاندنج", "ويب", "ويبسايت", "متجر", "الكتروني", "إلكتروني",
+    "اونلاين", "أونلاين", "احترافي", "احترافى", "جميل", "مودرن", "عصري", "راقي", "فخم", "بسيط",
+    "حلو", "مشروع", "لمشروع", "اسمه", "اسمها", "اسم", "باسم", "جديد", "جديدة", "لي", "لى", "في",
+    "فى", "على", "عند", "من", "مع", "عشان", "بتاع", "اللي", "ده", "دي", "كمان", "بس", "عايزه",
+    "build", "make", "create", "design", "me", "my", "a", "an", "the", "website", "web", "site",
+    "landing", "page", "store", "shop", "online", "professional", "nice", "new", "for", "called",
+    "named", "name", "is", "please", "want", "need", "and", "with", "of", "to", "it", "i", "im",
+))
+_CL_READY_ASKS = {
+    "اسم النشاط": "اسم النشاط اللي يظهر على الصفحة",
+    "وصف النشاط": "سطرين عن اللي بتقدمه ولمين",
+    "رقم التواصل": "رقم التليفون أو الواتساب",
+    "ساعات العمل": "مواعيد الشغل",
+    "العنوان": "العنوان بالتفصيل",
+    "الأسعار": "الأسعار: اسم كل صنف أو خدمة وسعرها",
+}
+_CL_READY_ASKS_EN = {
+    "اسم النشاط": "the business name",
+    "وصف النشاط": "two lines about what you offer and for whom",
+    "رقم التواصل": "a phone or WhatsApp number",
+    "ساعات العمل": "your opening hours",
+    "العنوان": "your address",
+    "الأسعار": "your prices (item and price)",
+}
+_CL_READY_ORDER = ("اسم النشاط", "وصف النشاط", "رقم التواصل", "ساعات العمل", "العنوان", "الأسعار")
+
+
+def _cl_brief_text(prompt, spec=None) -> str:
+    """The brief's own words. With a spec, only what the client typed into the form."""
+    if isinstance(spec, dict) and spec:
+        parts = []
+        for k in ("name", "desc", "about", "products", "faq", "reviews", "contact", "shipping",
+                  "like_what", "like_url"):
+            v = spec.get(k)
+            if isinstance(v, list):
+                parts.extend(str(x) for x in v if str(x).strip())
+            elif v:
+                parts.append(str(v))
+        return " ".join(" ".join(p.split()) for p in parts if p).strip()
+    return " ".join(str(prompt or "").split())
+
+
+_CL_BRIEF_NAME_RE = _re.compile(
+    r"(?:اسمه|اسمها|اسم المشروع|باسم|اسم|called|named|name is|name:)\s*[\"'«“]?"
+    r"([^،.,\n\"'»”]{2,40})", _re.I)
+
+
+def _cl_brief_name(prompt, spec=None) -> str:
+    """The name the brief states. Never the invented brand a page falls back to."""
+    try:
+        if isinstance(spec, dict):
+            nm = " ".join(str(spec.get("name") or "").split())
+            if nm:
+                return nm[:60]
+    except Exception:  # noqa: BLE001 - an unreadable spec has no name
+        _guard_err("codelab:brief_name")
+    t = " ".join(str(prompt or "").split())
+    _m = _CL_BRIEF_NAME_RE.search(t)
+    if _m:
+        nm = _m.group(1).strip(" -،:\"'«»")
+        nm = _re.split(r"\s+(?:في|فى|على|عند|من|مع|بتاع|for|in|at|on|with)\s+", nm)[0].strip(" -،")
+        nm = " ".join(nm.split())[:40]
+        if len(nm) >= 2 and nm.lower() not in ("a", "my", "the", "our", "website", "site", "page"):
+            return nm
+    return _cl_name_from_brief_phrase(prompt)
+
+
+def _cl_brief_desc(prompt, spec=None) -> str:
+    """What the brief says about the business, with the request and the name taken out."""
+    if isinstance(spec, dict) and spec:
+        for k in ("desc", "about"):
+            v = " ".join(str(spec.get(k) or "").split())
+            if len(v) >= 8:
+                return v[:200]
+        return ""
+    t = _cl_brief_text(prompt)
+    nm = _cl_brief_name(prompt)
+    if nm:
+        t = t.replace(nm, " ")
+    toks = []
+    for w in _re.split(r"[\s،,.!?؛:()«»\-]+", t):
+        w = w.strip()
+        if not w or len(w) < 3:
+            continue
+        if _re.search(r"\d", w):
+            # a phone, a price or an hour is a fact of its own, not a description of the place
+            continue
+        if w.lower() in _CL_READY_WORDS or w in _CL_READY_WORDS:
+            continue
+        toks.append(w)
+    out = " ".join(toks)
+    return out[:200] if len(out) >= 10 else ""
+
+
+def _cl_brief_facts(prompt, spec=None) -> dict:
+    """Which of the facts a sendable page needs the brief actually carries."""
+    t = _cl_brief_text(prompt, spec)
+    low = t.lower()
+    m_phone = _re.search(r"(?:\+?20|0)?1[0-9]{8,9}|0[0-9]{8,9}", t)
+    m_place = _CL_PLACE_RE.search(t)
+    return {"name": _cl_brief_name(prompt, spec),
+            "desc": _cl_brief_desc(prompt, spec),
+            "contact": (m_phone.group(0) if m_phone else ""),
+            "hours": _cl_hours_from_brief(t) or ("1" if _CL_BRIEF_HOURS_RE.search(t) else ""),
+            "place": (m_place.group(0) if m_place else "")
+                     or ("1" if _re.search(r"(?:شارع|ميدان|حي|حى|طريق|كورنيش|عمارة|برج|"
+                                          r"address|street)", low) else ""),
+            "prices": ("1" if (_cl_items_from_brief(t, _cl_unit(t))
+                               or _CL_PRICE_RE.search(t)) else "")}
+
+
+def _cl_brief_gaps(prompt, spec=None) -> list:
+    """The facts the brief does not carry, in the order the form asks for them."""
+    f = _cl_brief_facts(prompt, spec)
+    keys = {"اسم النشاط": "name", "وصف النشاط": "desc", "رقم التواصل": "contact",
+            "ساعات العمل": "hours", "العنوان": "place", "الأسعار": "prices"}
+    return [lab for lab in _CL_READY_ORDER if not f.get(keys[lab])]
+
+
+def _cl_brief_question(gaps, lang="ar") -> str:
+    """The one message that asks for what the brief is missing. No code, no list of rules."""
+    names = [g for g in (gaps or []) if g in _CL_READY_ASKS][:4]
+    if not names:
+        return ""
+    if lang == "en":
+        return ("I'll build the page. I need: %s. Send them in one message and I'll build it."
+                % ", ".join(_CL_READY_ASKS_EN[n] for n in names))
+    return ("عايز أعمل الصفحة، ومحتاج منك: %s. ابعتها لي في رسالة واحدة وأنا أعملها على طول."
+            % "، ".join(_CL_READY_ASKS[n] for n in names))
+
+
+def _cl_brief_ready(prompt, spec=None) -> dict:
+    """May a build start from this brief, and if not, what does it ask for?
+
+    ok is true only when the brief carries a name and at least two facts a page can state. A
+    page with a name and nothing else is the page that was invented on 3.5.555.
+    """
+    gaps = _cl_brief_gaps(prompt, spec)
+    have = len([g for g in _CL_READY_ORDER if g not in gaps and g != "اسم النشاط"])
+    ok = ("اسم النشاط" not in gaps) and have >= 2
+    lang = "en" if not _re.search(r"[؀-ۿ]", _cl_brief_text(prompt, spec)) else "ar"
+    return {"ok": bool(ok), "missing": gaps, "have": have,
+            "name": _cl_brief_name(prompt, spec),
+            "question": "" if ok else _cl_brief_question(gaps, lang)}
+
+
+def _cl_visitor_cookie(request, resp, cid=""):
+    """3.5.557 (Main 19 Dec 09:19): the build hands the browser the id it just used.
+
+    /api/codelab/build and /api/codelab/brief are public and record their job under the visitor
+    id, but the middleware mints that cookie for a short list of paths and neither route is on
+    it - so the job was written under an id the browser never took away, and the link the client
+    was handed answered 404 in the same tab that asked for it. The route mints it here rather
+    than widening the middleware's list: the identity is the one this handler just recorded, and
+    nothing else about the session changes.
+    """
+    try:
+        sid = str(cid or "")
+        if not sid.startswith("anon:"):
+            return resp
+        sid = sid[len("anon:"):].strip()
+        if not sid:
+            return resp
+        resp.set_cookie(_ANON_COOKIE, _anon_sign(sid), max_age=int(VISITOR_COOKIE_MAXAGE),
+                        httponly=True, samesite="lax", secure=True)
+    except Exception:  # noqa: BLE001 - a missing cookie never fails a build
+        _guard_err("codelab:visitor_cookie")
+    return resp
+
+
 def _cl_brief_verdict(html, prompt="", spec=None) -> dict:
     """Each requirement the brief names, checked on the page, in one of three states."""
     try:
@@ -56549,6 +56810,18 @@ def _cl_build_page(prompt, spec=None, cid=""):
 
     A brief spec, when there is one, is the client's own answers: they land on the page
     exactly as written, and a field left empty stays empty."""
+    # 3.5.557: measured before a model call is spent, and again here so no caller can start a
+    # build from a brief the product would have asked about.
+    _rdy = _cl_brief_ready(prompt, spec)
+    if not _rdy.get("ok"):
+        logging.getLogger("omega.codelab").info(
+            "build asked before it started: missing=%d %s",
+            len(_rdy.get("missing") or []), _evt("codelab_ask", "CL005"))
+        return {"ok": False, "error": "brief_incomplete", "question": _rdy.get("question"),
+                "missing": _rdy.get("missing"), "needs_input": _rdy.get("missing"),
+                "verdict": {"ok": False, "state": "needs_input", "counts": {},
+                            "missing": _rdy.get("missing"),
+                            "needs_input": _rdy.get("missing"), "findings": []}}
     content = {}
     _lang = _cl_page_lang(prompt)
     _sys = _CL_CONTENT_SYSTEM + "\n" + _CL_LANG_LINE.get(_lang, "")
@@ -57158,7 +57431,11 @@ _CL_BRIEF_HTML = r"""<!doctype html>
         if(!r.ok){say('البناء مش متاح دلوقتي، جرّب تاني.',true);return null}
         return r.json();
       })
-      .then(function(j){if(j&&j.page){location.href=j.page}})
+      .then(function(j){
+        if(j&&j.page){location.href=j.page;return}
+        /* 3.5.557: the form's answers go through the same gate as a chat brief. */
+        if(j&&j.question){say(j.question,false)}
+      })
       .catch(function(){say('البناء مش متاح دلوقتي، جرّب تاني.',true)})
       .then(function(){btn.disabled=false});
   });
@@ -57192,6 +57469,18 @@ async def _codelab_brief(request: Request):
     spec = _cl_spec_clean(body)
     if not spec:
         return JSONResponse({"ok": False, "error": "no_fields"}, status_code=422)
+    # 3.5.557: the form's answers go through the same gate as a chat brief. A spec with a name
+    # and nothing else used to start a build that ended in no_content, or in a page whose every
+    # sentence the model invented.
+    _rdy = _cl_brief_ready(_cl_spec_prompt(spec), spec)
+    if not _rdy.get("ok"):
+        _sid_v = _anon_sid_of(request) if _guest else ""
+        return _cl_visitor_cookie(
+            request, JSONResponse({"ok": False, "status": "needs_input",
+                                   "question": _rdy.get("question"),
+                                   "missing": _rdy.get("missing"), "retry": "/brief"},
+                                  status_code=202),
+            ("anon:" + _sid_v) if _sid_v else "")
     sid = secrets.token_hex(8)
     if not _cl_spec_put(sid, spec):
         return JSONResponse({"ok": False, "error": "store_unavailable"}, status_code=503)
@@ -57211,8 +57500,9 @@ async def _codelab_brief(request: Request):
         return JSONResponse({"ok": False, "error": "queue_unavailable"}, status_code=503)
     if _guest and not _bearer_is_probe(request):
         _anon_charge(_anon_sid_of(request))
-    return JSONResponse({"ok": True, "status": "building", "job": jid, "spec_id": sid,
-                         "page": "/api/codelab/job/%s" % jid}, status_code=202)
+    return _cl_visitor_cookie(
+        request, JSONResponse({"ok": True, "status": "building", "job": jid, "spec_id": sid,
+                               "page": "/api/codelab/job/%s" % jid}, status_code=202), _bcid)
 
 
 @app.post("/api/codelab/build")
@@ -57234,6 +57524,18 @@ async def _codelab_build(request: Request):
     prompt = str((body or {}).get("prompt") or "").strip()[:800]
     if len(prompt) < 8:
         return JSONResponse({"ok": False, "error": "prompt_too_short"}, status_code=422)
+    # 3.5.557: a brief with nothing to build from is answered, not queued. The job this route
+    # used to start ended in no_content with a link that said «بيتبني» - or, with the model
+    # legs up, in a page whose facts nobody supplied.
+    _rdy = _cl_brief_ready(prompt)
+    if not _rdy.get("ok"):
+        _sid_v = _anon_sid_of(request) if _guest else ""
+        return _cl_visitor_cookie(
+            request, JSONResponse({"ok": False, "status": "needs_input",
+                                   "question": _rdy.get("question"),
+                                   "missing": _rdy.get("missing"), "retry": "/brief"},
+                                  status_code=202),
+            ("anon:" + _sid_v) if _sid_v else "")
     jid = secrets.token_hex(8)
     try:
         _bsub = str((_read_session(request) or {}).get("sub") or (_read_session(request) or {}).get("email") or "")
@@ -57250,8 +57552,9 @@ async def _codelab_build(request: Request):
         return JSONResponse({"ok": False, "error": "queue_unavailable"}, status_code=503)
     if _guest and not _bearer_is_probe(request):
         _anon_charge(_anon_sid_of(request))
-    return JSONResponse({"ok": True, "status": "building", "job": jid,
-                         "poll": "/api/codelab/job/%s" % jid}, status_code=202)
+    return _cl_visitor_cookie(
+        request, JSONResponse({"ok": True, "status": "building", "job": jid,
+                               "poll": "/api/codelab/job/%s" % jid}, status_code=202), _bcid)
 
 
 _CL_JOB_HTML = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
@@ -57266,36 +57569,55 @@ a.edit{background:#fff;color:#0f766e;border:1px solid #0f766e;margin-inline-star
 <body><main><h1 id="t">بيتبني…</h1><p id="m">اللينك ده بيوريك الموقع أول ما يخلص.</p>
 <div id="l"></div></main>
 <script>
-var J="__JID__",T=document.getElementById('t'),M=document.getElementById('m'),L=document.getElementById('l');
+var J="__JID__",S=__JSTATE__,T=document.getElementById('t'),M=document.getElementById('m'),L=document.getElementById('l');
 var BUSY='مقدرتش أطلع الموقع دلوقتي، جرّب تاني بعد شوية.',
-Q='عايز أعمل الصفحة. ابعتلي الأسعار وساعات العمل والعنوان وأنا أعملها.',t0=Date.now();
+Q='عايز أعمل الصفحة. ابعتلي الأسعار وساعات العمل والعنوان وأنا أعملها.',
+GONE='مش لاقي البناء ده. اللينك بيخص البناء اللي اتعمل في المتصفح اللي طلبه، وبينتهي لو السيرفر اتعمله تحديث.',
+t0=Date.now(),shown=false;
 function safe(u){return typeof u==='string'&&u.indexOf('/build/')===0&&u.indexOf('//')<0&&!/\s/.test(u)}
 function go(href,label,cls){var a=document.createElement('a');a.href=href;a.textContent=label;
 if(cls){a.className=cls}L.appendChild(a)}
-(function poll(){
-fetch('/api/codelab/job/'+J+'?fmt=json').then(function(r){return r.json()}).then(function(j){
+function again(){go('/brief','ابدأ صفحة جديدة');go('/chat','اسأل في المحادثة','edit')}
+function show(j){
+if(shown){return true}
 var st=(j&&j.status)||'';
 if(st==='done'){var v=j.verdict||{};var miss=(v.missing||[]).slice(0,6);
-/* 3.5.214 (Main 19:21): a page that is missing something the client asked for was reported to
-   him as «الصفحة جاهزة» and nothing else. The verdict is measured on the page itself, so the
-   page says it in Arabic, in the client's words, before he sends the link to anyone. */
+/* 3.5.214: a page that is missing something the client asked for says so, in Arabic, before he
+   sends the link to anyone. */
 if(v.state==='partial'&&miss.length){T.textContent='الصفحة جاهزة، بس ناقصها: '+miss.join('، ');
 M.textContent='الحاجات دي انت طلبتها ومش ظاهرة على الصفحة، شوفها قبل ما تبعتها لأي حد.';}
 else if(v.state==='partial'){T.textContent='الصفحة جاهزة، بس محتاجة مراجعة';
 M.textContent='في حاجة على الصفحة مش مظبوطة، والأحسن تشوفها قبل ما تبعتها.';}
 else{T.textContent='الصفحة جاهزة';M.textContent='';}
 if(safe(j.url)){go(j.url,'افتح الصفحة')}if(safe(j.edit)){go(j.edit,'عدّل','edit')}
-if(!safe(j.url)){T.textContent=BUSY}return}
-/* 3.5.533 (Main 17 Dec 13:27): the question the build is asking, in the server's own words.
-   No red line, no "error": the client is being asked for the one thing the page cannot invent. */
+if(!safe(j.url)){T.textContent=BUSY}
+shown=true;return true}
+/* 3.5.533: the question the build is asking, in the server's own words. */
 if(st==='needs_input'){var q=String((j&&j.question)||'').trim();
 T.textContent=q||'محتاج أعرف حاجة قبل ما أكمل الصفحة.';
-M.textContent='اكتبها في الرسالة اللي بعدها وأنا هكمّل الصفحة على طول.';
-if(!safe(j.url)){return}}
+M.textContent='كمّل التفاصيل من الفورم وأنا هكمّل الصفحة على طول.';
+again();shown=true;return true}
+/* 3.5.557 (Main 19 Dec 09:19): a build that failed says so, with the reason and a way back.
+   The page used to read «بيتبني» until the tab was closed, which is the same lie as a save
+   that answers ok and writes nothing. */
 if(st==='error'){var e=String((j&&(j.error||j.reason))||'');
-T.textContent=(e==='no_content')?Q:BUSY;M.textContent='';return}
-if(Date.now()-t0>180000){T.textContent=BUSY;return}
-setTimeout(poll,2500)}).catch(function(){T.textContent=BUSY});})();
+T.textContent=(e==='no_content')?Q:BUSY;
+M.textContent=(e==='no_content')?'':'الصفحة ما اتعملتش. جرّب تاني، أو ابدأ بتفاصيل أوضح.';
+again();shown=true;return true}
+return false}
+/* 3.5.557: the page is painted with the job's real state before it polls, so the first thing a
+   client reads is true even when the first poll cannot read the job. */
+show(S);
+(function poll(){
+fetch('/api/codelab/job/'+J+'?fmt=json').then(function(r){
+if(r.status===404){T.textContent=GONE;M.textContent='';shown=true;again();return null}
+return r.json()}).then(function(j){
+if(!j){return}
+if(show(j)){return}
+if(Date.now()-t0>180000){T.textContent=BUSY;M.textContent='';shown=true;again();return}
+setTimeout(poll,2500)}).catch(function(){
+if(Date.now()-t0>30000){T.textContent=BUSY;M.textContent='';shown=true;again();return}
+setTimeout(poll,2500)});})();
 </script></body></html>"""
 
 
@@ -57332,6 +57654,11 @@ def _codelab_job(jid, request: Request, fmt: str = ""):
     except Exception:  # noqa: BLE001
         j = None
     if not j:
+        # 3.5.557 (Main 19 Dec 09:19): the job map is this instance's memory, so a deploy or a
+        # restart between the build and the poll answered 404 to the link the client was handed
+        # and the page went on saying «بيتبني» forever. The mirror is the same record.
+        j = _cl_job_kv(m.group(1))
+    if not j:
         return JSONResponse({"error": "not_found"}, status_code=404)
     # 3.5.505: the id is not the credential. Owner, or the identity that created the job.
     try:
@@ -57359,7 +57686,11 @@ def _codelab_job(jid, request: Request, fmt: str = ""):
     try:
         _acc = str(request.headers.get("accept") or "")
         if fmt != "json" and "text/html" in _acc:
-            return HTMLResponse(_CL_JOB_HTML.replace("__JID__", m.group(1)))
+            # 3.5.557: the page is rendered from the job's real state, so a client opening the
+            # link reads what is true before the first poll comes back.
+            _st = json.dumps(_cl_job_view(j), ensure_ascii=False).replace("</", "<\\/")
+            return HTMLResponse(_CL_JOB_HTML.replace("__JID__", m.group(1))
+                                .replace("__JSTATE__", _st))
     except Exception:  # noqa: BLE001 - the JSON answer is always available
         pass
     # 3.4.550: the runner's verdict arrives after the page is done, so the poll carries it when

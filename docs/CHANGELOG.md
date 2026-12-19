@@ -11,6 +11,46 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.579
+
+Base: the live 3.5.578 bytes (`b4643de`).
+
+**Twenty-one store calls were still blocking the event loop.** `_in_exec()` exists for exactly
+this - it runs a synchronous store call in a worker thread with the turn context copied - and 21
+call sites inside async handlers had been missed, including the chat path. Under ten concurrent
+clients on 3.5.578 every route slowed four to six times, **and the static route with no database on
+its path was the slowest of the three**: `/privacy` p50 0.294 / p95 0.800 / max 0.903, `/health` p50
+0.207, `/ready` p50 0.201, against 0.053-0.070 measured sequentially. A page that touches no store
+cannot lose a quarter second to one; the loop had stopped. All 21 sites now go through `_in_exec`,
+and the same script - ten clients, forty seconds, `/privacy` as the control - is the gate.
+
+**The retry loop that hid itself.** `_neon_sql` retried the store call (`for _attempt in (1, 2)`),
+each attempt a full HTTPS round trip - so a stalled store cost twice the per-attempt ceiling, which
+is where a ten-second stall came from with no ten-second constant anywhere to explain it. Worse, the
+timing was taken once at the end, so a doubled stall was logged as a single slow statement and the
+retry was invisible: the symptom was measurable from outside and unexplainable from inside. Now each
+attempt is timed and named in the log, a retry that succeeds says so, and the budget belongs to the
+call rather than to each attempt - `_NEON_TOTAL_WAIT = 5.0`, with the socket ceiling set to what is
+left of it. A caller that has already waited is better served by a fast "unknown" than by another
+full wait.
+
+**The alert record is a receipt now.** `_auth_send_mail` already returned the provider's own
+`message_id` for Brevo; the guard order never kept it. It is written as `last_alert_message_id` when
+a send succeeds, so the next question - did it deliver, to which address, when - has an answer that
+is not our own assertion.
+
+**Docs brought current, and kept current from here.** `HANDOFF.md` is the state document and says
+so from its first line; `docs/README.md` now points at it, because a session that went looking for a
+`PROJECT_STATE.md` concluded there was none. `REQUIREMENTS.md`'s glance section is dated against
+3.5.578 with a measurement behind every line. From this build on the docs get a line or two per
+build, the way the changelog does.
+
+**Not claimed:** the freeze is measured before, not after. If `/privacy` p95 has not come back near
+its sequential band on the next run of the same script, this build did not fix it and the changelog
+will say so.
+
+---
+
 ## 19 December 2026 — 3.5.578
 
 Base: the live 3.5.577 bytes (`14a7bc3`).

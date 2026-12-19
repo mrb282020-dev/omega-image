@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.578"
+VERSION = "3.5.579"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8678,16 +8678,16 @@ async def selftest_would_answer(request: Request):
         out["per_client_cap"] = _tier_calls_cap(_t)
         out["paid"] = out["per_client_cap"] is None
         day = _tool_day()
-        c = _neon_sql("SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
+        c = await _in_exec(_neon_sql, "SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
                       "WHERE client_id=$1 AND day=$2::date", [cid, day])
         if c is not None:
             out["per_client_used"] = int(((c.get("rows") or [{}])[0]).get("n") or 0)
         if str(cid).startswith("anon:"):
-            ga = _neon_sql("SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
+            ga = await _in_exec(_neon_sql, "SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
                            "WHERE day=$1::date AND client_id LIKE 'anon:%'", [day])
             if ga is not None:
                 out["anon_used"] = int(((ga.get("rows") or [{}])[0]).get("n") or 0)
-        g = _neon_sql("SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
+        g = await _in_exec(_neon_sql, "SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
                       "WHERE day=$1::date AND client_id <> $2", [day, INTERNAL_CID])
         _gl = int(((g.get("rows") or [{}])[0]).get("n") or 0) if g is not None else 0
         out["global_used_live"] = _gl
@@ -36638,6 +36638,11 @@ _NEON_CYCLE = threading.Lock()
 # unbounded acquire means a stalled store parks every worker behind it with no way to say so.
 # 2.0s is well under that ceiling: a waiter gives up long before the holder's socket would.
 _NEON_LOCK_WAIT = 2.0
+# 3.5.579 (Main 14:34): the retry loop below pays the whole round trip twice, so a stalled store
+# cost 2x the per-attempt ceiling - measured from outside as a ten-second stall with no constant
+# anywhere to explain it. The budget is now for the CALL, not for each attempt: a caller that has
+# already waited most of it is better served by a fast "unknown" than by another full wait.
+_NEON_TOTAL_WAIT = 5.0
 
 
 class _StoreBusy(RuntimeError):
@@ -36843,8 +36848,22 @@ def _neon_sql(query: str, params=None):
         # handshake for every statement. A read to the cross-region Neon endpoint measured about
         # 1.5s and most of that was the handshake; the socket is dropped only when it fails.
         _conn = _neon_conn(host)
+        _budget_end = _q0 + _NEON_TOTAL_WAIT
         for _attempt in (1, 2):
+            _a0 = _time.time()
+            _left = _budget_end - _a0
+            if _left <= 0.2:
+                # Nothing left to spend: say so instead of paying another full round trip.
+                logging.getLogger("omega.mem").warning(
+                    "store budget spent kind=%s attempt=%d elapsed_ms=%d",
+                    _kind, _attempt, int((_a0 - _q0) * 1000.0))
+                raise _StoreBusy("call budget spent after attempt %d" % (_attempt - 1))
             try:
+                try:
+                    # The socket ceiling is what is LEFT of the call budget, not a fresh 12s.
+                    _conn.timeout = max(0.2, min(12.0, _left))
+                except Exception as _texc:  # noqa: BLE001 - a socket without a new timeout is
+                    logging.getLogger("omega.mem").info("store timeout set skipped %r", _texc)
                 # 3.5.492: request, response and read all inside one lock, so a socket is
                 # never handed back with an unread body and two statements never share a
                 # cycle. _resp.read() is inside the lock on purpose: it drains the body.
@@ -36865,12 +36884,25 @@ def _neon_sql(query: str, params=None):
                 _KV["err"] = ""
                 _KV["mode"] = "neon-http-keepalive"
                 _store_time(_kind, (_time.time() - _q0) * 1000.0, True)
+                if _attempt > 1:
+                    logging.getLogger("omega.mem").warning(
+                        "store retry succeeded kind=%s attempt=%d attempt_ms=%d total_ms=%d",
+                        _kind, _attempt, int((_time.time() - _a0) * 1000.0),
+                        int((_time.time() - _q0) * 1000.0))
                 return json.loads(_raw.decode("utf-8"))
             except _StoreBusy:
                 # never drop the shared connection here: another thread is mid-cycle on it
                 raise
-            except Exception:
+            except Exception as _aexc:
                 _neon_drop(host, _conn)
+                # 3.5.579 (Main 14:34): the retry was invisible - one _store_time at the end
+                # logged a doubled stall as a single slow statement, which is why this sat
+                # unseen while the symptom was measured from outside. Each attempt is timed and
+                # named now.
+                logging.getLogger("omega.mem").warning(
+                    "store attempt failed kind=%s attempt=%d attempt_ms=%d total_ms=%d err=%r",
+                    _kind, _attempt, int((_time.time() - _a0) * 1000.0),
+                    int((_time.time() - _q0) * 1000.0), repr(_aexc)[:120])
                 if _attempt == 2:
                     raise
                 _conn = _neon_conn(host)
@@ -42172,7 +42204,7 @@ async def _webchat_impl_inner(request: Request):
             # The promise is the whole session, history included: the next message must not
             # answer from the conversation the client asked us to forget.
             if _n_del >= 0:
-                _hist_gone = _neon_sql("DELETE FROM omega_kv WHERE k = $1 RETURNING k",
+                _hist_gone = await _in_exec(_neon_sql, "DELETE FROM omega_kv WHERE k = $1 RETURNING k",
                                        [_HIST_KEY + _cid_d[:80]])
                 _n_del += len((_hist_gone or {}).get("rows") or [])
                 _n_fb = _feedback_sweep(_cid_d)
@@ -48417,11 +48449,11 @@ async def selftest_tools_admin(request: Request, sub: str = "selftest", usage: i
         return {"error": "store_unreachable", "detail": _TOOL_READY.get("err")}
     out = {}
     if reset:
-        r = _neon_sql("DELETE FROM omega_tool_usage WHERE client_id=$1 AND day=$2::date "
+        r = await _in_exec(_neon_sql, "DELETE FROM omega_tool_usage WHERE client_id=$1 AND day=$2::date "
                       "RETURNING tool", [str(sub)[:120], _tool_day()])
         out["reset_rows"] = len((r or {}).get("rows") or [])
     if bump:
-        _neon_sql("INSERT INTO omega_tool_usage(client_id,day,tool,calls) VALUES($1,$2::date,$3,$4) "
+        await _in_exec(_neon_sql, "INSERT INTO omega_tool_usage(client_id,day,tool,calls) VALUES($1,$2::date,$3,$4) "
                   "ON CONFLICT (client_id,day,tool) DO UPDATE SET calls=$4",
                   [str(sub)[:120], _tool_day(), str(bump)[:20], max(1, int(n))])
         out["bumped"] = {bump: max(1, int(n))}
@@ -48433,11 +48465,11 @@ async def selftest_tools_admin(request: Request, sub: str = "selftest", usage: i
                      "global": _TOOL_DAILY_GLOBAL}
     out["kills"] = {t: _tool_flag("kill:" + t) for t in ("jobs", "agent", "secret", "google", "all")}
     if reset_model:
-        r = _neon_sql("DELETE FROM omega_model_usage WHERE client_id=$1 AND day=$2::date RETURNING provider",
+        r = await _in_exec(_neon_sql, "DELETE FROM omega_model_usage WHERE client_id=$1 AND day=$2::date RETURNING provider",
                       [str(sub)[:120], _tool_day()])
         out["model_reset_rows"] = len((r or {}).get("rows") or [])
     if bump_model:
-        _neon_sql("INSERT INTO omega_model_usage(client_id,day,provider,calls) VALUES($1,$2::date,'bump',$3) "
+        await _in_exec(_neon_sql, "INSERT INTO omega_model_usage(client_id,day,provider,calls) VALUES($1,$2::date,'bump',$3) "
                   "ON CONFLICT (client_id,day,provider) DO UPDATE SET calls=$3",
                   [str(sub)[:120], _tool_day(), max(1, int(bump_model))])
         out["model_bumped"] = max(1, int(bump_model))
@@ -48448,7 +48480,7 @@ async def selftest_tools_admin(request: Request, sub: str = "selftest", usage: i
     if model:
         out["model"] = _model_counts(sub)
     if usage:
-        r = _neon_sql("SELECT client_id, tool, calls FROM omega_tool_usage WHERE day=$1::date "
+        r = await _in_exec(_neon_sql, "SELECT client_id, tool, calls FROM omega_tool_usage WHERE day=$1::date "
                       "ORDER BY calls DESC LIMIT 100", [_tool_day()])
         out["rows"] = [{ "client": hashlib.sha256(str(x.get("client_id") or "").encode()).hexdigest()[:10],
                          "tool": x.get("tool"), "calls": x.get("calls")} for x in (r or {}).get("rows") or []]
@@ -48508,13 +48540,13 @@ async def selftest_memory(request: Request, sub: str = "selftest", text: str = "
     if not _mem_ddl():
         return {"error": "store_unreachable", "detail": _MEM_READY.get("err")}
     if clear:
-        r = _neon_sql("DELETE FROM omega_memory WHERE client_id=$1 RETURNING key", [str(sub)[:120]])
+        r = await _in_exec(_neon_sql, "DELETE FROM omega_memory WHERE client_id=$1 RETURNING key", [str(sub)[:120]])
         out["cleared"] = len((r or {}).get("rows") or [])
     if text:
         facts = _mem_extract(text)
         out["extracted"] = facts
         out["saved"] = _mem_save(sub, facts, source="selftest")
-    r = _neon_sql("SELECT key, value, source, updated FROM omega_memory WHERE client_id=$1 "
+    r = await _in_exec(_neon_sql, "SELECT key, value, source, updated FROM omega_memory WHERE client_id=$1 "
                   "ORDER BY updated DESC LIMIT 50", [str(sub)[:120]])
     if r is None:
         return {"error": "store_unreachable"}
@@ -62636,7 +62668,7 @@ async def selftest_auth_user(request: Request):
         uid = str(row.get("id") or "")
         age = None
         try:
-            rep = _neon_sql("SELECT extract(epoch from (now() - created_at)) AS age"
+            rep = await _in_exec(_neon_sql, "SELECT extract(epoch from (now() - created_at)) AS age"
                             " FROM omega_auth_users WHERE id = $1::text", [uid])
             rows = (rep or {}).get("rows") or []
             age = float(rows[0]["age"]) if rows else None
@@ -62674,7 +62706,7 @@ async def selftest_auth_grandfather(request: Request):
     if str(body.get("confirm") or "") != "grandfather":
         return JSONResponse({"ok": False, "error": "confirm_required"}, status_code=400)
     try:
-        rep = _neon_sql("UPDATE omega_auth_users SET email_verified = true"
+        rep = await _in_exec(_neon_sql, "UPDATE omega_auth_users SET email_verified = true"
                         " WHERE NOT email_verified RETURNING left(id, 11) AS id")
         rows = (rep or {}).get("rows") or []
         # 3.5.551: marking every account verified is the loudest thing this tree can do.
@@ -63672,6 +63704,16 @@ def _guard_notify(client_id, chat_id, text):
             # record that says "email:ok" for that is the same defect as a green build with the
             # wrong version: it reports success for something that did not happen, and the shop
             # owner learns his page changed from a customer instead of from us.
+            # 3.5.579 (Main 14:18): keep the provider's own message id, so the record is a
+            # receipt and not our word. Without it, "the provider accepted" is an assertion and
+            # the next question - did it deliver, to which address, when - has no answer.
+            try:
+                _mid = str((_r or {}).get("message_id") or ((_r or {}).get("id")) or "")[:120]
+            except Exception as _mexc:  # noqa: BLE001 - a missing id never fails an alert
+                _mid = ""
+                logging.getLogger("omega.guard").info("alert id read failed %r", _mexc)
+            if _mid:
+                _o["last_alert_message_id"] = _mid
             _prov = str((_r or {}).get("provider") or "").strip().lower()
             if not (_r or {}).get("ok"):
                 _sent = "email:%s" % (str((_r or {}).get("error") or "failed")[:40])
@@ -63733,7 +63775,7 @@ async def api_guard_orders(request: Request):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     out = []
     try:
-        rep = _neon_sql("SELECT k, v FROM omega_kv WHERE k LIKE 'gd:%' LIMIT 300")
+        rep = await _in_exec(_neon_sql, "SELECT k, v FROM omega_kv WHERE k LIKE 'gd:%' LIMIT 300")
         for r in ((rep or {}).get("rows") or []):
             try:
                 out.append(json.loads(str(r.get("v") or "{}")))
@@ -63760,7 +63802,7 @@ async def owner_support_close(request: Request):
         try:
             if str(form.get("action") or "") == "delete":
                 # 3.5.476 (Main 09:06): a test record can be removed, not only marked done.
-                _neon_sql("DELETE FROM omega_kv WHERE k=$1", ["sup:" + sid])
+                await _in_exec(_neon_sql, "DELETE FROM omega_kv WHERE k=$1", ["sup:" + sid])
             else:
                 raw = _kv_get("sup:" + sid)
                 if raw:
@@ -63826,7 +63868,7 @@ async def owner_panel(request: Request):
     plans = []
     rev = {"pro": 0, "business": 0, "grace": 0, "expired": 0}
     try:
-        rep = _neon_sql("SELECT count(*) AS n,"
+        rep = await _in_exec(_neon_sql, "SELECT count(*) AS n,"
                         " count(*) FILTER (WHERE email_verified) AS v,"
                         " count(*) FILTER (WHERE google_sub IS NOT NULL) AS g"
                         " FROM omega_auth_users")
@@ -63837,7 +63879,7 @@ async def owner_panel(request: Request):
     except Exception:  # noqa: BLE001 - a panel must render even when one query fails
         pass
     try:
-        rep = _neon_sql("SELECT k, v FROM omega_kv WHERE k LIKE 'tier:%' LIMIT 500")
+        rep = await _in_exec(_neon_sql, "SELECT k, v FROM omega_kv WHERE k LIKE 'tier:%' LIMIT 500")
         for r in ((rep or {}).get("rows") or []):
             try:
                 d = json.loads(str(r.get("v") or "{}"))
@@ -63963,7 +64005,7 @@ async def selftest_clients(request: Request):
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     out = {"ok": True, "version": VERSION}
     try:
-        rep = _neon_sql("SELECT count(*) AS n,"
+        rep = await _in_exec(_neon_sql, "SELECT count(*) AS n,"
                         " count(*) FILTER (WHERE email_verified) AS v,"
                         " count(*) FILTER (WHERE google_sub IS NOT NULL) AS g"
                         " FROM omega_auth_users")
@@ -63977,7 +64019,7 @@ async def selftest_clients(request: Request):
     # ours vs strangers, by address shape: the owner's two addresses and any disposable or
     # .invalid domain are ours; anything else is a real person.
     try:
-        rep = _neon_sql("SELECT email_lc, email_verified, created_at::text AS created"
+        rep = await _in_exec(_neon_sql, "SELECT email_lc, email_verified, created_at::text AS created"
                         " FROM omega_auth_users ORDER BY created_at LIMIT 200")
         ours = strangers = 0
         stranger_rows = []
@@ -63998,13 +64040,13 @@ async def selftest_clients(request: Request):
         out["split_error"] = type(exc).__name__
     # activity: the audit table the base app writes chat turns to, if it is there
     try:
-        rep = _neon_sql("SELECT table_name FROM information_schema.tables"
+        rep = await _in_exec(_neon_sql, "SELECT table_name FROM information_schema.tables"
                         " WHERE table_schema='public' AND table_name ILIKE '%audit%' LIMIT 5")
         tabs = [str(r.get("table_name")) for r in ((rep or {}).get("rows") or [])]
         out["audit_tables"] = tabs
         if tabs:
             t = tabs[0]
-            rep = _neon_sql('SELECT count(*) AS n, count(DISTINCT user_id) AS users,'
+            rep = await _in_exec(_neon_sql, 'SELECT count(*) AS n, count(DISTINCT user_id) AS users,'
                             ' count(DISTINCT (user_id, date_trunc(\'day\', created_at))) AS user_days'
                             ' FROM ' + t)
             rows = (rep or {}).get("rows") or []

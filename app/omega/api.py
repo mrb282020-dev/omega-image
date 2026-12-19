@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.566"
+VERSION = "3.5.567"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -487,6 +487,7 @@ _PUBLIC_EXACT = ("/login", "/contact", "/plans", "/health", "/ready", "/api/me",
                  # 3.5.566: the guard order page is read by a stranger who has not signed in. The
                  # confirm and the list are gated by _admin_ok and answer 404 without the key.
                  "/api/guard/order", "/api/guard/confirm", "/api/guard/orders",
+                 "/api/guard/cancel",
                  # 3.5.306 (Main 19:58): the passive check is the free door - three scans a day
                  # for a visitor with no account, which is the point of it.
                  "/security", "/api/security/scan",
@@ -858,6 +859,7 @@ _ROUTE_DECL = {
     ("POST", "/api/guard/order"): ("public", 5),
     ("POST", "/api/guard/confirm"): ("public", 20),
     ("GET", "/api/guard/orders"): ("public", 20),
+    ("POST", "/api/guard/cancel"): ("public", 20),
     ("POST", "/api/task"): ("session", 120),
     ("POST", "/api/tools/kill"): ("public", 30),
     ("POST", "/api/tools/{tid}"): ("public", 30),
@@ -2553,7 +2555,10 @@ def _gh_publish_check(repo: str = "") -> dict:
 # refusals; five publishes an hour per account, counted per account and not per site; the repo is
 # omega-<slug>-<date> with the slug taken from the page's own title, so two clients never collide;
 # the button publishes the page the client is looking at and shows the URL with a copy control.
-_PUB_TIERS = ("business", "pro", "owner")
+# 3.5.567 (Main 11:55): publishing is free for a signed-in account. It used to need a paid tier,
+# and his customers have no cards - a paid gate on publishing means nobody publishes. The account
+# is what gates it, and the hourly rate below is what keeps it from being a free host.
+_PUB_TIERS = ("free", "business", "pro", "owner")
 _PUB_PER_HOUR = 5
 _PUB_PLAN_LINE = "النشر من برو. اطلع لبرو من صفحة الخطط وانشر صفحتك."
 _PUB_RATE_LINE = "وصلت لخمس نشرات في الساعة. جرّب بعد شوية."
@@ -2664,12 +2669,42 @@ def _cl_page_may_publish(request, tok: str, cid: str) -> bool:
     own = _cl_page_owner(tok)
     if not own:
         return False
+    if own.startswith("anon:"):
+        # 3.5.567 (Main 11:55): build without an account, publish after a free one. The claim is
+        # the signed visitor cookie the build was made under. A second browser carries a different
+        # id, and a forged signature fails `_anon_verify`, so a page cannot be claimed by guessing
+        # one - the id is HMAC-signed with the session secret and never travels in a URL.
+        try:
+            _vid = _anon_sid_of(request)
+        except Exception:  # noqa: BLE001 - no readable cookie, no claim
+            _vid = ""
+        return bool(_vid) and own == ("anon:" + _vid)
     try:
         _s = _read_session(request) or {}
         _me = str(_s.get("sub") or _s.get("email") or "")[:120]
     except Exception:  # noqa: BLE001
         _me = ""
     return bool(_me) and own in (_me, str(cid))
+
+
+def _cl_page_adopt(tok: str, cid: str) -> bool:
+    """Re-home an anonymous page to the account that just published it.
+
+    The claim is only needed once: after this the page has a real owner, and the next publish goes
+    down the ordinary path.
+    """
+    try:
+        own = _cl_page_owner(tok)
+        if not own.startswith("anon:") or not cid:
+            return False
+        rec = _cl_page_record(tok)
+        if not rec:
+            return False
+        rec["cid"] = str(cid)[:120]
+        rec["adopted_at"] = int(_time.time())
+        return bool(_kv_set("build:" + str(tok or ""), json.dumps(rec, ensure_ascii=False)))
+    except Exception:  # noqa: BLE001 - an adoption that fails leaves the page as it was
+        return False
 
 
 @app.post("/api/publish")
@@ -2716,9 +2751,11 @@ async def api_publish(request: Request, body: dict = Body(default=None)):
                                    _html, _title or "")
         if _local.get("ok"):
             _pub_count(cid)
+            _cl_page_adopt(tok, cid)
             return JSONResponse({"ok": True, "url": _local["host"], "via": "own_domain"})
         return JSONResponse({"ok": False, "error": "publish_failed"}, status_code=502)
     _pub_count(cid)
+    _cl_page_adopt(tok, cid)
     logging.getLogger("omega.publish").info("published %s by %s", out.get("repo"), cid[:12])
     return JSONResponse({"ok": True, "url": out["url"], "repo": out.get("repo"), "slug": _slug})
 
@@ -62912,6 +62949,36 @@ async def api_guard_confirm(request: Request):
     rec.pop("last_error", None)
     _guard_order_put(rec)
     return JSONResponse({"ok": True, "id": oid, "status": "active", "job_id": rec["job_id"]})
+
+
+@app.post("/api/guard/cancel")
+async def api_guard_cancel(request: Request):
+    """Remove an order from the owner's list. An owner list you cannot clean is a list you stop
+    trusting (Main 11:55)."""
+    if not _admin_ok(request):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    try:
+        b = await request.json()
+    except Exception:  # noqa: BLE001
+        b = {}
+    oid = str((b or {}).get("id") or "").strip()[:40]
+    rec = _guard_order_get(oid)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    job = str(rec.get("job_id") or "")
+    if job:
+        try:
+            j = _jobs_obj()
+            if j:
+                j.call_tool("guard-orders", "guard:" + oid, "background_job_cancel",
+                            {"job_id": job})
+        except Exception:  # noqa: BLE001 - the row still goes
+            _guard_err("api_guard_cancel")
+    rec["status"] = "cancelled"
+    rec["cancelled_at"] = int(_time.time())
+    rec["job_id"] = ""
+    _guard_order_put(rec)
+    return JSONResponse({"ok": True, "id": oid, "status": "cancelled"})
 
 
 @app.get("/api/guard/orders")

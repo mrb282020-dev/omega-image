@@ -11,6 +11,58 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.567
+
+Base: the live 3.5.566 bytes (`a112db3`). The funnel, plus two housekeeping items.
+
+**The decision and its reason.** Build without an account, publish after a free account, sign-in
+adopts the page. Publishing was gated on a paid tier (`_PUB_TIERS = business/pro/owner`); he has no
+card and his customers have no cards, so a paid gate on publishing means nobody publishes. The
+account is what gates it now, and the existing five-an-hour rate is what keeps it from being a free
+host. Adoption is possible at all only because a build records its owner as `anon:<visitor id>`: no
+session can ever match that string, so the page has to be claimed by the browser that built it.
+
+**The claim and why it is safe.** The visitor id is HMAC-signed with the session secret
+(`_anon_sign`/`_anon_verify`) and lives in a cookie, never in a URL. `_cl_page_may_publish` accepts
+an `anon:` page only when the request's verified visitor id is exactly the one in the page's record:
+a second browser carries a different id and is refused, and a forged signature fails verification
+and is refused. On the first successful publish `_cl_page_adopt` re-homes the page to the account,
+so the claim path is used once and later publishes are the ordinary ownership check.
+
+**Housekeeping.** `POST /api/guard/cancel` behind `_admin_ok` marks an order cancelled, cancels its
+job if it has one, and takes it out of the pending and active lists — an owner list you cannot clean
+is a list you stop trusting.
+
+Verified locally, `gate_567_funnel.py`, one run — **566 (control) fails, 567 passes**:
+
+| case | 566 | 567 |
+|---|---|---|
+| the free tier may publish | FAIL (`business/pro/owner`) | PASS |
+| the building browser claims its page | FAIL | PASS |
+| a second browser cannot | PASS | PASS |
+| a forged visitor id is refused | PASS | PASS |
+| no cookie, no claim | PASS | PASS |
+| publishing re-homes the page; the account publishes it again without the cookie | — | PASS |
+| the existing signed-in path: owner publishes, another account cannot | PASS | PASS |
+| guard cancel: 404 without the key, cancelled with it, gone from both lists | — | PASS |
+
+Also green: builder's probe 99 checks, `ci_guard` PASSED, `run_gates.sh` GREEN.
+
+**What 3.5.567 did not do, and what is UNRUN.**
+
+- **The live adoption is UNRUN.** Driving it needs a signed-in free account in the same browser as
+  an anonymous build; there is no test account on production and creating one would put a real
+  account in his database. The gate drives the decision against a stubbed session and a stubbed
+  store, and says so. The first real visitor who builds, signs in and publishes is the live proof.
+- **The live guard confirmation is still UNRUN, on purpose.** It would create a real 24h watch on a
+  domain that is not ours, which is a worse side effect than the evidence is worth. It stays in
+  `gate_566.py` against a stub and will be driven live the first time there is a real customer page.
+- A page built before this version has no adoption path unless its record still holds the `anon:`
+  owner; pages already re-homed are unaffected.
+- Nothing here touches the publish-to-GitHub leg or `/p/<slug>`; both behave as they did.
+
+---
+
 ## 19 December 2026 — 3.5.566
 
 Base: the live 3.5.565 bytes (`1c38991`). Two changes, and the first one changes the primitive

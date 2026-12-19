@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.583"
+VERSION = "3.5.584"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1887,8 +1887,8 @@ async def startup() -> None:
         pass
     _maint_load()
     # 3.4.256: a job left "running" by the previous process is marked interrupted at boot.
-    threading.Thread(target=_eval_reap, daemon=True).start()
-    threading.Thread(target=_maint_boot_eval, daemon=True).start()
+    threading.Thread(target=_task_wrap("eval_reap", _eval_reap), daemon=True).start()
+    threading.Thread(target=_task_wrap("maint_boot", _maint_boot_eval), daemon=True).start()
     await _start_telegram_safely()
     keepalive.start(_stop)
     # 3.5.518 (Main 20:00): the model probe used to start here, on every boot, and every
@@ -1900,17 +1900,17 @@ async def startup() -> None:
     # which is two waits of about 5.02 - the retry in _neon_sql paying the cold wake twice. Moving
     # that cost to boot means nobody is waiting for it, and it makes /ready honest: today it says
     # ready while the database behind it may still be cold.
-    threading.Thread(target=_store_warm_boot, daemon=True).start()
+    threading.Thread(target=_task_wrap("store_warm", _store_warm_boot), daemon=True).start()
     # 3.5.583: the loop-lag watchdog runs on the loop itself, not in a thread.
     try:
         import asyncio as _aio_start  # noqa: PLC0415
         _aio_start.get_running_loop().create_task(_loop_lag_watch())
     except Exception as _lexc:  # noqa: BLE001 - no loop, no watchdog, and the app still serves
         logging.getLogger("omega.loop").warning("loop lag watchdog not started %r", _lexc)
-    threading.Thread(target=_self_ping_loop, args=(_stop,), daemon=True).start()
-    threading.Thread(target=_rem_deliver_loop, args=(_stop,), daemon=True).start()
+    threading.Thread(target=_task_wrap("self_ping", _self_ping_loop), args=(_stop,), daemon=True).start()
+    threading.Thread(target=_task_wrap("reminder_deliver", _rem_deliver_loop), args=(_stop,), daemon=True).start()
     # 3.5.024: the client's own pages, checked on a schedule inside this process.
-    threading.Thread(target=_mon_loop, args=(_stop,), daemon=True).start()
+    threading.Thread(target=_task_wrap("monitor_loop", _mon_loop), args=(_stop,), daemon=True).start()
     global _HEAL_THREAD
     _HEAL_THREAD = threading.Thread(target=_heal_loop, args=(_stop,), daemon=True)
     _HEAL_THREAD.start()
@@ -8360,9 +8360,9 @@ def _legtest_once() -> None:
 @app.on_event("startup")
 def _jobs_on_startup() -> None:
     try:
-        threading.Thread(target=_jobs_start, daemon=True).start()
+        threading.Thread(target=_task_wrap("jobs_start", _jobs_start), daemon=True).start()
         threading.Thread(target=_agents_start, daemon=True).start()
-        threading.Thread(target=_legs_probe_loop, daemon=True).start()
+        threading.Thread(target=_task_wrap("legs_probe", _legs_probe_loop), daemon=True).start()
         threading.Thread(target=_legtest_once, daemon=True).start()
         threading.Thread(target=_storetest_once, daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
@@ -8507,7 +8507,29 @@ _BOOT_T0 = {"at": 0.0}
 # long and, as far as a single "what was running" can, by what. Diagnostics only: nothing here
 # changes a request.
 _LOOP_LAG = {"worst": 0.0, "at": 0.0, "n": 0}
-_CUR_ROUTE = {"path": "", "since": 0.0}
+_CUR_ROUTE = {"path": "", "since": 0.0, "task": ""}
+
+
+def _task_mark(name: str) -> None:
+    """Say which background loop is running, so an idle-process block can name its task.
+
+    3.5.584 (Main 15:20): twelve blocks over 50ms in two idle minutes had no route to blame,
+    because nothing was serving. The culprit is periodic work inside the process, and a name is
+    what turns twelve anonymous stalls into one suspect.
+    """
+    try:
+        _CUR_ROUTE["task"] = str(name or "")[:40]
+        _CUR_ROUTE["since"] = _time.time()
+    except Exception as exc:  # noqa: BLE001 - a label never costs a loop
+        logging.getLogger("omega.loop").info("task mark skipped %r", exc)
+
+
+def _task_wrap(name: str, fn):
+    """Wrap a background loop so every block it causes can be attributed to it."""
+    def _run(*a, **k):
+        _task_mark(name)
+        return fn(*a, **k)
+    return _run
 
 
 async def _loop_lag_watch() -> None:
@@ -8522,8 +8544,9 @@ async def _loop_lag_watch() -> None:
                 _LOOP_LAG["worst"] = max(float(_LOOP_LAG.get("worst") or 0.0), _lag)
                 _LOOP_LAG["at"] = _time.time()
                 _LOOP_LAG["n"] = int(_LOOP_LAG.get("n") or 0) + 1
-                _log.warning("loop lag %.3fs last_route=%s age_ms=%d count=%d",
+                _log.warning("loop lag %.3fs last_route=%s task=%s age_ms=%d count=%d",
                              _lag, _CUR_ROUTE.get("path") or "-",
+                             _CUR_ROUTE.get("task") or "-",
                              int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0),
                              int(_LOOP_LAG.get("n") or 0))
         except _aio.CancelledError:

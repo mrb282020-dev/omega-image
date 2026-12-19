@@ -11,6 +11,27 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.584
+
+Base: the live 3.5.583 bytes (`8cd44e0`).
+
+**Background loops say their name, so an idle-process block can be attributed.** On 3.5.583 the
+watchdog counted twelve blocks over 50ms in about two minutes with no client traffic at all - the
+worst 404ms - which means the loop is held by periodic work inside the process, not by a request
+handler under load. Every background loop now marks itself (`self_ping`, `monitor_loop`,
+`jobs_start`, `legs_probe`, `reminder_deliver`, `store_warm`, `eval_reap`, `maint_boot`) and the lag
+line carries `task=`, so a block with no route names its suspect instead of saying "none".
+
+**Measured on 3.5.583 during a 90-second ten-client burst:** 3,270 samples, eight over one second
+(`/privacy` only), p50 0.297 / 0.215 / 0.202 for `/privacy` `/health` `/ready`, and `loop_lag` moved
+from `worst 0.404, count 12` to `worst 0.695, count 91` - 79 blocks during the burst against 12 in
+the two idle minutes before it. So the load does cause blocks; it is not only periodic work.
+
+**Not claimed:** nothing fixed. Two hypotheses have already failed their gates and are recorded as
+failed; this build is the instrument that can name the third.
+
+---
+
 ## 19 December 2026 — 3.5.583
 
 Base: the live 3.5.582 bytes (`2a225f6`).

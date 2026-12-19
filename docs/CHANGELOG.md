@@ -11,6 +11,41 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.606
+
+Base: 3.5.605 (`893d821`). Main 19:50: a feed timestamp is never an event date.
+
+605 printed «19 ديسمبر» on the Al-Ayat collision, because Google News stamps the 8 November story
+with today's timestamp. The rule was satisfied and the reader was misled more precisely than before.
+The decision: read the publisher, then say nothing about the date.
+
+- **`_article_date`** reads `article:published_time`, `datePublished`, `itemprop=datePublished` or
+  `<time datetime>` from the article page, and falls back to the day in the URL path. It never
+  returns the feed's timestamp, and an unreadable page returns nothing rather than a guess.
+  The markup is captured inside `_page_text`'s existing fetch, so no new raw-urlopen call site was
+  added and the ratchet did not move. It deliberately does NOT use `_page_date`, which returns the
+  newest date anywhere on a page: today's date in a page's chrome would stamp a six-week-old article
+  as today, which is the defect this build removes.
+- **`_news_verify_dates`** runs that in `_in_exec`, off the loop, one fetch per URL, a 30-minute
+  cache, and a hard cap of three fetches per answer. Rows past the cap go undated.
+- **The publisher's date is the filter for a today question.** An item the publisher dates 8
+  November is not an answer to what happened today: it is dropped, not relabelled. A row whose date
+  could not be read is dropped too - unverified is not today. If nothing survives, the honest line.
+- **An undated row prints undated**, with its outlet named and «التاريخ مش مقروء», rather than
+  borrowing a date.
+- **`_src_date` asks `pub_date` first**, so the age lead and the sentence can no longer disagree
+  about the same row.
+- **Hashtag and video rows are dropped** from the news answer (rule 4): «خمسينة اقتصاد … #مصر» was
+  being printed as a headline.
+
+Checked against known cases before the gate: the six-week-old row on the today question refuses; the
+same row on a general question prints «8 نوفمبر»; a today row prints «19 ديسمبر»; a video row and an
+undated row are both dropped.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.605
 
 Base: 3.5.604 (`0972618`). 604 fixed the classifier and the feed answered, and the live gate caught

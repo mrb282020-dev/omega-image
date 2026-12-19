@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.605"
+VERSION = "3.5.606"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12701,6 +12701,78 @@ def _news_topic_ok(msg, row) -> bool:
         return True
 
 
+# 3.5.606 (Main 19:50): a feed timestamp is never printed as an event date. Not reformatted,
+# not normalised, not passed through _feed_date - it is not a weaker version of the truth, it is
+# a different fact. Google News stamps the 8 November Al-Ayat collision as 19 December, so a
+# date taken from the feed prints a false one. The date must be read from the article page; when
+# the page does not state one, the row prints undated with its outlet named.
+_PUB_DATE_CACHE = {}
+_PUB_CACHE_TTL = 1800
+_PAGE_META_DATE = {}
+_PUB_META = [_re.compile(x, _re.I) for x in (
+    r'property=["\']article:published_time["\'][^>]*?content=["\']([^"\']+)',
+    r'content=["\']([^"\']+)["\'][^>]*?property=["\']article:published_time',
+    r'"datePublished"\s*:\s*"([^"]+)"',
+    r'itemprop=["\']datePublished["\'][^>]*?content=["\']([^"\']+)',
+    r'<time[^>]+datetime=["\']([^"\']+)')]
+def _article_date(url) -> str:
+    """The date the article page itself states, or "" when it states none.
+
+    3.5.606: read through `_page_text`, which already exists and already fetches public pages
+    with its own cache, and `_page_date`, which already reads a date out of a page's own text.
+    No new fetch call site: the raw-urlopen count is a ratchet and this build does not move it.
+    """
+    _u = str(url or "").strip()
+    if not _u.startswith("http"):
+        return ""
+    _now = _time.time()
+    _hit = _PUB_DATE_CACHE.get(_u)
+    if _hit and (_now - _hit[0]) < _PUB_CACHE_TTL:
+        return _hit[1]
+    _d = ""
+    try:
+        _txt, _title = _page_text(_u)
+        # The page's own published-time markup only. NOT `_page_date`, which returns the newest
+        # date anywhere on the page - that would let today's date in the page's chrome stamp a
+        # six-week-old article as today, which is the defect this build exists to remove.
+        _d = str(_PAGE_META_DATE.get(_u) or "")
+    except Exception:  # noqa: BLE001 - an unreadable page is no date, not a crash
+        _d = ""
+    if not _d:
+        _d = _norm_date_from_url(_u)  # the day in the path is the outlet's own, not the feed's
+    _PUB_DATE_CACHE[_u] = (_now, _d)
+    return _d
+
+
+def _news_verify_dates(rows, cap: int = 3):
+    """Read each row's date from its own page, off the loop, one fetch per URL, capped.
+
+    A row the cap or the network left unread carries no date at all - it is never filled in
+    from the feed. The answer says so rather than guessing.
+    """
+    try:
+        _n = 0
+        for _r in (rows or []):
+            if not isinstance(_r, dict):
+                continue
+            _u = str(_r.get("url") or "")
+            if not _u:
+                _r["pub_date"] = ""
+                continue
+            _cached = _PUB_DATE_CACHE.get(_u)
+            if _cached and (_time.time() - _cached[0]) < _PUB_CACHE_TTL:
+                _r["pub_date"] = _cached[1]
+                continue
+            if _n >= cap:
+                _r["pub_date"] = ""
+                continue
+            _n += 1
+            _r["pub_date"] = _article_date(_u)
+        return rows
+    except Exception:  # noqa: BLE001 - verification never costs the answer
+        return rows
+
+
 def _news_from_rows(rows, limit: int = 3, msg: str = ""):
     """3.4.789 (Main 01:36): the news reply is built from the items themselves.
 
@@ -12720,6 +12792,22 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
             if len(cards) >= limit:
                 break
             if _is_service_page(r):
+                continue
+            # 3.5.606 (Main 19:50): the publisher's date is the filter, not only the label. An
+            # item the publisher dates 8 November is not an answer to what happened today, and
+            # it is dropped rather than relabelled old. A row whose date could not be read is
+            # dropped too: unverified is not today.
+            _pub = str(r.get("pub_date") or "")[:10]
+            if _re.search("\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0647|\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629|"
+                          "\u0627\u0644\u064a\u0648\u0645|today", str(msg or ""), _re.I):
+                if _pub != _cairo_now().strftime("%Y-%m-%d"):
+                    continue
+            # 3.5.606 (Main 19:50, point 4): a hashtag or a video row is not a news item. It was
+            # printed as a headline every time this question was asked.
+            _u0 = str(r.get("url") or "")
+            _h0 = urllib.parse.urlsplit(_u0).netloc.lower()
+            if "#" in str(r.get("title") or "") or "youtube.com" in _h0 or "youtu.be" in _h0 \
+                    or _h0.endswith("facebook.com"):
                 continue
             t = _news_clean_title(str(r.get("title") or ""))
             # 3.4.818 (Main 04:38): «رسميا قرار جديد برفع الفائدة.» was a title cut at ".."
@@ -12750,9 +12838,15 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
             # `[:10]` of that is «Sat, 19 De» - the date the reader needs, cut in half. The same
             # normalisers the source cards use are applied here, so the sentence carries a real
             # date. The live gate caught this as "event with no date" three times out of three.
-            _day = (_feed_date(r.get("published")) or _norm_date(r.get("published"))
-                    or str(r.get("published") or "")[:10])
+            # 3.5.606: only a date read from the article page is printed. The feed's own
+            # timestamp is ignored here on purpose - see _article_date.
+            _day = str(r.get("pub_date") or "")[:10]
             _lead = (_srm_stamp(_day) + " \u2014 ") if _day else ""
+            if not _day:
+                # undated on purpose: the outlet is named so the reader knows whose page it is,
+                # and the sentence says the date could not be read rather than borrowing one.
+                _t3 = "%s (%s\u060c \u0627\u0644\u062a\u0627\u0631\u064a\u062e \u0645\u0634 \u0645\u0642\u0631\u0648\u0621)" % (
+                    _t3, str(r.get("source") or urllib.parse.urlsplit(str(r.get("url") or "")).netloc or "\u0645\u0635\u062f\u0631"))
             out.append(_lead + (("%s [%d]" if _ends_q else "%s [%d].") % (_t3, len(cards) + 1)))
             # 3.5.444 news: the card keeps the headline exactly as the feed wrote it, so the exit
             # check can verify a sentence against the row it came from. Cleaning is for the
@@ -22078,6 +22172,10 @@ def _src_date(r) -> str:
     A price page often carries "27 نوفمبر 2026" in the headline and nothing in published,
     and that is how a November figure got served as "اليوم".
     """
+    # 3.5.606: a date read from the article page is the only one that speaks for the row, so it
+    # is asked first. The feed's own timestamp is never used when a row was verified.
+    if str(r.get("pub_date") or "").strip():
+        return str(r.get("pub_date"))[:10]
     d = _norm_date(r.get("published"))
     if d:
         return d
@@ -30157,6 +30255,16 @@ def _page_text(url: str):
         if "pdf" in ctype or "image/" in ctype:
             return "", ""
         page = raw.decode("utf-8", "ignore")
+        # 3.5.606: the page's own statement of when it was published, read from the markup
+        # before the tags are stripped. Cached beside the text so _article_date can use it
+        # without a second fetch and without a new raw-urlopen call site.
+        for _pat in _PUB_META:  # the enclosing try in this function already guards a miss
+            _m = _pat.search(page)
+            if _m:
+                _pd = _norm_date(_m.group(1))
+                if _pd:
+                    _PAGE_META_DATE[url] = _pd
+                    break
         title = ""
         tm = _re.search(r"(?is)<title[^>]*>(.*?)</title>", page)
         if tm:
@@ -40034,6 +40142,9 @@ async def _webchat_route_inner(request: Request):
                 _nb_fix, _nb_cards, _nb_n = "", [], 0
                 try:
                     _nb_rows = await _in_exec(_gnews_search, str(_nb_msg or ""), 6) or []
+                    # 3.5.606: every date is read from the article page, off the loop, capped
+                    # at three fetches and cached. Never on the loop, never blocking the answer.
+                    _nb_rows = await _in_exec(_news_verify_dates, _nb_rows, 3) or _nb_rows
                     _nb_n = len(_nb_rows)
                     if _nb_rows:
                         _nb_fix, _nb_cards = _news_from_rows(_nb_rows, 3, _nb_msg)

@@ -11,6 +11,82 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.570
+
+Base: the live 3.5.569 bytes (`b400493`). Three things in one version, each with its own gate: the
+one-mark guard, the brief merge on the build path, and the routing from 569 carried through.
+
+**Why 569 does not fix the mark, stated plainly.** 569 went out at 12:24:33 with the routing change
+alone: it was built from the 568 bytes plus that one hunk, because the corrected tree arrived after
+569 had already been merged and deployed. So live 569's `/p/page-19d554` carries **two** «اتعملت بـ
+OMEGA AI» lines — measured, not assumed. It is the process case, not a merge that dropped the guard.
+A published tag is not re-pushed, so the guard ships here.
+
+**The build-path defect this closes.** The model returned a menu section with no items, and
+`_cl_apply_brief` filled sections from the brief only when the model returned *no sections at all* —
+so three priced items the client typed were dropped and the product then asked him for «المنيو». The
+brief's items now merge into an empty section under whatever heading the model wrote. Two supporting
+fixes: a one-digit price was invisible to the reader, and the menu check wanted the word «منيو»
+rather than two priced items on the page. The opposite direction still holds: a brief that names a
+menu with no items returns `brief_incomplete`.
+
+Verified locally:
+
+| gate | result |
+|---|---|
+| builder's brief-merge probe, on the exact job that dropped the items | **PASS, 27 checks** |
+| builder's funnel probe (11 groups, through the real routes) | **PASS, 67 checks** |
+| `gate_569_routing.py`: free → `/p/`, no `_gh_publish` call, served bytes carry noindex and the mark, no `seo:pub:`, paid → github.io, second account → 403 | PASS |
+| `ci_guard.py app ci_baseline.json` | PASSED |
+| `run_gates.sh`, 12 gates | GREEN |
+
+Live on 569 before this version, measured: a free publish returned
+`https://omega-ai-z5fx.onrender.com/p/page-19d554`, 200, `<meta name="robots" content="noindex">`, the
+page's own content, **2 marks**, and the repository count under `mrb282020-dev` stayed at **4** before
+and after — a free publish creates no repository.
+
+**The day's lesson.** A version was reported live with a fix that was in a different file than the one
+deployed. Reading the deployed file's md5 from the remote, not the version string, is now the
+standard for every build we call done.
+
+---
+
+## 19 December 2026 — 3.5.570
+
+Base: the live 3.5.569 bytes (`b400493`). Two things: the builder's corrected tree, and the routing
+change from 569 carried on top of it.
+
+**Why 570 and not 569.** 569 went out at 12:24:33 with the routing change alone, because the
+correction arrived after it had already been merged and deployed. The one-mark guard was not in live
+568 and is not in 569 either: live 569's `/p/page-19d554` carries **two** «اتعملت بـ OMEGA AI» lines,
+measured. A published tag is not re-pushed, so the correction ships as the next version.
+
+**What this version changes.** `_pub_free_markup` now skips the mark when the page already carries
+`id="om-made"`, `class="made"` or any «omega ai» text — and every built page ends with its own
+`class="made"` footer link, so a free page gets one quiet line instead of two differently-worded
+ones. The routing from 569 is unchanged: a free publish lands on `/p/<slug>`, a paid publish on
+GitHub Pages.
+
+**The day's lesson, in one line.** A version was reported live with a fix that was in a different
+file than the one deployed. The builder caught it by reading `main`'s raw bytes rather than trusting
+`/health` and a report. Reading the deployed file's md5 from the remote — not the version string — is
+the standard for every build we call done.
+
+Verified locally:
+
+| gate | result |
+|---|---|
+| builder's funnel probe (67 checks, 11 groups, through the real routes) | PASS |
+| `gate_569_routing.py`: free → `/p/`, no `_gh_publish` call, served bytes carry noindex and the mark, no `seo:pub:`, paid → github.io, second account → 403 | PASS |
+| `ci_guard.py app ci_baseline.json` | PASSED |
+
+Live, on 569 before this version, with the defect measured rather than assumed: a free publish
+returned `https://omega-ai-z5fx.onrender.com/p/page-19d554`, **200**, `<meta name="robots"
+content="noindex">`, the page's own content, **2 marks**, and the repository count under
+`mrb282020-dev` stayed at **4** before and after — no repository created by a free publish.
+
+---
+
 ## 19 December 2026 — 3.5.569
 
 Base: the live 3.5.568 bytes (`faa5e12`). The routing decision, taken by Main on 12:18.

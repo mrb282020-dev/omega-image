@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.569"
+VERSION = "3.5.570"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -2809,7 +2809,12 @@ def _pub_free_markup(html: str) -> str:
             i = low.find("</head>")
             if i >= 0:
                 h = h[:i] + '<meta name="robots" content="noindex">' + h[i:]
-        if 'id="om-made"' not in h.lower():
+        # 3.5.570: every built page already ends with its own mark («صفحة اتعملت بـ OMEGA AI»,
+        # class="made"). Two marks with different wording at the foot of the same page is
+        # what a customer notices and cannot name, so the mark is added only when the page
+        # does not already carry one.
+        if ('id="om-made"' not in h.lower() and 'class="made"' not in h.lower()
+                and "omega ai" not in h.lower()):
             _mark = ('<div id="om-made" style="padding:16px 12px;text-align:center;'
                      'font:13px/1.6 system-ui,-apple-system,Tahoma,sans-serif;opacity:.8">'
                      '<a href="%s" rel="noopener" style="color:inherit;text-decoration:none">'
@@ -55698,7 +55703,10 @@ def _cl_items_from_brief(t, unit) -> list:
     """The prices the brief actually states, as menu items. Nothing invented."""
     items = []
     pat = _re.compile(r"([\u0600-\u06FFA-Za-z][\u0600-\u06FFA-Za-z0-9 \-]{1,24}?)\s*"
-                      r"(?::|بـ|ب)?\s*(\d{2,6})\s*(جنيه|ج\.م|ريال|درهم|دولار|يورو)?")
+                      # 3.5.570: «طعمية 5 جنيه» is a price. A single digit counts only when
+                      # the currency word follows it, so nothing else gets read as a price.
+                      r"(?::|بـ|ب)?\s*(\d{2,6}|\d(?=\s*(?:جنيه|ج\.م|ريال|درهم|دولار|يورو)))"
+                      r"\s*(جنيه|ج\.م|ريال|درهم|دولار|يورو)?")
     for m in pat.finditer(str(t or "")):
         title = " ".join(m.group(1).split()).strip(" -:،")
         num = m.group(2)
@@ -56948,6 +56956,19 @@ def _cl_brief_verdict(html, prompt="", spec=None) -> dict:
                 _named = bool(_CL_PRICE_RE.search(_blob))
             if not _named:
                 continue
+            if _rid == "menu" and not _cl_brief_has(_h, _t, _rid):
+                # 3.5.570: the client's items can be on the page under a heading that does
+                # not say «المنيو». Two of his items with their prices is a menu whatever
+                # the heading calls it; one item on its own is not.
+                try:
+                    _want = [str(_x.get("title") or "") for _x in
+                             _cl_items_from_brief(_blob, _cl_unit(_blob))]
+                except Exception:  # noqa: BLE001 - a reader that fails asks as before
+                    _want = []
+                _hit = [_x for _x in _want if _x and _x in _t]
+                if _want and len(_hit) >= min(2, len(_want)):
+                    _items.append({"item": _rid, "label": _label, "state": "present"})
+                    continue
             if _cl_brief_has(_h, _t, _rid):
                 _items.append({"item": _rid, "label": _label, "state": "present"})
             elif _datum and not _cl_datum_present(_blob, _datum):
@@ -57229,8 +57250,39 @@ def _cl_apply_brief(content, prompt) -> dict:
         for _k in ("hours", "address"):
             if not str(c.get(_k) or "").strip() and _b.get(_k):
                 c[_k] = _b[_k]
-        if not (c.get("sections") or []) and _b.get("sections"):
-            c["sections"] = _b["sections"]
+        # 3.5.570 (Main 12:21): the model may return a section with its heading and nothing
+        # under it. The client's own items were then thrown away because sections existed,
+        # so the page kept a heading over nothing and the gate asked him for a menu he had
+        # just typed. Merge, never replace: the heading stays and the items are his. Several
+        # empty sections - the one whose heading names a menu takes them, else the first,
+        # and the rest are left exactly as the model wrote them.
+        _bsec = _b.get("sections") or []
+        _mine = []
+        for _s in _bsec:
+            for _it in (_s.get("items") or []):
+                if isinstance(_it, dict) and (_it.get("title") or _it.get("price")):
+                    _mine.append(_it)
+        if not (c.get("sections") or []) and _bsec:
+            c["sections"] = _bsec
+        elif _mine:
+            _empty = []
+            for _s in (c.get("sections") or []):
+                if not isinstance(_s, dict) or _s.get("items"):
+                    continue
+                if not str(_s.get("title") or "").strip():
+                    continue
+                _empty.append(_s)
+            if _empty:
+                _pick = None
+                for _s in _empty:
+                    if _re.search(r"منيو|قائمة|أصناف|اصناف|أسعار|اسعار|menu|prices?",
+                                  str(_s.get("title") or ""), _re.I):
+                        _pick = _s
+                        break
+                if _pick is None:
+                    _pick = _empty[0]
+                _pick["items"] = [dict(_x) for _x in _mine]
+                c["_brief_merged"] = len(_mine)
         return c
     except Exception:  # noqa: BLE001 - the model's own page is better than no page
         _guard_err("codelab:brief_facts")

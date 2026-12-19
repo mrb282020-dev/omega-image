@@ -8607,6 +8607,11 @@ def health(request: Request):
         # 3.5.574 (Main 12:53): plus the process id, which says which process answered.
         return JSONResponse({"status": st["status"], "service": get_settings().app_name,
                              "version": VERSION, "process_id": _PROCESS_ID,
+                             # 3.5.583: the worst event-loop lag this process has seen. Public on
+                             # purpose - a diagnostic nobody outside can read is not an instrument,
+                             # and this one is two numbers that say whether the loop is being held.
+                             "loop_lag": {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
+                                          "count": int(_LOOP_LAG.get("n") or 0)},
                              "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.

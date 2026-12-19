@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.610"
+VERSION = "3.5.611"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12729,6 +12729,7 @@ def _news_dates_public() -> list:
         return []
 
 
+_PAGE_FINAL_HOST = {}
 _PAGE_META_DATE = {}
 
 # 3.5.609 (Main 20:14, approved wording, ship verbatim): four sentences that carry the fact in
@@ -12839,9 +12840,17 @@ def _news_verify_dates(rows, cap: int = 3):
                     _unr += 1
                 else:
                     _unrd += 1
+            _hosts = []
+            for _r in (rows or []):
+                if isinstance(_r, dict):
+                    _h = _PAGE_FINAL_HOST.get(str(_r.get("url") or ""), "")
+                    if _h:
+                        _hosts.append(_h)
             _NEWS_DATE_RING.append({"at": int(_time.time()), "rows": len(rows or []),
                                     "verified": _v, "old": _old,
-                                    "unreach": _unr, "unread": _unrd})
+                                    "unreach": _unr, "unread": _unrd,
+                                    "host": (_hosts[0] if _hosts else ""),
+                                    "hosts": sorted(set(_hosts))[:4]})
             if len(_NEWS_DATE_RING) > 5:
                 del _NEWS_DATE_RING[0]
         except Exception:  # noqa: BLE001 - a counter never costs the answer
@@ -30354,6 +30363,13 @@ def _page_text(url: str):
         with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310 - a visitor-supplied public url
             raw = r.read(500000)
             ctype = str(r.headers.get("content-type") or "")
+            # 3.5.611 (Main 20:31): the host the page actually landed on, after any redirect.
+            # Six of six news rows read as "unreadable" and the question is whether they were
+            # ever the publisher's page at all or Google's redirect shell. This answers it.
+            try:
+                _PAGE_FINAL_HOST[url] = urllib.parse.urlsplit(r.geturl()).netloc.lower()
+            except Exception:  # noqa: BLE001 - a missing host never costs the page
+                _PAGE_FINAL_HOST[url] = ""
         if "pdf" in ctype or "image/" in ctype:
             return "", ""
         page = raw.decode("utf-8", "ignore")
@@ -40057,6 +40073,7 @@ async def _webchat_route_inner(request: Request):
         _turn["stream"] = _stream_sink()
     except Exception:  # noqa: BLE001 - a turn without a stream is the normal turn
         _turn["stream"] = None
+    _stage("enter")  # 3.5.611: the turn's clock starts at the door, not at the gate
     _stage("gate_in")
     _gate = None
     try:

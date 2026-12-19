@@ -11,6 +11,27 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.611
+
+Base: 3.5.610 (`555c713`). The counter's first reading was six rows, six unreadable, none
+unreachable - so the pages open and carry no publisher date. This build carries the fact that
+decides why: **the host the page actually landed on**.
+
+`_page_text` records the final host after any redirect in `_PAGE_FINAL_HOST`, and `news_dates`
+carries it per answer (`host`, plus up to four distinct `hosts`). If the six resolve to
+news.google.com then the news leg has never been reading publisher pages - it has been reading
+Google's redirect shell, which has text and no publisher markup, and "unreadable" was the honest name
+for a source that cannot be read by construction. If they resolve to the outlets, the shell is not
+the cause and the markup search is.
+
+**The stage timer starts at the door.** `_stage("enter")` now runs before `gate_in`, because the
+stages summed 4.1 seconds of a 10.1 second turn: the clock was starting at the first stage rather
+than at the request, so 40% of the answer was outside the instrument.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.610
 
 Base: 3.5.609 (`841f3d8`). Two counters, both because a number was being inferred from a label.

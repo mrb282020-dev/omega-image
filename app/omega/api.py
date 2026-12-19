@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.567"
+VERSION = "3.5.568"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -554,7 +554,10 @@ _PUBLIC_EXACT = ("/login", "/contact", "/plans", "/health", "/ready", "/api/me",
                  # session and refuses 404 otherwise, so the middleware does not need to; with
                  # it out of the whitelist the probe got 401 login_required and the runner's
                  # audio could not be produced at all.
-                 "/api/anim/voice")
+                 "/api/anim/voice",
+                 # 3.5.568: a visitor with no account has to reach the list of the pages he
+                 # built in this browser, or the page he closed the tab on is gone.
+                 "/my")
 _PUBLIC_PREFIX = ("/auth/", "/webhooks/", "/telegram", "/icon", "/static/", "/img/",
                   # 3.5.139 (Omar 22:12): the free tools are the acquisition door - a stranger
                   # must reach the page and run it without an account, or the door is shut.
@@ -661,6 +664,7 @@ _ROUTE_DECL = {
     ("GET", "/auth/google/callback"): ("public", 240),
     ("GET", "/auth/logout"): ("public", 240),
     ("GET", "/brief"): ("session", 120),
+    ("GET", "/my"): ("public", 120),
     ("GET", "/build/{tok}"): ("public", 240),
     ("GET", "/build/{tok}/edit"): ("public", 240),
     ("GET", "/build/{tok}/src"): ("public", 240),
@@ -2462,7 +2466,8 @@ def _gh_publish_page(title: str, body: str) -> str:
             "</main></body></html>\n")
 
 
-def _gh_publish(slug: str = "", title: str = "", body: str = "", html: str = "") -> dict:
+def _gh_publish(slug: str = "", title: str = "", body: str = "", html: str = "",
+                indexable: bool = True) -> dict:
     """3.5.042 (Main 15:10): publish a page to a real URL, server side.
 
     Repo per publish, Pages enabled from the same token, and the URL comes back. The token is
@@ -2513,7 +2518,9 @@ def _gh_publish(slug: str = "", title: str = "", body: str = "", html: str = "")
     # 3.5.067 (suite): the sitemap lists the pages we publish, so a client's page is findable
     # from the site as well as from the page itself.
     try:
-        _kv_set("seo:pub:" + _slug, out["url"])
+        # 3.5.568: a free page carries noindex, so it is not listed either.
+        if indexable:
+            _kv_set("seo:pub:" + _slug, out["url"])
     except Exception:  # noqa: BLE001 - a sitemap entry never fails a publish
         pass
     return out
@@ -2559,10 +2566,14 @@ def _gh_publish_check(repo: str = "") -> dict:
 # and his customers have no cards - a paid gate on publishing means nobody publishes. The account
 # is what gates it, and the hourly rate below is what keeps it from being a free host.
 _PUB_TIERS = ("free", "business", "pro", "owner")
+# 3.5.568: the plans whose published page is indexed and carries no mark. Publishing is
+# every account; being found in search is the ladder. The two lists are not the same list.
+_PUB_INDEXED = ("business", "pro", "owner")
 _PUB_PER_HOUR = 5
-_PUB_PLAN_LINE = "النشر من برو. اطلع لبرو من صفحة الخطط وانشر صفحتك."
+_PUB_PLAN_LINE = "النشر محتاج حساب مجاني. اعمل حساب من صفحة الدخول وانشر صفحتك."
 _PUB_RATE_LINE = "وصلت لخمس نشرات في الساعة. جرّب بعد شوية."
-_PUB_SIGNIN_LINE = "سجّل دخول الأول عشان تنشر الصفحة."
+_PUB_SIGNIN_LINE = "النشر محتاج حساب مجاني. سجّل من نفس المتصفح اللي بنيت منه، والصفحة هتفضل لك."
+_PUB_FREE_LINE = "نشرت. صفحتك شغالة على طول، ومش هتظهر في جوجل، وفيها شعار OMEGA تحت."
 
 
 def _pub_repo_slug(title: str) -> str:
@@ -2604,6 +2615,11 @@ def _pub_bar(html: str, tok: str) -> str:
         _signin = _PUB_SIGNIN_LINE if _ar else "Sign in first to publish this page."
         _plan = _PUB_PLAN_LINE if _ar else "Publishing is on the pro plan. Go to pro from the plans page and publish your page."
         _rate = _PUB_RATE_LINE if _ar else "Five publishes an hour. Try again shortly."
+        _free = _PUB_FREE_LINE if _ar else ("Published. Your page stays live for good; it is "
+                                            "not indexed by search engines and carries the "
+                                            "OMEGA mark at the bottom.")
+        _in = "ادخل" if _ar else "Sign in"
+        _mine = "صفحاتك" if _ar else "Your pages"
         _fail = "مقدرتش أنشر دلوقتي، جرّب تاني." if _ar else "Could not publish just now. Try again."
         _bar = (
             "<div id=\"om-pub\" style=\"position:fixed;left:0;right:0;bottom:0;z-index:2147483647;"
@@ -2616,19 +2632,25 @@ def _pub_bar(html: str, tok: str) -> str:
             "border-radius:10px;border:1px solid #333;background:#15151f;color:#f4f4f6;min-width:18rem\">"
             "<button id=\"om-pub-c\" style=\"display:none;font:inherit;border:0;border-radius:10px;"
             "padding:9px 14px;background:#2a2a3a;color:#f4f4f6;cursor:pointer\">" + _c + "</button>"
+            "<a id=\"om-pub-i\" style=\"display:none;font:inherit;color:#9cf\" href=\"#\">" + _in + "</a>"
+            "<a id=\"om-pub-mine\" style=\"font:inherit;color:#9cf;margin-inline-start:10px\" href=\"/my\">" + _mine + "</a>"
             "</div><script>(function(){var B=document.getElementById('om-pub-b'),"
             "M=document.getElementById('om-pub-m'),U=document.getElementById('om-pub-u'),"
+            "I=document.getElementById('om-pub-i'),"
             "C=document.getElementById('om-pub-c'),TOK=" + json.dumps(str(tok)) + ","
             "L={signin:" + json.dumps(_signin) + ",plan:" + json.dumps(_plan) + ","
-            "rate:" + json.dumps(_rate) + ",fail:" + json.dumps(_fail) + ",copied:" + json.dumps(_cp) + "};"
+            "rate:" + json.dumps(_rate) + ",fail:" + json.dumps(_fail) + ",copied:" + json.dumps(_cp) + ",free:" + json.dumps(_free) + "};"
             "function say(t){M.textContent=t}"
             "B.onclick=function(){B.disabled=true;say('…');"
             "fetch('/api/publish',{method:'POST',headers:{'content-type':'application/json'},"
             "credentials:'same-origin',body:JSON.stringify({tok:TOK})}).then(function(r){return r.json()})"
             ".then(function(d){B.disabled=false;"
-            "if(d&&d.ok&&d.url){U.value=d.url;U.style.display='';C.style.display='';say('');"
+            "if(d&&d.ok&&d.url){U.value=d.url;U.style.display='';C.style.display='';I.style.display='none';say(d.indexable===false?L.free:'');"
             "U.focus();U.select();return}"
-            "var e=(d&&d.error)||'';say(e==='signin'?L.signin:(e==='plan'?L.plan:(e==='rate'?L.rate:L.fail)));"
+            "var e=(d&&d.error)||'';I.style.display='none';"
+            "if(e==='signin'||e==='login_required'){"
+            "I.href=(d&&d.login?d.login:'/login')+'?next='+encodeURIComponent(location.pathname);"
+            "I.style.display='';say(L.signin)}else{say(e==='rate'?L.rate:L.fail)}"
             "}).catch(function(){B.disabled=false;say(L.fail)})};"
             "C.onclick=function(){var u=U.value;function ok(){say(L.copied);setTimeout(function(){say('')},1500)}"
             "if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(u).then(ok,"
@@ -2640,6 +2662,162 @@ def _pub_bar(html: str, tok: str) -> str:
             return _h + _bar
         return _h[:_i] + _bar + _h[_i:]
     except Exception:  # noqa: BLE001 - a bar that fails never costs the page
+        return html
+
+
+def _cl_pages_index_add(owner, tok):
+    """3.5.568: the pages this browser or this account built, newest last.
+
+    One list per owner, so /my can answer after the tab is closed. Written by the build itself
+    and again when a page is claimed or adopted, so an entry names a page that exists.
+    """
+    try:
+        o = str(owner or "")[:120]
+        t = str(tok or "")
+        if not o or not _re.match(r"^[0-9a-f]{8,32}$", t):
+            return False
+        key = "cl:pages:" + o
+        cur = []
+        try:
+            cur = json.loads(_kv_get(key) or "[]")
+        except Exception:  # noqa: BLE001 - an unreadable list starts a new one
+            cur = []
+        if not isinstance(cur, list):
+            cur = []
+        cur = [str(x) for x in cur if _re.match(r"^[0-9a-f]{8,32}$", str(x) or "")][-39:]
+        if t not in cur:
+            cur.append(t)
+        return bool(_kv_set(key, json.dumps(cur[-40:])))
+    except Exception:  # noqa: BLE001 - an index that fails never costs a page
+        _guard_err("codelab:pages_index")
+        return False
+
+
+def _cl_pages_index_list(owner):
+    """The pages under one owner, newest first. An unreadable list is an empty list."""
+    try:
+        o = str(owner or "")[:120]
+        if not o:
+            return []
+        cur = json.loads(_kv_get("cl:pages:" + o) or "[]")
+        if not isinstance(cur, list):
+            return []
+        out = [str(x) for x in cur if _re.match(r"^[0-9a-f]{8,32}$", str(x) or "")]
+        return list(reversed(out[-40:]))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _cl_visitor_owns(request, tok) -> bool:
+    """3.5.568: is this the browser that built this page?
+
+    Either signal is enough: the page's record names this visitor, or this visitor's own list
+    holds the page. The list is written by the build itself, so a record whose owner drifted -
+    an older build, a reissued visitor id - still answers yes for the browser that built it.
+    That is exactly the case that answered «not_yours» to the person who asked for the page.
+    """
+    try:
+        t = str(tok or "")
+        if not t:
+            return False
+        try:
+            sid = _anon_sid_of(request)
+        except Exception:  # noqa: BLE001 - no visitor id, no claim
+            sid = ""
+        if not sid:
+            return False
+        if _cl_page_owner(t) == ("anon:" + sid):
+            return True
+        return t in _cl_pages_index_list("anon:" + sid)
+    except Exception:  # noqa: BLE001 - a doubt here means no bar and no publish
+        return False
+
+
+def _cl_claim_anon(request, cid):
+    """3.5.568: the pages this browser built while signed out become this account's.
+
+    Same browser only, and that is the safety property, not a limitation to work around: the
+    list is keyed by the visitor id the signed cookie verifies to, and a record is rewritten
+    only when it still names that visitor. A second browser, a guessed id or a forged signature
+    rewrites nothing. The store is read here, never required: an unreadable store skips the
+    claim and never fails a sign-in.
+    """
+    try:
+        me = str(cid or "")[:120]
+        if not me or me.startswith("anon:"):
+            return 0
+        try:
+            sid = _anon_sid_of(request)
+        except Exception:  # noqa: BLE001 - no visitor id, no claim
+            sid = ""
+        if not sid:
+            return 0
+        n = 0
+        for t in _cl_pages_index_list("anon:" + sid):
+            try:
+                rec = _cl_page_record(t)
+            except Exception:  # noqa: BLE001 - one unreadable page never stops the rest
+                continue
+            if not rec:
+                continue
+            if str(rec.get("cid") or "") != ("anon:" + sid):
+                continue
+            rec["cid"] = me
+            rec["claimed_at"] = int(_time.time())
+            rec["anon"] = ("anon:" + sid)[:120]
+            try:
+                if _kv_set("build:" + t, json.dumps(rec, ensure_ascii=False)):
+                    _cl_pages_index_add(me, t)
+                    n += 1
+            except Exception:  # noqa: BLE001
+                continue
+        if n:
+            logging.getLogger("omega.codelab").info("claimed %d page(s) on sign-in", n)
+        return n
+    except Exception:  # noqa: BLE001 - a claim never costs a sign-in
+        _guard_err("codelab:claim")
+        return 0
+
+
+def _cl_page_pub_set(tok, url):
+    """3.5.568: the address this page was published to, on the record, so /my can link it."""
+    try:
+        rec = _cl_page_record(tok)
+        if not rec or not str(url or "").strip():
+            return False
+        rec["pub"] = str(url)[:300]
+        rec["pub_at"] = int(_time.time())
+        return bool(_kv_set("build:" + str(tok or ""), json.dumps(rec, ensure_ascii=False)))
+    except Exception:  # noqa: BLE001 - a link that fails never costs a publish
+        _guard_err("codelab:pub_note")
+        return False
+
+
+def _pub_free_markup(html: str) -> str:
+    """3.5.568: what a free page carries, written into the page that is stored.
+
+    Not injected at render time: the bytes in pubpage:<slug> are the bytes a visitor gets, so
+    what was published is what can be read back and checked. A tag the page already carries is
+    left alone, and anything that fails returns the page untouched.
+    """
+    try:
+        h = str(html or "")
+        if not h:
+            return html
+        low = h.lower()
+        if 'name="robots"' not in low:
+            i = low.find("</head>")
+            if i >= 0:
+                h = h[:i] + '<meta name="robots" content="noindex">' + h[i:]
+        if 'id="om-made"' not in h.lower():
+            _mark = ('<div id="om-made" style="padding:16px 12px;text-align:center;'
+                     'font:13px/1.6 system-ui,-apple-system,Tahoma,sans-serif;opacity:.8">'
+                     '<a href="%s" rel="noopener" style="color:inherit;text-decoration:none">'
+                     'اتعملت بـ OMEGA AI</a></div>' % _cl_esc(_public_base()))
+            i = h.lower().rfind("</body>")
+            h = (h + _mark) if i < 0 else (h[:i] + _mark + h[i:])
+        return h
+    except Exception:  # noqa: BLE001 - a mark that fails never costs the page
         return html
 
 
@@ -2667,18 +2845,12 @@ def _cl_page_may_publish(request, tok: str, cid: str) -> bool:
     except Exception:  # noqa: BLE001
         pass
     own = _cl_page_owner(tok)
-    if not own:
-        return False
-    if own.startswith("anon:"):
-        # 3.5.567 (Main 11:55): build without an account, publish after a free one. The claim is
-        # the signed visitor cookie the build was made under. A second browser carries a different
-        # id, and a forged signature fails `_anon_verify`, so a page cannot be claimed by guessing
-        # one - the id is HMAC-signed with the session secret and never travels in a URL.
-        try:
-            _vid = _anon_sid_of(request)
-        except Exception:  # noqa: BLE001 - no readable cookie, no claim
-            _vid = ""
-        return bool(_vid) and own == ("anon:" + _vid)
+    # 3.5.568 (Main 12:07): a page with no owner, or one owned by a visitor id, is answered by
+    # the browser that built it rather than by the record alone. The record comparison refused
+    # the person who asked for the page, and a page whose record names nobody - the chat door
+    # recorded an empty owner - could not be published by anyone at all.
+    if not own or own.startswith("anon:"):
+        return _cl_visitor_owns(request, tok)
     try:
         _s = _read_session(request) or {}
         _me = str(_s.get("sub") or _s.get("email") or "")[:120]
@@ -2702,7 +2874,10 @@ def _cl_page_adopt(tok: str, cid: str) -> bool:
             return False
         rec["cid"] = str(cid)[:120]
         rec["adopted_at"] = int(_time.time())
-        return bool(_kv_set("build:" + str(tok or ""), json.dumps(rec, ensure_ascii=False)))
+        _ok = bool(_kv_set("build:" + str(tok or ""), json.dumps(rec, ensure_ascii=False)))
+        if _ok:
+            _cl_pages_index_add(str(cid)[:120], tok)
+        return _ok
     except Exception:  # noqa: BLE001 - an adoption that fails leaves the page as it was
         return False
 
@@ -2722,6 +2897,9 @@ async def api_publish(request: Request, body: dict = Body(default=None)):
     if str(_t.get("id")) not in _PUB_TIERS:
         return JSONResponse({"ok": False, "error": "plan", "tier": str(_t.get("id")),
                              "line": _PUB_PLAN_LINE}, status_code=403)
+    # 3.5.568: every account publishes. The plan decides whether the page is indexed and
+    # carries the mark, not whether the client can put his own page on the internet.
+    _indexable = str(_t.get("id")) in _PUB_INDEXED
     used, limit = _pub_quota(cid)
     if limit is not None and used >= limit:
         return JSONResponse({"ok": False, "error": "rate", "used": used, "limit": limit,
@@ -2737,27 +2915,34 @@ async def api_publish(request: Request, body: dict = Body(default=None)):
     if not _cl_page_may_publish(request, tok, cid):
         return JSONResponse({"ok": False, "error": "not_yours"}, status_code=403)
     _html = str(hit[0])
+    if not _indexable:
+        _html = _pub_free_markup(_html)
     _m = re.search(r"<title[^>]*>(.*?)</title>", _html, re.S | re.I)
     _title = _htmllib.unescape(re.sub(r"\s+", " ", _m.group(1)).strip())[:90] if _m else ""
     _prompt = str(hit[2] or "") if len(hit) > 2 else ""
     _slug = "omega-%s-%s" % (_pub_repo_slug(_title or _prompt), _time.strftime("%Y%m%d", _time.gmtime()))
-    out = _gh_publish(slug=_slug, title=_title or _slug, body="", html=_html)
+    out = _gh_publish(slug=_slug, title=_title or _slug, body="", html=_html,
+                      indexable=_indexable)
     if not out.get("url") or out.get("pages") not in (200, 201, 409):
         logging.getLogger("omega.publish").warning(
             "publish failed codes=%s", {k: out.get(k) for k in ("user", "create", "commit", "pages")})
         # 3.5.208 (Main 19:00): a client must get a live link even when the GitHub leg cannot
         # land. The page goes out on our own domain under a slug, and that is the link returned.
         _local = _cl_publish_local("%s-%s" % (_pub_repo_slug(_title or _prompt), tok[:6]),
-                                   _html, _title or "")
+                                   _html, _title or "", indexable=_indexable)
         if _local.get("ok"):
             _pub_count(cid)
             _cl_page_adopt(tok, cid)
-            return JSONResponse({"ok": True, "url": _local["host"], "via": "own_domain"})
+            _cl_page_pub_set(tok, _local["host"])
+            return JSONResponse({"ok": True, "url": _local["host"], "via": "own_domain",
+                                 "indexable": bool(_indexable)})
         return JSONResponse({"ok": False, "error": "publish_failed"}, status_code=502)
     _pub_count(cid)
     _cl_page_adopt(tok, cid)
+    _cl_page_pub_set(tok, out["url"])
     logging.getLogger("omega.publish").info("published %s by %s", out.get("repo"), cid[:12])
-    return JSONResponse({"ok": True, "url": out["url"], "repo": out.get("repo"), "slug": _slug})
+    return JSONResponse({"ok": True, "url": out["url"], "repo": out.get("repo"), "slug": _slug,
+                         "indexable": bool(_indexable)})
 
 
 @app.get("/diagnostics")
@@ -16564,6 +16749,11 @@ def auth_google_callback(request: Request, code: str = "", state: str = "", erro
     resp = RedirectResponse(_next, status_code=302)
     resp.set_cookie(SESSION_COOKIE, _make_session(cfg, user, request), max_age=SESSION_SECONDS,
                     httponly=True, samesite="lax", secure=True)
+    # 3.5.568: the pages this browser built while signed out become this account's.
+    try:
+        _cl_claim_anon(request, str(user.get("sub") or user.get("email") or ""))
+    except Exception:  # noqa: BLE001 - a claim never costs a sign-in
+        _guard_err("auth:claim")
     resp.delete_cookie(STATE_COOKIE)
     resp.delete_cookie(NEXT_COOKIE)
     resp.delete_cookie(_SIGNIN_FROM_COOKIE)
@@ -16619,6 +16809,11 @@ async def auth_google_gsi(request: Request):
     _sess_val = await _in_exec(_make_session, cfg, user, request)
     resp.set_cookie(SESSION_COOKIE, _sess_val, max_age=SESSION_SECONDS,
                     httponly=True, samesite="lax", secure=True)
+    # 3.5.568: the pages this browser built while signed out become this account's.
+    try:
+        _cl_claim_anon(request, str(user.get("sub") or user.get("email") or ""))
+    except Exception:  # noqa: BLE001 - a claim never costs a sign-in
+        _guard_err("auth:claim")
     return resp
 
 
@@ -23798,7 +23993,9 @@ async def _chat_build_reply(msg, request=None):
             _cs = _read_session(request) or {}
         except Exception:  # noqa: BLE001 - no session means an ownerless page, as before
             _cs = {}
-        _ccid = str(_cs.get("sub") or _cs.get("email") or "")[:120]
+        # 3.5.568: a signed-out chat build belongs to the visitor id, the same owner
+        # /api/codelab/build records, so the browser that asked for it can publish it.
+        _ccid = str(_cs.get("sub") or _cs.get("email") or "")[:120] or _own_chat
         threading.Thread(target=_cl_build_worker, args=(_jid, str(msg)[:800], _ccid),
                          daemon=True).start()
         # 3.4.884 (Main 11:22): «السطر «ببني» لازم يوصل فوراً قبل ما البناء يبدأ». The build
@@ -56327,7 +56524,7 @@ def _pub_seo_apply(html: str, slug: str, base: str = "") -> str:
         return html
 
 
-def _cl_publish_local(slug, html, name="", v=0) -> dict:
+def _cl_publish_local(slug, html, name="", v=0, indexable=True) -> dict:
     """Publish without a third party.
 
     3.5.208 (Main 19:00): the only publish path needed a Cloudflare Workers token that this
@@ -56357,10 +56554,13 @@ def _cl_publish_local(slug, html, name="", v=0) -> dict:
                                            "at": _time.time(), "v": int(v or 0),
                                            "prev": _prev}, ensure_ascii=False))
         _kv_set("site:%s" % s, _url)
-        try:
-            _kv_set("seo:pub:" + s, _url)
-        except Exception:  # noqa: BLE001 - a sitemap entry never fails a publish
-            pass
+        # 3.5.568: a page that says noindex is not listed in the sitemap. An entry for a
+        # page that asks not to be indexed is a contradiction a crawler reports.
+        if indexable:
+            try:
+                _kv_set("seo:pub:" + s, _url)
+            except Exception:  # noqa: BLE001 - a sitemap entry never fails a publish
+                pass
     except Exception as exc:  # noqa: BLE001 - a store that errors is a failed publish, not a 500
         return {"ok": False, "error": "store_failed:%r" % (exc,)}
     return {"ok": True, "host": "%s/p/%s" % (_public_base(), s), "slug": s, "via": "own_domain",
@@ -57197,6 +57397,9 @@ def _cl_build_page(prompt, spec=None, cid=""):
                                            ensure_ascii=False))
     except Exception:  # noqa: BLE001 - a page that cannot be saved still serves this instance
         _guard_err("codelab:kv_save")
+    # 3.5.568: the owner's own list, written after the record it names, so /my and the claim
+    # both have something to read.
+    _cl_pages_index_add(cid, tok)
     while len(_CL_PAGES) > _CL_PAGES_MAX:
         _CL_PAGES.pop(next(iter(_CL_PAGES)))
     # 3.4.552: the client's own link. A publish that fails never loses the page: it stays on
@@ -57662,6 +57865,68 @@ _CL_BRIEF_HTML = r"""<!doctype html>
 </body>
 </html>
 """
+
+
+_MY_HTML = """<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>صفحاتك</title>
+<style>body{margin:0;background:#f6f5fb;color:#17171f;font-family:system-ui,-apple-system,Tahoma,sans-serif;
+line-height:1.7;padding:28px 18px}main{max-width:36rem;margin:0 auto}h1{font-size:1.3rem;margin:0 0 4px}
+p.sub{margin:0 0 18px;color:#555;font-size:.95rem}ul{list-style:none;padding:0;margin:0}
+li{background:#fff;border:1px solid #e6e3f0;border-radius:14px;padding:14px 16px;margin:0 0 10px}
+h2{font-size:1rem;margin:0 0 6px}a{color:#0f766e;text-decoration:none;margin-inline-end:14px;font-weight:700}
+a.new{display:inline-block;margin-top:8px;background:#0f766e;color:#fff;border-radius:12px;padding:10px 16px}
+.empty{color:#555}</style></head><body><main><h1>صفحاتك</h1>
+<p class="sub">كل صفحة عملتها من المتصفح ده.</p>__ROWS__
+<a class="new" href="/brief">اعمل صفحة جديدة</a></main></body></html>"""
+
+
+@app.get("/my")
+def _my_pages(request: Request):
+    """3.5.568 (Main 12:07): the way back to a page after the tab is closed.
+
+    The visitor's own list, or the account's when there is a session: the same list the claim
+    reads. No page of anyone else's is reachable from here, and the page carries noindex.
+    """
+    _own = ""
+    try:
+        _s = _read_session(request) or {}
+        _own = str(_s.get("sub") or _s.get("email") or "")[:120]
+    except Exception:  # noqa: BLE001 - no session means the visitor's own list
+        _own = ""
+    if not _own:
+        try:
+            _own = "anon:" + _anon_sid_of(request)
+        except Exception:  # noqa: BLE001
+            _own = ""
+    _rows = []
+    for _t in _cl_pages_index_list(_own):
+        try:
+            _rec = _cl_page_record(_t)
+        except Exception:  # noqa: BLE001 - one unreadable page never hides the rest
+            continue
+        if not _rec or not str(_rec.get("html") or "").strip():
+            continue
+        _title = ""
+        try:
+            _mt = re.search(r"<title[^>]*>(.*?)</title>", str(_rec.get("html")), re.S | re.I)
+            if _mt:
+                _title = _htmllib.unescape(re.sub(r"\s+", " ", _mt.group(1)).strip())[:80]
+        except Exception:  # noqa: BLE001
+            _title = ""
+        _rows.append((_t, _title or "صفحة", str(_rec.get("pub") or "")))
+    if not _rows:
+        _body = '<p class="empty">لسه مفيش صفحات هنا. اعمل واحدة وارجع من نفس المتصفح.</p>'
+    else:
+        _bits = []
+        for _t, _title, _pub in _rows[:40]:
+            _links = '<a href="/build/%s">معاينة</a>' % _t
+            if _pub:
+                _links += '<a href="%s">المنشورة</a>' % _cl_esc(_pub)
+            _bits.append("<li><h2>%s</h2>%s</li>" % (_cl_esc(_title), _links))
+        _body = "<ul>" + "".join(_bits) + "</ul>"
+    return HTMLResponse(_MY_HTML.replace("__ROWS__", _body),
+                        headers={"cache-control": "no-store"})
 
 
 @app.get("/brief")
@@ -58808,6 +59073,14 @@ def _codelab_page(tok: str, request: Request):
                 _owner = True
         except Exception:  # noqa: BLE001 - no session means no bar
             pass
+    # 3.5.568: the visitor who built this page in this browser sees the control too, so the
+    # last step of the funnel exists for him before he has an account.
+    if not _owner:
+        try:
+            if str(request.cookies.get(_ANON_COOKIE) or "") and _cl_visitor_owns(request, tok):
+                _owner = True
+        except Exception:  # noqa: BLE001 - no visitor id means no bar
+            _guard_err("codelab:bar_owner")
     if _owner:
         _html = _pub_bar(_html, tok)
     # 3.5.219 (Main 20:44): a preview is shared by link, which is what the client wants, but it
@@ -61004,6 +61277,11 @@ def _auth_session_cookie(resp, sess: dict, request=None):
     resp.set_cookie(SESSION_COOKIE, _make_session(_auth_cfg(), sess, request),
                     max_age=_AUTH_SESSION_DAYS * 24 * 3600,
                     httponly=True, samesite="lax", secure=True)
+    # 3.5.568: the pages this browser built while signed out become this account's.
+    try:
+        _cl_claim_anon(request, str(sess.get("sub") or sess.get("email") or ""))
+    except Exception:  # noqa: BLE001 - a claim never costs a sign-in
+        _guard_err("auth:claim")
     return resp
 
 

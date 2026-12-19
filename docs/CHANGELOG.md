@@ -11,6 +11,57 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.568
+
+Base: the live 3.5.567 bytes (`03502a0`, md5 `04dc07e1cbe7717fbd85d88064f4b99d`). This is the
+builder's funnel cut re-cut against that base, merged with the two things 567 already shipped, plus
+one housekeeping route.
+
+**Why this is a merge and not a third build.** 567 and the builder's cut were made in parallel from
+the same brief, so both implemented the claim. One survives: the cut's `_cl_visitor_owns` and
+`_cl_claim_anon` are kept because the cut also writes the visitor's own page list at build time, so
+the check reads a fact the build recorded rather than re-deriving one; `_cl_page_adopt` from 567 is
+kept and now also files the page under the account.
+
+**The collision that would have shipped silently.** 567 added `free` to `_PUB_TIERS` to let a free
+account publish. The cut used that same tuple as the *indexed* set, so a straight re-cut would have
+published free pages indexed and unbadged: the paid tier buying nothing on this path, and a free page
+telling search engines to index it. The cut splits them — `_PUB_TIERS` (who may publish) and
+`_PUB_INDEXED` (business/pro/owner, whose pages are indexed and carry no badge). A free page is
+`noindex` and carries «اتعملت بـ OMEGA AI».
+
+**Why 567's claim refused the browser that built the page.** The page's record named nobody: the chat
+door passed `""` as the owner, and 567 did not touch that line. The decision was right and the record
+was wrong. The cut passes the visitor id there.
+
+**Also in this version:** the publish bar renders for the browser that built the page (same signed
+visitor cookie the claim uses), a signed-out press links to `/login?next=<this page>` instead of
+failing, `/my` lists a visitor's own pages so a closed tab is not a lost page, and a free page is not
+written to `seo:pub:` so `/sitemap.xml` never lists a page that asks not to be indexed.
+`POST /api/guard/cancel` (from 567) stays.
+
+Verified locally:
+
+| gate | result |
+|---|---|
+| builder's funnel probe, 11 groups, end to end through the real routes | **PASS, 65 checks** |
+| `gate_566.py` (the content rule, both directions) | PASS |
+| `gate_565_title.py` | PASS (its last case now allows an empty kept item, which is 566's rule) |
+| `gate_567_funnel.py` (free tier, claim, adoption, cancel) | PASS |
+| `ci_guard.py app ci_baseline.json` | PASSED — 31 files, urlopen 108, swallowed 469, duplicates 3 |
+| `run_gates.sh`, 12 gates | GREEN |
+
+**Two limits, measured rather than assumed, and accepted:** an ownerless page with no list entry
+stays an unpublished preview (the two evidence pages from this morning are that), and a visitor
+cookie reissued between build and publish means that browser cannot publish that page — the
+alternative is trusting the record alone, which would let anyone publish anyone's page.
+
+**What this did not do.** The guard alert still reaches the owner rather than the customer (K-023).
+`ok_claim` is still word containment for descriptions. The `/services` duplicate `_services_html` is
+still there.
+
+---
+
 ## 19 December 2026 — 3.5.567
 
 Base: the live 3.5.566 bytes (`a112db3`). The funnel, plus two housekeeping items.

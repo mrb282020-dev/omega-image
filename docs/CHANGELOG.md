@@ -11,6 +11,52 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.566
+
+Base: the live 3.5.565 bytes (`1c38991`). Two changes, and the first one changes the primitive
+rather than moving the same test to a fourth field.
+
+1. **Nothing is deleted for a content reason.** An item is never removed: it keeps its name and its
+   price and loses only what in its description is not the client's. A section is never removed: it
+   keeps its heading and its items and loses only an ungrounded intro. The description now keeps the
+   client's words and drops the model's, instead of emptying the field — emptying it lost
+   «بطماطم وخيار وجزر وخس» from a live page because the model had added the word «مشكلة».
+2. **The tagline is always `_cl_from_brief`'s own clause; the model's tagline is never used.** A
+   live 564 page turned «خدمة سريعة وأسعار مناسبة» into «قهوة سريعة وأسعار مناسبة»: every word
+   contained in the brief, the claim rearranged into one the client never made. The tagline is the
+   meta description, `og:description`, `twitter:description` and the JSON-LD description.
+3. **The guard order is a record that activates.** `POST /api/guard/order` writes a `pending` row
+   (https page, contact, no money); `POST /api/guard/confirm` behind `_admin_ok` creates the
+   `page_change` job at 24h, records its id and sets `active`; a failed job creation leaves the row
+   `pending` with the error on it; `GET /api/guard/orders` lists what is waiting. The page's form
+   posts to that route and its success line is «وصلنا طلبك، وهنبدأ المتابعة أول ما نأكد التحويل.»
+
+Verified locally, `gate_566.py`, one run:
+
+| case | 565 (control) | 566 |
+|---|---|---|
+| brief B: item kept, name, price «40 جنيه», «بطماطم/خيار/جزر/خس» render | FAIL (name only, no text) | PASS |
+| brief B: the model's own word «مشكلة» does not render | PASS | PASS |
+| brief A: no invented ingredient renders | PASS | PASS |
+| the model's rearranged tagline is not used | FAIL | PASS |
+| order → `pending`; non-https → 422; confirm and list without the key → 404 | FAIL (no route) | PASS |
+| no jobs module → 503 and still `pending`; failed creation → 422 and `pending` | — | PASS |
+| with the key → `active`, job id recorded, `page_change` at 24h | — | PASS |
+| 563's card case: a stated claim renders, an unstated one does not | PASS | PASS |
+
+Also green: builder's probe 99 checks, `ci_guard` PASSED, `run_gates.sh` GREEN.
+
+**What 3.5.566 did not fix.** `ok_claim` is still word containment, so a description assembled from
+the brief's words in a different order still passes — the tagline is now immune because it is never
+the model's, the description is not. Stripping words from a sentence can leave an odd line where the
+removed word was a connector; the residue under two words is dropped rather than rendered, but a
+three-word fragment can still read awkwardly. The guard watch still runs on the owner's account and
+alerts the owner: there is no per-customer delivery address (K-023), and the order's copy promises no
+alert to the customer for that reason. 563's card case is proven deterministically in the gate, not
+on a live page — the live model has not been observed emitting a card for a brief that states one.
+
+---
+
 ## 19 December 2026 — 3.5.564
 
 Base: the live 3.5.563 bytes (`f3fa770`, `app/omega/api.py` md5 `b786f2d0fa3b32970f6da99f9c8d779b`),

@@ -61,7 +61,10 @@ jobs to `cid` (`api.py:7624`); `/business/guard` takes no payment and its order 
 for a few customers. It does not scale, and a customer who is not relayed to receives nothing.
 **Fix.** A subscription row per customer, a delivery address, and a worker that notifies the customer
 rather than the owner — the same shape the deferred hourly tier needs (D-021).
-**Status.** Open, S2. Not a reason to take the page down: it sells what it does.
+**3.5.566.** The order now activates: `POST /api/guard/order` writes a `pending` row and
+`POST /api/guard/confirm` (admin key) creates the 24h `page_change` job and records its id.
+What remains is the delivery address: the alert still reaches the owner, who relays it.
+**Status.** Open, S2, narrower: the activation exists, the customer-facing alert does not.
 
 ### K-002 · A price question hands out the transfer number before agreement
 **What.** «بكام خطة برو؟» was answered, in 0.03 s, with the price **and** the wallet number and

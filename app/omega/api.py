@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.565"
+VERSION = "3.5.566"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -484,6 +484,9 @@ _PUB_PAGE_CSP = (
 # site would lock itself out.
 _PUBLIC_EXACT = ("/login", "/contact", "/plans", "/health", "/ready", "/api/me", "/favicon.ico",
                  "/tools", "/api/support",
+                 # 3.5.566: the guard order page is read by a stranger who has not signed in. The
+                 # confirm and the list are gated by _admin_ok and answer 404 without the key.
+                 "/api/guard/order", "/api/guard/confirm", "/api/guard/orders",
                  # 3.5.306 (Main 19:58): the passive check is the free door - three scans a day
                  # for a visitor with no account, which is the point of it.
                  "/security", "/api/security/scan",
@@ -850,6 +853,11 @@ _ROUTE_DECL = {
     ("POST", "/api/style-pref"): ("public", 30),
     ("POST", "/api/style-types"): ("session", 120),
     ("POST", "/api/support"): ("public", 5),
+    # 3.5.566: the guard order. The two that read or activate are public in the table and answer
+    # 404 from _admin_ok without the key - the same shape the write routes already use.
+    ("POST", "/api/guard/order"): ("public", 5),
+    ("POST", "/api/guard/confirm"): ("public", 20),
+    ("GET", "/api/guard/orders"): ("public", 20),
     ("POST", "/api/task"): ("session", 120),
     ("POST", "/api/tools/kill"): ("public", 30),
     ("POST", "/api/tools/{tid}"): ("public", 30),
@@ -55665,13 +55673,16 @@ def _cl_guard_content(c, prompt) -> dict:
         # description, og:description, twitter:description and the JSON-LD description - so an
         # invented tagline is invented in every place a crawler or a share card reads. When it
         # fails, the brief's own surviving clause replaces it; with none, the field stays empty.
-        if c.get("tagline"):
-            if (not ok_text(c.get("tagline")) or not ok_claim(c.get("tagline"))
-                    or _cl_dangling(c.get("tagline"))):
-                try:
-                    c["tagline"] = str(_cl_from_brief(raw).get("tagline") or "")[:130]
-                except Exception:  # noqa: BLE001 - a tagline is never worth the page
-                    c["tagline"] = ""
+        # 3.5.566 (Main 11:49): the tagline is the client's own clause, always - the model's
+        # tagline is never used. A live 564 page turned the brief's «خدمة سريعة وأسعار مناسبة»
+        # into «قهوة سريعة وأسعار مناسبة»: every word was in the brief and the claim was
+        # rearranged into one the client never made. Word containment cannot catch recombination,
+        # and this is the field that is also the meta description, og:description,
+        # twitter:description and the JSON-LD description.
+        try:
+            c["tagline"] = str(_cl_from_brief(raw).get("tagline") or "")[:130]
+        except Exception:  # noqa: BLE001 - a tagline is never worth the page
+            c["tagline"] = ""
         if c.get("eyebrow") and (not ok_text(c.get("eyebrow"))
                                  or not ok_claim(c.get("eyebrow"))):
             c["eyebrow"] = ""
@@ -55714,29 +55725,24 @@ def _cl_guard_content(c, prompt) -> dict:
         c["features"] = feats
         secs = []
         for sec in _cl_list(c.get("sections"), 4):
-            if not ok_text(sec.get("title")) or not ok_text(sec.get("intro")):
+            # 3.5.566 (Main 11:49): a section is never removed for a content reason. It keeps its
+            # heading and its items and loses only an intro that is not the client's - a heading
+            # the model wrote is a label, and deleting the section to delete the label took the
+            # client's own menu with it (live 564/565: heading kept, every item gone).
+            if str(sec.get("intro") or "").strip() and (
+                    not ok_text(sec.get("intro")) or not ok_claim(sec.get("intro"))):
                 sec["intro"] = ""
-                if not ok_text(sec.get("title")):
-                    continue
             items = []
             for it in _cl_list(sec.get("items"), 9):
-                if not ok_text(it.get("text")) or not ok_text(it.get("title")):
-                    _dropped["items"] += 1
-                    continue
+                # 3.5.566 (Main 11:49): nothing is deleted for a content reason. The item is the
+                # client's - he named it and priced it - and it keeps its name and its price,
+                # losing only a description that is not his. The name is the client's words; a
+                # name with none of them is left empty rather than kept, so an invented product
+                # has no name to render, and a name the model lengthened keeps the client's part.
                 if not ok_words(it.get("title")):
-                    # 3.5.565 (Main 11:41): the item is the client's; the name is the model's.
-                    # Dropping the item in order to drop the name lost the client's own
-                    # ingredients from a live page - brief B states «سلطة بطماطم وخيار وجزر وخس
-                    # بصلصة خفيفة» and 564 rendered no menu at all, because the model had named
-                    # it «سلطة خضار» and «خضار» is not in that brief. The name now keeps the
-                    # client's words and loses the rest; the item stays if anything of it is the
-                    # client's, and goes only when nothing is.
                     _kept = [w for w in _re.split(r"[\s،,]+", str(it.get("title") or ""))
                              if w and _rel_norm(w) in p]
                     it["title"] = " ".join(_kept)[:40]
-                    if not it["title"] and not ok_claim(it.get("text")):
-                        _dropped["items"] += 1
-                        continue
                 pr = _cl_txt(it.get("price"), 24)
                 if pr:
                     if not ok_text(pr):
@@ -55748,8 +55754,16 @@ def _cl_guard_content(c, prompt) -> dict:
                 # 3.5.564: the description is an assertion about the client's food. «سلطة وخضار»
                 # became «سلطة مشكلة بطماطم، خيار، جزر وخس بصلصة خفيفة» - five ingredients the
                 # client never named. The item keeps its name and its price and loses the prose.
+                # 3.5.566 (Main 11:49): the description keeps the client's words and loses the
+                # model's. Emptying it lost the client's own ingredients when the model had added
+                # one word of its own - «سلطة مشكلة بطماطم وخيار…» became nothing, and the menu
+                # read «سلطة» with no ingredients at all. Separators are collapsed and a residue
+                # of fewer than two words is dropped rather than rendered as a fragment.
                 if str(it.get("text") or "").strip() and not ok_claim(it.get("text")):
-                    it["text"] = ""
+                    _tw = [w for w in _re.split(r"[\s،,]+", str(it.get("text") or ""))
+                           if w and _rel_norm(w) in p]
+                    _ts = " ".join(_tw).strip(" ،,-")
+                    it["text"] = _ts if len(_tw) >= 2 else ""
                 items.append(it)
             sec["items"] = items
             # 3.5.564: the same test for the line under the section heading - «أشهى الأطباق
@@ -62797,6 +62811,131 @@ def _support_list(limit: int = 40) -> list:
     return out[:limit]
 
 
+# --- 3.5.566 (Main 11:49): a guard order is a record that activates, not a message ------------
+# A sold product that does not activate is the false claim one step later: the customer pays, he
+# gets a reply, and nobody watches. The order is written as `pending`, the owner confirms the
+# transfer with the admin key, and only then is the page_change job created and its id recorded.
+# No payment gateway and no money movement: he confirms transfers himself. No promise of an alert
+# to the customer either - the watch runs on the owner's account until a delivery address exists
+# that can receive one (K-023).
+_GUARD_KV = "gd:"
+
+
+def _guard_order_get(oid: str) -> dict:
+    try:
+        v = _kv_get(_GUARD_KV + str(oid or ""))
+        return json.loads(v) if v else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _guard_order_put(rec: dict) -> bool:
+    try:
+        return bool(_kv_set(_GUARD_KV + str(rec.get("id") or ""),
+                            json.dumps(rec, ensure_ascii=False)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _guard_url_ok(u: str) -> bool:
+    """The page we will watch: https, a real host, and not one of ours."""
+    u = str(u or "").strip()
+    if not u.lower().startswith("https://") or len(u) > 300 or " " in u:
+        return False
+    host = u.split("//", 1)[-1].split("/", 1)[0].lower().split(":")[0]
+    if not host or "." not in host:
+        return False
+    return not any(host == x or host.endswith("." + x) for x in
+                   ("onrender.com", "omega-ai", "localhost", "127.0.0.1", "0.0.0.0"))
+
+
+@app.post("/api/guard/order")
+async def api_guard_order(request: Request):
+    try:
+        b = await request.json()
+    except Exception:  # noqa: BLE001
+        b = {}
+    url = str((b or {}).get("url") or "").strip()[:300]
+    who = str((b or {}).get("contact") or "").strip()[:120]
+    name = str((b or {}).get("name") or "").strip()[:60]
+    if not _guard_url_ok(url):
+        return JSONResponse({"ok": False, "error": "ابعت لينك الصفحة اللي عايز نتابعها، ويبدأ بـ https."},
+                            status_code=422)
+    if len(who) < 5:
+        return JSONResponse({"ok": False, "error": "محتاجين رقم أو إيميل نكلمك عليه."},
+                            status_code=422)
+    oid = "grd_" + secrets.token_hex(6)
+    rec = {"id": oid, "at": int(_time.time()), "name": name, "contact": who, "url": url,
+           "status": "pending", "job_id": ""}
+    if not _guard_order_put(rec):
+        return JSONResponse({"ok": False, "error": "مش قادر أسجل الطلب دلوقتي، جرّب تاني."},
+                            status_code=503)
+    return JSONResponse({"ok": True, "id": oid, "status": "pending",
+                         "reply": "وصلنا طلبك، وهنبدأ المتابعة أول ما نأكد التحويل."})
+
+
+@app.post("/api/guard/confirm")
+async def api_guard_confirm(request: Request):
+    if not _admin_ok(request):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    try:
+        b = await request.json()
+    except Exception:  # noqa: BLE001
+        b = {}
+    oid = str((b or {}).get("id") or "").strip()[:40]
+    rec = _guard_order_get(oid)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    if rec.get("status") == "active" and rec.get("job_id"):
+        return JSONResponse({"ok": True, "id": oid, "status": "active", "job_id": rec["job_id"],
+                             "already": True})
+    j = _jobs_obj()
+    if not j:
+        return JSONResponse({"ok": False, "error": "jobs_unavailable"}, status_code=503)
+    try:
+        res = j.call_tool("guard-orders", "guard:" + oid, "background_job_create",
+                          {"kind": "page_change", "url": rec.get("url"),
+                           "every_hours": 24, "note": "guard order " + oid})
+    except Exception as exc:  # noqa: BLE001
+        _guard_err("api_guard_confirm")
+        res = {"ok": False, "error": type(exc).__name__}
+    if not (res or {}).get("ok"):
+        # The order stays pending: a confirmation that did not create a watch must not read as
+        # one that did.
+        rec["last_error"] = str((res or {}).get("error") or "job_failed")[:120]
+        _guard_order_put(rec)
+        return JSONResponse({"ok": False, "error": "job_failed", "status": "pending",
+                             "detail": rec["last_error"]}, status_code=422)
+    rec["job_id"] = str((res or {}).get("job_id") or "")
+    rec["status"] = "active"
+    rec["active_at"] = int(_time.time())
+    rec.pop("last_error", None)
+    _guard_order_put(rec)
+    return JSONResponse({"ok": True, "id": oid, "status": "active", "job_id": rec["job_id"]})
+
+
+@app.get("/api/guard/orders")
+async def api_guard_orders(request: Request):
+    if not _admin_ok(request):
+        return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    out = []
+    try:
+        rep = _neon_sql("SELECT k, v FROM omega_kv WHERE k LIKE 'gd:%' LIMIT 300")
+        for r in ((rep or {}).get("rows") or []):
+            try:
+                out.append(json.loads(str(r.get("v") or "{}")))
+            except Exception:  # noqa: BLE001
+                continue
+    except Exception:  # noqa: BLE001
+        _guard_err("api_guard_orders")
+        return JSONResponse({"ok": False, "error": "store_unreachable"}, status_code=503)
+    out.sort(key=lambda d: int(d.get("at") or 0), reverse=True)
+    pend = [d for d in out if d.get("status") == "pending"]
+    act = [d for d in out if d.get("status") == "active"]
+    return JSONResponse({"ok": True, "pending": len(pend), "active": len(act),
+                         "orders": out[:60]})
+
+
 @app.post("/owner/support")
 async def owner_support_close(request: Request):
     if not _owner_ok(request):
@@ -64716,6 +64855,7 @@ _PRODUCT_FORM = """
 <form id="pf">
   <label for="pn">اسمك</label><input id="pn" name="name" autocomplete="name">
   <label for="pc">تليفون أو إيميل نكلمك عليه</label><input id="pc" name="contact" autocomplete="tel">
+  <label for="pu">لينك الصفحة اللي عايزنا نتابعها</label><input id="pu" name="url" inputmode="url" placeholder="https://">
   <label for="pm">عايز تقولنا إيه؟</label><textarea id="pm" name="message" placeholder="__PH__"></textarea>
   <button type="submit">ابعت الطلب</button>
   <div class="done" id="pok">وصلنا طلبك. هنرد عليك على الرقم أو الإيميل اللي كتبته.</div>
@@ -64726,9 +64866,11 @@ document.getElementById('pf').addEventListener('submit', async function(e){
   e.preventDefault();
   var b = {name: document.getElementById('pn').value,
            contact: document.getElementById('pc').value,
+           url: document.getElementById('pu').value,
            message: '__TITLE__ — ' + (document.getElementById('pm').value || '')};
   try {
-    var r = await fetch('/api/support', {method:'POST', credentials:'same-origin',
+    // 3.5.566: the guard order is a record that activates, so it posts to its own route.
+    var r = await fetch('__ENDPOINT__', {method:'POST', credentials:'same-origin',
       headers:{'Content-Type':'application/json'}, body: JSON.stringify(b)});
     var j = await r.json().catch(function(){return {};});
     if (j && j.id) { document.getElementById('pok').style.display='block'; this.reset(); }
@@ -64793,7 +64935,9 @@ def _product_page_html(slug: str) -> str:
     if p.get("proof"):
         proof = ('<div class="proof"><b>مثال توضيحي</b>%s</div>' % p["proof"])
     lis = "".join("<li>%s</li>" % b for b in p["bullets"])
-    form = _PRODUCT_FORM.replace("__PH__", p["ph"]).replace("__TITLE__", p["title"])
+    _ep = "/api/guard/order" if str(slug or "") == "guard" else "/api/support"
+    form = (_PRODUCT_FORM.replace("__PH__", p["ph"]).replace("__TITLE__", p["title"])
+            .replace("__ENDPOINT__", _ep))
     return ('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>%s | OMEGA AI</title><style>%s</style></head><body><div class="wrap">'

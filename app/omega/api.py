@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.561"
+VERSION = "3.5.562"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1580,6 +1580,19 @@ async def _security_middleware(request: Request, call_next):
             _gate_ok = False
         if not _gate_ok:
             return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+        # 3.5.561 (Main 10:47): reading this tree and writing through it are different rights.
+        # Eleven POSTs live under /selftest - a plan onto an account, a file into the repo, a
+        # GitHub token into the store, the grandfather flag, an uploaded file, a stored photo,
+        # a fetched page, a site link, speech in and out, and the test account. The rule is the
+        # method, not a list of paths, so a route added tomorrow is closed until someone opens
+        # it on purpose.
+        if str(request.method or "").upper() != "GET" and _sp != "/openapi.json":
+            try:
+                _write_ok = _admin_ok(request)
+            except Exception:  # noqa: BLE001 - a gate that cannot answer is a closed gate
+                _write_ok = False
+            if not _write_ok:
+                return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
     try:
         resp = await call_next(request)
     except _BodyTooLarge:
@@ -3516,13 +3529,11 @@ def _harness_ok(request) -> bool:
             return True
     except Exception:  # noqa: BLE001
         pass
-    # 3.4.404 (Main 12:49): the probe key is an owner credential, so it opens the internal
-    # /selftest tree too. Without this, /selftest/diag 404s the one caller it was built for.
-    try:
-        if _probe_ok(request):
-            return True
-    except Exception:  # noqa: BLE001
-        pass
+    # 3.5.561 (Main 10:47): the probe key used to open this tree, on the reading that it was an
+    # owner credential. It is a shared value handed out to make a model call, and behind this
+    # gate sit fifty-nine routes, eleven of them POSTs that write - a file into the repo, a
+    # GitHub token into the store, a plan onto an account. A shared key reads nothing here now:
+    # the owner session or the per-boot harness key, and nothing else.
     try:
         got = str(request.headers.get("x-omega-harness") or "")
     except Exception:  # noqa: BLE001
@@ -3564,27 +3575,22 @@ def _admin_ok(request) -> bool:
         want = str(os.environ.get(_ADMIN_ENV) or "").strip()
     except Exception:  # noqa: BLE001
         return False
+    # 3.5.561 (Main 10:47): fails closed. An unset or empty key denies; a key shorter than any
+    # particular length is a weak key, not a licence to fall back to a shared one. The length
+    # heuristic and the probe-key fallback are both gone, because between them they meant the
+    # admin routes answered to the same value as the chat route whenever OMEGA_ADMIN_KEY was
+    # unset or short - which is the state the service is in today.
+    if not want:
+        return False
     h = str(request.headers.get("authorization") or "").strip()
     bearer = h[7:].strip() if h.lower().startswith("bearer ") else ""
-    if len(want) >= 24:
-        if not bearer:
-            return False
-        try:
-            return secrets.compare_digest(bearer.encode("utf-8", "surrogateescape"),
-                                          want.encode("utf-8"))
-        except Exception:  # noqa: BLE001
-            return False
-    try:
-        fallback = _probe_ok(request)
-    except Exception:  # noqa: BLE001
+    if not bearer:
         return False
-    if fallback:
-        try:
-            logging.getLogger("omega.admin").warning(
-                "admin route opened by the probe key: %s is not set", _ADMIN_ENV)
-        except Exception:  # noqa: BLE001 - a log line never decides a gate
-            return fallback
-    return fallback
+    try:
+        return secrets.compare_digest(bearer.encode("utf-8", "surrogateescape"),
+                                      want.encode("utf-8"))
+    except Exception:  # noqa: BLE001 - a credential that cannot be read is not the credential
+        return False
 
 
 # --- 3.4.179: protection 1 and 3. Per-identity limits in the answer path, counters the
@@ -61779,14 +61785,36 @@ _LOGIN_JS = r"""
 """
 
 
+_SESSION_SRC_SAID = None
+
+
 def _session_secret() -> str:
     """The key that signs a session. Same order the auth config already used, but it no
     longer requires the Google client to be present, so an email account can sign in on a
     server where only SESSION_SECRET is set."""
+    global _SESSION_SRC_SAID
     for name in ("SESSION_SECRET", "OMEGA_TOKEN_KEY", "GOOGLE_CLIENT_SECRET"):
         val = (os.environ.get(name) or "").strip()
         if val:
+            if _SESSION_SRC_SAID != name:
+                _SESSION_SRC_SAID = name
+                try:
+                    # 3.5.561 (Main 10:47): the name of the source, never the value. Without
+                    # this nobody can tell which of the three is signing sessions, and the
+                    # empty case below is the one that silently disables signing entirely.
+                    logging.getLogger("omega.auth").info(
+                        "session key source: %s", name)
+                except Exception:  # noqa: BLE001 - a log line never decides a key
+                    _guard_err("auth:session_src")
             return val
+    if _SESSION_SRC_SAID != "":
+        _SESSION_SRC_SAID = ""
+        try:
+            logging.getLogger("omega.auth").error(
+                "session key source: none - SESSION_SECRET, OMEGA_TOKEN_KEY and "
+                "GOOGLE_CLIENT_SECRET are all unset or empty; no session will be minted")
+        except Exception:  # noqa: BLE001
+            _guard_err("auth:session_src_none")
     return ""
 
 

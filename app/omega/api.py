@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.587"
+VERSION = "3.5.588"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8530,11 +8530,38 @@ def _task_mark(name: str) -> None:
         logging.getLogger("omega.loop").info("task mark skipped %r", exc)
 
 
+# 3.5.588 (Main 16:11): a mark is evidence only while it is fresh. 587 made the loops mark each
+# pass, which is true and useless when a pass lasts six hours: legs_probe marks, sleeps 6*3600,
+# and then labels every block in between. The published name is therefore gated on the mark being
+# under five seconds old - the longest periodic pass that should ever be blamed is far shorter.
+_TASK_MARK_FRESH_MS = 5000
+
+
+def _task_name_now(width: int = 40) -> str:
+    """The marked task while its mark is fresh, and an empty string once it has gone stale."""
+    try:
+        _age = (_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0
+        if _age > _TASK_MARK_FRESH_MS:
+            return ""
+        return str(_CUR_ROUTE.get("task") or "")[:width]
+    except Exception:  # noqa: BLE001 - a label never costs a block record
+        return ""
+
+
 def _task_wrap(name: str, fn):
     """Wrap a background loop so every block it causes can be attributed to it."""
     def _run(*a, **k):
         _task_mark(name)
-        return fn(*a, **k)
+        try:
+            return fn(*a, **k)
+        finally:
+            # 3.5.588 (Main 16:11): a loop that returns leaves no mark behind to be blamed for
+            # the next block. The freshness gate covers the loops that never return. Two dict
+            # assignments cannot raise, so this needs no handler - and the CI ratchet counts
+            # every silent one, which is the rule that keeps them from accumulating.
+            if str(_CUR_ROUTE.get("task") or "") == str(name or "")[:40]:
+                _CUR_ROUTE["task"] = ""
+                _CUR_ROUTE["since"] = _time.time()
     return _run
 
 
@@ -8542,9 +8569,20 @@ def _loop_lag_public() -> dict:
     """The lag picture as one small dict: worst since boot, total, and the last 60 seconds."""
     _now = _time.time()
     _marks = [t for t in list(_LOOP_LAG.get("marks") or []) if _now - float(t) <= 60.0]
+    # 3.5.588 (Main 16:11): count saturates and it hid the cause of a flat number. The watchdog
+    # waits once and records once, so a one-second hold is ONE record of 1.0s, not ten of 0.1s;
+    # under load blocks merge, count stops rising while the process is more blocked, and a
+    # fixed-rate timer looks like the only explanation left. A sum does not merge.
+    _blocked = 0.0
+    try:
+        _blocked = round(sum(float(e.get("lag") or 0.0) for e in list(_LOOP_LAG.get("recent") or [])
+                             if _now - float(e.get("t") or 0.0) <= 60.0), 3)
+    except Exception as _bexc:  # noqa: BLE001 - a sum never costs the picture
+        logging.getLogger("omega.loop").info("blocked60 skipped %r", _bexc)
     return {"worst": round(float(_LOOP_LAG.get("worst") or 0.0), 3),
             "count": int(_LOOP_LAG.get("n") or 0),
             "recent60": len(_marks),
+            "blocked60": _blocked,
             "last_at": int(_LOOP_LAG.get("at") or 0),
             "last_task": str(_LOOP_LAG.get("last_task") or ""),
             "last_route": str(_LOOP_LAG.get("last_route") or ""),
@@ -8568,7 +8606,7 @@ async def _loop_lag_watch() -> None:
                 # counter that only ever grows since boot answers questions with confidence.
                 # 3.5.585 (Main 15:32): which task and which route were live when the loop was
                 # held. Counts without names answer "is it happening"; only names answer "what".
-                _LOOP_LAG["last_task"] = str(_CUR_ROUTE.get("task") or "")[:40]
+                _LOOP_LAG["last_task"] = _task_name_now(40)
                 _LOOP_LAG["last_route"] = str(_CUR_ROUTE.get("path") or "")[:80]
                 # 3.5.586 (Main 15:47): a ring of the last eight blocks with the lag, what was
                 # marked, and how long ago that route started. The task marker is set once when a
@@ -8577,16 +8615,19 @@ async def _loop_lag_watch() -> None:
                 # from "no request at all".
                 _ring = list(_LOOP_LAG.get("last8") or [])
                 _ring.append({"lag": round(_lag, 3),
-                              "task": str(_CUR_ROUTE.get("task") or "")[:24],
+                              "task": _task_name_now(24),
                               "route": str(_CUR_ROUTE.get("path") or "")[:40],
                               "age_ms": int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0)})
                 _LOOP_LAG["last8"] = _ring[-8:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
                 _LOOP_LAG["marks"] = _marks[-200:]
+                _rec = list(_LOOP_LAG.get("recent") or [])
+                _rec.append({"t": _time.time(), "lag": round(_lag, 3)})
+                _LOOP_LAG["recent"] = _rec[-200:]
                 _log.warning("loop lag %.3fs last_route=%s task=%s age_ms=%d count=%d",
                              _lag, _CUR_ROUTE.get("path") or "-",
-                             _CUR_ROUTE.get("task") or "-",
+                             _task_name_now(40) or "-",
                              int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0),
                              int(_LOOP_LAG.get("n") or 0))
         except _aio.CancelledError:
@@ -8763,6 +8804,11 @@ def health(request: Request):
                              "loop_lag": _loop_lag_public(),
                              # 3.5.587: who waited out the store lock, most recent last.
                              "store_busy_who": list(_STORE_DIAG.get("busy_who") or [])[-4:],
+                             # 3.5.588 (Main 16:11): the queue itself, not only its failure.
+                             "store_wait": {
+                                 "over250": int(_STORE_DIAG.get("wait_n") or 0),
+                                 "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),
+                                 "last8": list(_STORE_DIAG.get("wait_who") or [])[-4:]},
                              "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.
@@ -37108,7 +37154,28 @@ def _neon_sql(query: str, params=None):
                 # 3.5.538 patch 419: bounded acquire, same one-statement-at-a-time semantics,
                 # and the hold is unchanged - request, getresponse and read stay together so a
                 # socket is never handed back with an unread body.
-                if not _NEON_CYCLE.acquire(timeout=_NEON_LOCK_WAIT):
+                # 3.5.588 (Main 16:11): the wait, not only the timeout. A thread that waits
+                # 1.9s and then gets the lock wrote nothing to store_busy_who, so a busy store
+                # could read as an idle one - 1847 requests at eight threads reproduced the tail
+                # and never filled the ring. Every acquire over 250ms is counted and named.
+                _cw0 = _time.time()
+                _cgot = _NEON_CYCLE.acquire(timeout=_NEON_LOCK_WAIT)
+                _cwait = _time.time() - _cw0
+                if _cwait >= 0.25:
+                    try:
+                        import sys as _sysw  # noqa: PLC0415
+                        _whow = "%s:%s" % (_sysw._getframe(1).f_code.co_name,
+                                           _sysw._getframe(2).f_code.co_name)
+                    except Exception:  # noqa: BLE001 - a name never fails a statement
+                        _whow = "?"
+                    _wr = list(_STORE_DIAG.get("wait_who") or [])
+                    _wr.append({"who": _whow[:80], "ms": int(_cwait * 1000.0),
+                                "at": int(_time.time())})
+                    _STORE_DIAG["wait_who"] = _wr[-8:]
+                    _STORE_DIAG["wait_n"] = int(_STORE_DIAG.get("wait_n") or 0) + 1
+                    _STORE_DIAG["wait_max_ms"] = max(int(_STORE_DIAG.get("wait_max_ms") or 0),
+                                                     int(_cwait * 1000.0))
+                if not _cgot:
                     # 3.5.587 (Main 15:55): a block that lands on exactly _NEON_LOCK_WAIT is a
                     # thread waiting this timeout out. Name the caller, so the next burst says
                     # which function is waiting - and whether it is running on the event loop,

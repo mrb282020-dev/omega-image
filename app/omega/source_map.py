@@ -92,8 +92,11 @@ def _get(url, ms=12.0):
 
 
 def _text(raw):
+    # 3.5.588 (Main 16:14): Google News puts the description in CDATA with the tags escaped, so
+    # stripping before unescaping handed the answer a literal <a href=...>. Decode first, then
+    # strip, so a snippet is prose in every feed.
     t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", raw or "", flags=re.S)
-    t = html.unescape(re.sub(r"<[^>]+>", " ", t))
+    t = re.sub(r"<[^>]+>", " ", html.unescape(t))
     return re.sub(r"\s+", " ", t)
 
 
@@ -220,6 +223,11 @@ def _mobile(q, n):
         ("phones7", "https://phones7.com/eg/prices/%s-price-in-egypt/"),
     ):
         slug = re.sub(r"[^a-z0-9]+", "-", str(q).lower()).strip("-")[:40]
+        # 3.5.588 (Main 16:14): the Arabic question reduced to "3" and the site answered 404 in
+        # 212ms. A slug with no Latin word is a page that cannot exist, so it is not requested.
+        if not re.search(r"[a-z]{2,}", slug):
+            LOG.info("sourcemap mobile %s skipped: no latin product name in %r", host, str(q)[:40])
+            continue
         try:
             st, raw = _get(u % slug)
         except Exception as exc:  # noqa: BLE001
@@ -348,6 +356,57 @@ def _any(q, n):
     return keep
 
 
+# 3.5.588 (Main 16:14): the price leg. Google News is the one source measured today that
+# answers an Arabic price question with a number - «قائمة أسعار الكنبة السرير في مصر.. تبدأ من
+# 2000 جنيه». The raw sentence is a bad query though: «كنبة 3 مقاعد» matched car adverts, and
+# «أسعار تلفزيون» matched a television channel. So the query is built from the question's own
+# head noun, a row has to mention that noun, and a row that states a price comes first.
+_PRICE_RE = re.compile(r"[\d][\d,\.]{2,}\s*(?:جنيه|ج\.م|جنيهًا|جنيها|EGP)")
+_PRICE_STOP = {"سعر", "أسعار", "اسعار", "بكام", "بكم", "كام", "النهاردة", "النهارده", "اليوم",
+               "دلوقتي", "في", "من", "على", "مصر", "لو", "سمحت", "فضلك", "عايز", "اعرف",
+               "أعرف", "ايه", "إيه", "قد", "إيه", "كام؟"}
+
+
+def _ar_norm(t):
+    """Alef and hamza folded, so «ايفون» matches «آيفون» in a headline."""
+    return re.sub(r"[أإآٱ]", "ا", str(t or "")).replace("ى", "ي")
+
+
+def _price_terms(q):
+    """The head noun of a price question and the first two words of it, for two queries."""
+    toks = [w for w in re.findall(r"[\w\u0621-\u064a]{2,}", str(q or ""))
+            if w not in _PRICE_STOP]
+    if not toks:
+        return "", ""
+    return toks[0], " ".join(toks[:2])
+
+
+def _news_price(q, n):
+    """News rows that price the thing that was asked about, a priced row first."""
+    head, two = _price_terms(q)
+    if not head:
+        return _news(q, n)
+    best = []
+    for _q in ("أسعار " + head, "أسعار " + two):
+        try:
+            rows = _news(_q, max(int(n) * 3, 8)) or []
+        except Exception as exc:  # noqa: BLE001 - a dead leg is not a failed answer
+            LOG.info("sourcemap news-price query %r err=%r", _q, repr(exc)[:80])
+            continue
+        _h = _ar_norm(head)
+        keep = [r for r in rows
+                if _h in _ar_norm((r.get("title") or "") + " " + (r.get("snippet") or ""))]
+        priced = [r for r in keep
+                  if _PRICE_RE.search((r.get("title") or "") + " " + (r.get("snippet") or ""))]
+        if priced:
+            LOG.info("sourcemap news-price q=%r priced=%d kept=%d", _q, len(priced), len(keep))
+            return priced[:n]
+        if keep and not best:
+            best = keep
+        LOG.info("sourcemap news-price q=%r priced=0 kept=%d", _q, len(keep))
+    return best[:n]
+
+
 def _match_fallback(q, n):
     """When the feed has no line for this team: only a row that states a score counts."""
     rows = _any(q, n * 3)
@@ -363,11 +422,17 @@ ROUTES = {
     "fact": [("wikipedia-ar", _fact)],
     "gold": [("theprice1", _gold), ("any", _any)],
     "fx": [("cbe", _fx), ("any", _any)],
-    "mobile": [("phones7", _mobile), ("any", _any)],
+    # 3.5.588 (Main 16:14): google-news is the first leg for a price question because it is the
+    # one source measured today that answers in Arabic with a number in the text - «القاهرة -
+    # أسوان بـ 150 جنيها», «خصومات تصل إلى 809 جنيهات». Bing's RSS returned ten IMDb pages for
+    # the fuel question, which the token filter correctly dropped, and that zero was being read
+    # as "no answer exists".
+    "goods": [("google-news-price", _news_price), ("bing-rss", _any)],
+    "mobile": [("phones7", _mobile), ("google-news-price", _news_price), ("any", _any)],
     "match": [("filgoal", _match), ("bing-rss", _match_fallback)],
     "official": [("official", _official), ("any", _any)],
-    "car": [("bing-rss", _any)],
-    "fuel": [("bing-rss", _any)],
+    "car": [("google-news-price", _news_price), ("bing-rss", _any)],
+    "fuel": [("google-news-price", _news_price), ("bing-rss", _any)],
     "any": [("bing-rss", _any)],
 }
 
@@ -456,8 +521,21 @@ def classify(msg):
                  r"شيفروليه|فيات|رينو|سكودا|سوزوكي|مازدا|هوندا|مرسيدس|بي ?إم|bmw|لادا|موديل|"
                  r"شيري|بي واي دي|byd|mg|جيلي", m):
         return "car"
-    if re.search(r"سعر|بكام|أسعار|اسعار", m):
+    # 3.5.588 (Main 16:14): «سعر كنبة 3 مقاعد كام؟» was classified mobile, so a phone price site
+    # was asked for it, slugged the whole Arabic sentence to "3", and answered 404. A sofa is not
+    # a phone. Goods are named before the phone brands because «تلفزيون سامسونج» carries a phone
+    # brand and is not a phone; the generic price rule below no longer means "phone" either.
+    if re.search(r"كنب|كنبة|أنتريه|انتريه|سرير|مرتبة|مراتب|سجادة|ستارة|دولاب|مكتب|كرسي|"
+                 r"طقم|أثاث|اثاث|مفروشات|تلفزيون|تليفزيون|شاشة|ثلاجة|تلاجة|غسالة|تكييف|"
+                 r"مكيف|بوتاجاز|فرن|ميكروويف|ديب فريزر|لابتوب|تابلت|ساعة|كاميرا|مروحة|"
+                 r"سخان|مكواة|خلاط|مطبخ|صالة|غرفة|مفروشة", m):
+        return "goods"
+    if re.search(r"ايفون|آيفون|iphone|شاومي|xiaomi|أوبو|اوبو|oppo|ريلمي|realme|هواوي|huawei|"
+                 r"سامسونج|samsung|نوكيا|nokia|موبايل|تليفون|هاتف|redmi|infinix|تكنو|tecno|"
+                 r"فيفو|vivo|ون بلس|oneplus", m):
         return "mobile"
+    if re.search(r"سعر|بكام|بكم|أسعار|اسعار|تمن", m):
+        return "goods"
     if re.search(r"أخبار|اخبار|آخر الأخبار|جديد", m):
         return "news"
     return "fact"

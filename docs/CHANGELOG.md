@@ -11,6 +11,54 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.588
+
+Base: the live 3.5.587 bytes (`1d5595e`).
+
+**A price question now has a source that can answer it in Arabic.** Measured on 587 with the new
+`/diag/sources` ring: «سعر كنبة 3 مقعد كام؟» classified `mobile`, phones7 was asked for
+`/eg/prices/3-price-in-egypt/` - the slug regex keeps only `[a-z0-9]`, so an Arabic sentence reduces
+to its digits - and the site answered 404. The fallback was Bing RSS, which returned ten IMDb pages
+for «سعر بنزين 92 النهاردة كام؟»; the token filter correctly dropped all ten, and that zero was read
+as "no answer exists". Three defects stacked so that fixing one changed nothing.
+
+- `classify()` no longer maps every «سعر» to the phone entry: household goods and electronics
+  (كنبة، تلفزيون، ثلاجة، تكييف، أثاث …) classify as `goods`, phone brands as `mobile`, and the
+  generic price rule lands on `goods`. Goods are named before the brands because «تلفزيون سامسونج»
+  carries a phone brand and is not a phone.
+- `_mobile` refuses to build a phones7 URL from a slug with no Latin word in it, instead of paying
+  212ms for a 404.
+- `_news_price` is the first leg for `goods`, `fuel` and `car`: Google News Arabic, queried with the
+  question's own head noun («أسعار كنبة»), keeping only rows that mention that noun (alef/hamza
+  folded, so «ايفون» matches «آيفون»), with a row that states a price first. Measured locally:
+  كنبة → «قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه»; بنزين → «تكلفة تفويل 40 لترًا تصل
+  إلى 1060»; كورولا → three priced Toyota rows; ايفون → three rows, phones7 skipped.
+- `_text()` unescapes before stripping tags, so a Google News CDATA description no longer reaches
+  the answer as a literal `<a href=...>`.
+
+**`loop_lag.blocked60` - the sum of blocked seconds in the last minute.** `count` saturates: the
+watchdog awaits once and records once, so a one-second hold is one record of 1.0s, not ten. Under
+load blocks merge and the count stops rising while the process is more blocked - which is what made
+a fixed-rate timer look like the only explanation for a flat 20-26/min. A sum does not merge.
+
+**The task mark is evidence only while it is fresh.** 587 made the loops mark each pass, which is
+true and useless when a pass lasts six hours: `legs_probe` marked, slept `6*3600`, and labelled every
+block in between. `_task_name_now()` publishes the name only while the mark is under five seconds
+old, and `_task_wrap` clears it in a `finally` so a loop that returns leaves nothing behind.
+
+**`store_wait` - the queue, not only its failure.** `store_busy_who` records only a waiter that
+times out at `_NEON_LOCK_WAIT = 2.0`; a thread that waits 1.9s and then gets the lock wrote nothing,
+so a busy store read as an idle one (1847 requests at eight threads reproduced the tail and never
+filled the ring). Every acquire over 250ms is now counted, with the worst and the caller names.
+
+Verified: 12/12 gates GREEN on a tree copy (`run_gates.sh`, gate-set GREEN); `ci_guard` PASSED (31
+files, urlopen 108, swallowed 469, dup 3 - unchanged, one `except Exception: pass` in `_task_wrap`
+was removed rather than baselined). Live state: **not deployed at the time of writing** - the entry
+lands with the commit, and the deploy and the live gate on the customer's sentence are recorded in
+the next entry or in the deploy note.
+
+---
+
 ## 19 December 2026 — 3.5.587
 
 Base: the live 3.5.586 bytes (`f81510a`).

@@ -128,3 +128,45 @@ The free instance has roughly a tenth of a core. At that size the product serves
 concurrent conversations: six concurrent turns on 600 took 22.9-37.8 seconds each and cost the loop
 14.2 seconds of every 60. That is a capacity decision for the owner, not a bug, and it belongs next
 to the prices.
+
+## The login path: the same family, found the same night, not built
+
+`_auth_verify_password` is called synchronously inside the async `/api/auth/login` handler, so the
+whole scrypt runs on the loop. Every sign-in freezes every other request for about a second, and
+about five on the success path. Same family as `_price_answer` and `_web_gate`, same fix: move it
+with `asyncio.to_thread`.
+
+Measured live at 19:00, two attempts each, all 401 `bad_credentials`:
+
+| request | wall |
+|---|---|
+| address that does not exist | 1219 ms, 1284 ms |
+| existing account, wrong password | 917 ms, 790 ms |
+| successful sign-in (earlier reading) | ~5016 ms |
+
+**A correction that belongs in the record.** The 5:1 was first read as an account enumeration
+oracle: slow means the account exists. It is not. The comparison group for the five seconds was a
+*successful* sign-in, which after a correct password does `touch_login`, a token lookup, possibly a
+verification mail, the audit write and a session mint - work an attacker never reaches without the
+password. The comparable pair is existent-with-wrong-password against nonexistent, and that gap is
+about 1.4:1 and *inverted*: the existing account answers faster. A real signal, but a weak one, and
+not what the first reading claimed.
+
+`_auth_dummy_verify` already exists and already runs the same verify on the no-stored-hash path, so
+the usual half of the fix was already in the code. What may explain the inversion is that a stored
+hash carries its own `n, r, p`: if older rows carry smaller values than the current constant, an old
+account verifies faster than the dummy does. One query against the account store answers it.
+
+**Two decisions to keep.**
+
+1. **Do not lower the scrypt cost.** N = 2^14 (16384), r = 8, p = 1, dklen 32, `maxmem` 64 MB, at
+   api.py 60503-60505, travelling with each hash. On a normal core that is roughly 50-80 ms; on this
+   instance it measures 0.8-1.2 s, the same 15-20x slow factor the 0.048-core reading predicts. The
+   parameter is not wrong for the hardware's sake - if anything 2^14 is at the low end of current
+   guidance - and lowering it would weaken every stored password to buy back time that belongs to
+   the loop, not to the hash. The fix is *where it runs*. Anyone proposing a smaller N is solving
+   the wrong problem.
+2. **Rehash on login.** If stored rows carry mixed parameters, the standard answer is to rehash every
+   old row on its next successful sign-in, which removes the class rather than making the dummy
+   verify imitate each row's age. Until that lands, a dummy that matches the current constant will
+   not match old rows, and any timing gap will differ by account age rather than by existence.

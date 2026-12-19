@@ -11,6 +11,33 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.592
+
+Base: the live 3.5.591 bytes (`b2397ac`). Instruments and one answer rule. **Held on the branch
+until the deploy hold ends** (Main 16:55: no deploy for thirty minutes so one process lives long
+enough to answer whether the block rate depends on uptime).
+
+**Every ring entry carries the app's own time, and a blocked request records its own duration.**
+`in_app_ms` on a ring entry is how long the live request had been inside the app when the block was
+recorded - a client that saw 7.7s on /ready and an entry reading 40 waited on something in front of
+the app. And when a request finishes after containing a block, `blocked_requests` on `/health`
+records that request's route, its in-app duration and the lag. Two blocks landed on `/api/webchat`
+on 591, so real turns are being delayed; the watcher cannot catch those live without adding traffic
+to the window it is measuring, and this answers "app or proxy" after the fact with no extra load.
+
+**A price older than thirty days is not today's price.** 591 answered «سعر كنبة 3 مقعد كام؟» with
+2000 جنيه from a row dated 2026-06-10 - the date was in parentheses, which is honest and useless,
+because a customer reads the figure as today's. A stale row now leads with its age:
+«آخر سعر معروف، مش سعر النهاردة (2026-06-10): قائمة أسعار الكنبة السرير في مصر.. تبدأ من 2000 جنيه
+(المصدر: الوطن، 2026-06-10)». A row inside thirty days is unchanged, so the fuel answer still reads
+«... تصل إلى 1060 جنيهًا (المصدر: مبت، 2026-12-19)».
+
+Verified locally on the real functions: stale sofa answered with its age, fresh fuel unchanged, the
+Mars chair still refused. 12/12 gates GREEN, `ci_guard` PASSED unchanged (31 files, urlopen 108,
+swallowed 469, dup 3). Live state: **not deployed - held on purpose**.
+
+---
+
 ## 19 December 2026 — 3.5.591
 
 Base: the live 3.5.590 bytes (`3e32e96`). Instruments and wording only; no route changes.

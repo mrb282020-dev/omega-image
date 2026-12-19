@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.591"
+VERSION = "3.5.592"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8631,10 +8631,17 @@ async def _loop_lag_watch() -> None:
                 # which one held the loop - the age is what separates "a request was in flight"
                 # from "no request at all".
                 _ring = list(_LOOP_LAG.get("last8") or [])
+                _in_app = int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0)
                 _ring.append({"lag": round(_lag, 3),
                               "task": _task_name_now(24),
                               "route": str(_CUR_ROUTE.get("path") or "")[:40],
-                              "age_ms": int((_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0)})
+                              "age_ms": _in_app,
+                              # 3.5.592 (Main 16:55): the same number under the name that says
+                              # what it is. A client that saw 7.7s on /ready and a ring entry
+                              # whose in_app_ms is 40 waited on something in front of the app.
+                              "in_app_ms": _in_app if _CUR_ROUTE.get("path") else None})
+                if _CUR_ROUTE.get("path"):
+                    _CUR_ROUTE["hit"] = round(max(float(_CUR_ROUTE.get("hit") or 0.0), _lag), 3)
                 _LOOP_LAG["last8"] = _ring[-8:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
@@ -8675,6 +8682,21 @@ async def _slow_request_log(request, call_next):
         logging.getLogger("omega.loop").info("route marker skipped %r", _cexc)
     _resp = await call_next(request)
     _dt = _time.time() - _t0
+    # 3.5.592 (Main 16:55): a block inside a request is recorded against that request when it
+    # finishes, with the app's own duration next to the lag. Two blocks landed on /api/webchat on
+    # 591 - real turns delayed - and the watcher cannot catch those live without adding traffic to
+    # the window it measures. This answers "app or proxy" after the fact.
+    try:
+        _hit = float(_CUR_ROUTE.get("hit") or 0.0)
+        if _hit:
+            _CUR_ROUTE["hit"] = 0.0
+            _rb = list(_STORE_DIAG.get("req_blocks") or [])
+            _rb.append({"route": str(getattr(request.url, "path", "") or "")[:40],
+                        "in_app_ms": int(_dt * 1000.0), "lag": round(_hit, 3),
+                        "at": int(_time.time())})
+            _STORE_DIAG["req_blocks"] = _rb[-8:]
+    except Exception as _rbe:  # noqa: BLE001 - a diagnostic never fails a response
+        logging.getLogger("omega.loop").info("req block record skipped %r", _rbe)
     # 3.5.582 (Main 15:00): say how long the app itself took, on every response, so the queue can
     # be located from outside without reading logs. If a client sees 0.4s and this header says 5ms,
     # the wait is before the app - gateway, CPU share or accept queue - and no amount of code
@@ -8822,6 +8844,9 @@ def health(request: Request):
                              # 3.5.587: who waited out the store lock, most recent last.
                              "store_busy_who": list(_STORE_DIAG.get("busy_who") or [])[-4:],
                              # 3.5.588 (Main 16:11): the queue itself, not only its failure.
+                             # 3.5.592 (Main 16:55): requests that contained a block, with the
+                             # app's own duration, so the next one says app or proxy.
+                             "blocked_requests": list(_STORE_DIAG.get("req_blocks") or [])[-4:],
                              "store_wait": {
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),
@@ -44849,6 +44874,20 @@ def _live_rows_answer(msg, rows) -> str:
             if _cut > 0:
                 _head = _head[:_cut].rstrip(" -\u2013\u2014").strip()
         _line = _first
+        # 3.5.592 (Main 16:57): a price answer older than thirty days is not an answer. 591
+        # answered «سعر كنبة 3 مقعد كام؟» with 2000 جنيه from a row dated 2026-06-10 - the date was
+        # in parentheses, which is honest and useless: a customer reads the figure as today's.
+        # The age becomes the point of the sentence, not a caveat after it.
+        _stale = ""
+        if _price:
+            try:
+                _d10 = str(_row_date(r) or "")[:10]
+                if len(_d10) == 10:
+                    _age_d = (_time.time() - _time.mktime(_time.strptime(_d10, "%Y-%m-%d"))) / 86400.0
+                    if _age_d > 30.0:
+                        _stale = "آخر سعر معروف، مش سعر النهاردة (%s): " % _d10
+            except Exception as _de:  # noqa: BLE001 - a date never costs an answer
+                logging.getLogger("omega.core").info("price age check skipped %r", _de)
         # the snippet of a news row is its headline, so printing the headline first and the
         # snippet after it said the same sentence twice. One of them is enough.
         _same = bool(_head) and (_head[:40] in _line or _line[:40] in _head)
@@ -44862,7 +44901,8 @@ def _live_rows_answer(msg, rows) -> str:
         else:
             _line += " (المصدر: %s، من غير تاريخ)" % _who
         _prov_add(r.get("url"), _title)
-        return _line
+        # the age prefix goes on the finished sentence, so the dedupe above still sees the row
+        return (_stale + _line) if _stale else _line
     return ""
 
 

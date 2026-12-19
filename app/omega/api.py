@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.607"
+VERSION = "3.5.608"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -12731,7 +12731,8 @@ def _article_date(url) -> str:
         return _hit[1]
     _d = ""
     try:
-        _txt, _title = _page_text(_u)
+        _page = _page_text(_u)
+        _txt, _title = _page if _page else ("", "")
         # The page's own published-time markup only. NOT `_page_date`, which returns the newest
         # date anywhere on the page - that would let today's date in the page's chrome stamp a
         # six-week-old article as today, which is the defect this build exists to remove.
@@ -30242,6 +30243,11 @@ def _page_text(url: str):
     now = _time.time()
     hit = _PAGE_CACHE.get(url)
     if hit and now - hit[0] < 600:
+        # 3.5.608: the published date travels with the cached page. Without this a cache hit -
+        # and every page another leg already fetched is a cache hit - returned no date at all,
+        # so the row read as unread and a today question dropped it.
+        if len(hit) > 3 and hit[3] and not _PAGE_META_DATE.get(url):
+            _PAGE_META_DATE[url] = hit[3]
         return hit[1], hit[2]
     try:
         # 3.5.607 (Main 20:01): urllib cannot send a path with Arabic in it - it raises
@@ -30290,7 +30296,7 @@ def _page_text(url: str):
         text = _re.sub(r"\n\s*\n+", "\n", text).strip()[:9000]
         if len(text) < 40:
             return "", ""
-        _PAGE_CACHE[url] = (now, text, title)
+        _PAGE_CACHE[url] = (now, text, title, _PAGE_META_DATE.get(url, ""))
         if len(_PAGE_CACHE) > 40:
             _PAGE_CACHE.clear()
         return text, title

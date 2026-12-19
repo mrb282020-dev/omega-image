@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.608
+
+Base: 3.5.607 (`a4c629f`). 607 fixed the encoding and the live box still printed no date. Two more
+reasons, both ours.
+
+- **A cache hit returned no date.** The published date was only captured on a fetch that missed
+  `_PAGE_CACHE`, so any page another leg had already fetched - which is most of them, and every row
+  on a repeated question - came back with no date, read as unread, and was dropped from a today
+  question. The date now travels in the cache entry and is restored on a hit.
+- **`_page_text` returns `None` when it cannot read a page**, not an empty pair, so unpacking it
+  raised and `_article_date` answered "no date" for a page that was simply unreachable. It now
+  handles the `None` and falls back to the day in the URL path.
+
+Checked: the same youm7 article returns `2026-12-19` on a cold fetch and again on a cache hit, and a
+host that does not resolve returns the path day instead of raising.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.607
 
 Base: 3.5.606 (`905d1f1`). The date was never being read, and the reason was ours.

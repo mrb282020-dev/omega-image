@@ -1,36 +1,37 @@
-# version 3.5.547
-# Main 19 Dec 06:22. FROM the 3.5.539 image - the base that has started three times out of
-# three (539, 540, 543). 541, 542 and 544 all exited 128 at ~44-50s with no app output, and 544
-# was FROM 543's digest even though 543 itself started, so the fault is in the base image rather
-# than in its boot. Every build stays on the proven base until that mechanism is understood.
+# version 3.5.548
+# Main 19 Dec 08:15. The flat build: 3.5.546's exact tree and runtime on a stock Python base.
 #
-# w3-07: the English arm of the office guard. w3-06 closed the Arabic side, but «who is the
-# chancellor of germany» still answered «Olaf Scholz is the Chancellor of Germany ... من معرفتي»
-# because _mark_uncertain_person ran first and its keep-and-hedge branch kept the answer. The
-# fix is structural and sits before that branch: a moving fact with no source refuses, with no
-# title list to fall out of date. The patch's own try/except around the log line was the one new
-# swallow ci_guard counts, so the log call is unguarded here - the file logs unguarded everywhere
-# else, and ci_baseline.json is never edited in a commit.
+# Every build until now was FROM the previous app image, so the ancestry grew with every deploy,
+# the same files were copied over themselves, and any bad layer was inherited silently. This one
+# starts from python:3.12-slim and copies the runtime out of the 3.5.546 image, so the new image
+# has no app image anywhere in its ancestry.
 #
-# w3-06: the office guard's vocabulary. _OFFICE_WORDS had رئيس، وزير، محافظ، سفير، حاكم but not
-# «مستشار», so «من هو المستشار الألماني الحالي» never reached the no-source guard and the model's
-# bare wrong name went out. The patch adds the missing titles, tests whole words instead of
-# substrings, and makes the refusal follow the question's language.
-#
-# w3-04: the properties of a price row, checked as properties rather than a threshold. A row
-# whose title or text asks a question is not a price - a Vietnam.vn headline asking whether the
-# iPhone 18 will reach $1000 was being served as today's device price - and a row whose figures
-# all carry a foreign unit is not the local price.
-# w3-05: when the market price line cannot name its subject it returns nothing and lets the row
-# path decide, because with no subject it has nothing to check a row against and was quoting a
-# stranger's page as «السعر ده». The rate feed above it is untouched, and every metal keeps its
-# subject and its line. Known narrowing, for tomorrow: a subject-less non-metal price question
-# now abstains instead of quoting a stranger's row.
-FROM ghcr.io/mrb282020-dev/omega@sha256:0a38524801e4033df7e6d53b817178fd8896e231f5e82fc046a8e03ff0161919
-USER root
-COPY ["api_547_english2.py", "gate_diagnostics.py", "astcheck.py", "/tmp/omega-547/"]
-RUN set -eux; cd /tmp/omega-547; for f in ci_guard.py ci_baseline.json; do curl -fsSLO "https://raw.githubusercontent.com/mrb282020-dev/omega-image/cff369b2/$f"; done
-RUN set -eux; cd /tmp/omega-547; grep -q '("GET", "/diagnostics"): ("owner", 120)' /app/omega/api.py; test "$(md5sum /app/omega/api.py | cut -d' ' -f1)" = "187f740832d8474fa2d0a0a05d50b110"; cp '/tmp/omega-547/api_547_english2.py' /app/omega/api.py; grep -c 'VERSION = "3.5.547"' /app/omega/api.py; test "$(md5sum /app/omega/api.py | cut -d' ' -f1)" = "92eaea2164094f616b426cc3a325d709"; test "$(grep -c 'async def _in_exec' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_mem"' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_rec"' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_job"' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_code"' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_sig"' /app/omega/api.py)" = "1"; test "$(grep -c '_ctxvars.ContextVar("_typed"' /app/omega/api.py)" = "1"; test "$(grep -c 'if _dt < 5.0 and _time.time()' /app/omega/api.py)" = "1"; test "$(grep -c '_NEON_LOCK_WAIT' /app/omega/api.py)" = "5"; test "$(grep -c '^_DOT_THEN_NUMBER = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_DOT_THEN_ARABIC = ' /app/omega/api.py)" = "1"; test "$(grep -c 'def _smalltalk_only' /app/omega/api.py)" = "1"; test "$(grep -c 'if _smalltalk_only(text):' /app/omega/api.py)" = "1"; test "$(grep -c 'SMALLTALK_RULES' /app/omega/api.py)" = "4"; test "$(grep -c 'for _ln in str(a).split' /app/omega/api.py)" = "1"; python astcheck.py /app/omega/api.py; python -m py_compile /app/omega/api.py /app/omega_browser_worker.py; test "$(grep -c '^_LK_' /app/omega/api.py)" = "5"; test "$(grep -c 'ANY(' /app/omega/api.py)" = "2"; test "$(grep -c 'gate-trim-360' /app/omega/api.py)" = "3"; test "$(grep -c 'def _account_purge' /app/omega/api.py)" = "1"; test "$(grep -c 'omega_auth_sessions' /app/omega/api.py)" = "11"; test "$(grep -c '_audit_verify' /app/omega/api.py)" = "2"; test "$(grep -c '_MFA_HTML' /app/omega/api.py)" = "2"; test "$(grep -c 'def _studio_step' /app/omega/api.py)" = "1"; test "$(grep -c 'def studio_run_page' /app/omega/api.py)" = "1"; test "$(grep -c 'from pathlib import Path' /app/omega/api.py)" = "1"; test "$(grep -c 'def _cl_question_for' /app/omega/api.py)" = "1"; test "$(grep -c "st==='needs_input'" /app/omega/api.py)" = "1"; test "$(grep -c 'def _cl_edit_apply' /app/omega/api.py)" = "1"; test "$(grep -c 'def _cl_page_record' /app/omega/api.py)" = "1"; test "$(grep -c 'def _cl_revert' /app/omega/api.py)" = "1"; test "$(grep -c 'def _studio_runner' /app/omega/api.py)" = "1"; test "$(grep -c 'api/studio/step' /app/omega/api.py)" = "2"; test "$(grep -c '"edit_page": ("path", "change")' /app/omega/api.py)" = "1"; test "$(grep -c 'omega_browser_worker' /app/omega/api.py)" = "3"; test "$(grep -c '^_WEB_SYSTEM_TPL = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_SOURCE_RULE = ' /app/omega/api.py)" = "1"; test "$(grep -c '5د. الاسم اللي شاغل منصب' /app/omega/api.py)" = "1"; test "$(grep -c '^_CLAIM_ROLE_RE = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_AMBIG_CUR_RE = ' /app/omega/api.py)" = "1"; test "$(grep -c 'or bool(_live_only_q(msg))' /app/omega/api.py)" = "1"; test "$(grep -c '^_PRICE_INDEX_WORDS = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_PRICE_CEILING = 1000000' /app/omega/api.py)" = "1"; test "$(grep -c '^_PRICE_CEILING_CAR = 5000000' /app/omega/api.py)" = "1"; test "$(grep -c '^_PRICE_CHANGE_RE = ' /app/omega/api.py)" = "1"; test "$(grep -c '^def _row_date' /app/omega/api.py)" = "1"; test "$(grep -c '^def _code_src_in_text' /app/omega/api.py)" = "1"; test "$(grep -c '^def _price_exit_refuses' /app/omega/api.py)" = "1"; test "$(grep -c '^_ROW_VERDICT_CODE = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_FX_PROVIDER = ' /app/omega/api.py)" = "1"; test "$(grep -c '^_FX_TOOL = ' /app/omega/api.py)" = "1"; test "$(grep -c '("GET", "/diagnostics"): ("owner", 120)' /app/omega/api.py)" = "1"; test "$(grep -c '("owner", 120)' /app/omega/api.py)" = "6"; test "$(grep -c '("session", ' /app/omega/api.py)" = "108"; python ci_guard.py /app /tmp/omega-547/ci_baseline.json
-RUN set -eux; cd /app; cp /tmp/omega-547/gate_diagnostics.py ./gate_diagnostics.py; python gate_diagnostics.py; rm -f ./gate_diagnostics.py; ! find /app -name 'gate_diagnostics*' | grep -q .
-RUN set -eux; cd /app; python -c "import omega.api as m; print('module imports, version', m.VERSION); print('diagnostics declaration', m._ROUTE_DECL.get(('GET','/diagnostics'))); print('owner-class routes', sum(1 for v in m._ROUTE_DECL.values() if v[0]=='owner')); print('routes declared', len(m._ROUTE_DECL)); print('5هـ in prompt', m.WEB_SYSTEM_AR.count('5هـ'), 'before 6أ.', 0 <= m.WEB_SYSTEM_AR.find('5هـ') < m.WEB_SYSTEM_AR.find('6أ.')); import omega_browser_worker as w; print('worker file', w.__file__)"
+# It carries NO code change on purpose: if it starts, the ancestry is exonerated and every future
+# build is independent; if it does not, the fault is in what we copy and this is the clean room to
+# bisect it in. The follow-on, once a flat build is proven, is to generate a real requirements.txt
+# from this site-packages so the build no longer depends on an artifact for its dependencies.
+FROM ghcr.io/mrb282020-dev/omega@sha256:1bcf2306d1ee75505d5d04e2ef66a502de8458256d4e03338ae5cd591a02040c AS app
+
+FROM python:3.12-slim
+
+ENV LANG=C.UTF-8 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PORT=10000 \
+    HOME=/home/omega \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY --from=app /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=app /usr/local/bin /usr/local/bin
+COPY --from=app /app /app
+
+RUN set -eux; mkdir -p /home/omega; chown 10001:10001 /home/omega; \
+    test "$(md5sum /app/omega/api.py | cut -d' ' -f1)" = "ecb780dafb17812dad574489c4af8379"; \
+    grep -c 'VERSION = "3.5.546"' /app/omega/api.py; \
+    python -m py_compile /app/omega/api.py; \
+    cd /app && python -c "import omega.api as m; print('flat build imports, version', m.VERSION, 'routes', len(m._ROUTE_DECL))"
+
+WORKDIR /app
 USER 10001
+CMD ["sh", "-c", "uvicorn omega.api:app --host 0.0.0.0 --port ${PORT} --no-server-header --no-server-header --no-server-header --no-server-header --no-server-header"]

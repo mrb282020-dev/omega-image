@@ -11,6 +11,37 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.609
+
+Base: 3.5.608 (`d8f70ec`).
+
+**The four approved sentences ship verbatim**, and the cause decides which one is used:
+
+- price older than thirty days, under a today question: «ده آخر سعر عندي، من 17 ديسمبر، مش سعر
+  النهاردة.» - the date is in the sentence, not in a bracket at the end;
+- a today question with nothing from today in the feed: «مفيش حاجة من النهاردة في الأخبار اللي
+  وصلتني.»;
+- a date that could not be read: «مقدرتش أتأكد من تاريخ الخبر ده من صفحة الناشر، فمش هقول عليه
+  النهاردة.»;
+- a publisher page that would not open: «صفحة الناشر مش راضية تفتح معايا، فمش قادر أتأكد من تاريخ
+  الخبر.» - `pub_unreach` on the row is what separates this from the one above, because
+  `_article_date` answers "" for both.
+
+The undated sentence also stops printing a broken outlet: a source field that does not look like a
+name is replaced by the host (`_outlet_name`), which is where «(ااوسات.» came from.
+
+**`stages` on `/health`.** The ring could only say `/api/webchat` for seven blocks of 2.966 to
+7.416 seconds in one minute, and the static walk names four candidates - `_web_gate` (already
+awaited, its store read already in `_in_exec`), two `_price_answer` call sites that are plain sync
+calls, and `_anon_known`'s `_kv_get` on the anonymous path - none of which accounts for seven
+seconds on its own. The stages were already marked in the turn; they are now timed, per turn, and
+the last eight turns are published, so the next burst names the stage. Nothing is moved until a
+stage is named.
+
+12/12 gates GREEN, `ci_guard` PASSED unchanged. Live state: **not deployed**.
+
+---
+
 ## 19 December 2026 — 3.5.608
 
 Base: 3.5.607 (`a4c629f`). 607 fixed the encoding and the live box still printed no date. Two more

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.608"
+VERSION = "3.5.609"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9021,6 +9021,7 @@ def health(request: Request):
                              # 3.5.601 (Main 18:35): memory and boot, so a silent replacement is
                              # visible from inside instead of inferred from a client timeout.
                              "mem": _mem_state(),
+                             "stages": _stage_public(),  # 3.5.609: which stage ate the turn
                              "boot": dict(_BOOT),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
@@ -12502,7 +12503,11 @@ def _news_today_fix(ans, rows, msg) -> tuple:
             return _a, True
         _newest = _news_newest(_rows)
         if not _newest:
-            return _NO_SOURCE_LINE, False
+            # 3.5.609: three causes, three sentences. A page that would not open is not the same
+            # as a page with no published date, and neither is the same as a feed with nothing.
+            if any(bool(r.get("pub_unreach")) for r in _rows):
+                return _NEWS_UNREACH_LINE, False
+            return _NEWS_UNREAD_LINE, False
         _lead = "\u0622\u062e\u0631 \u062e\u0628\u0631 \u0645\u0639\u0631\u0648\u0641 \u0645\u0646 %s \u2014 " % _srm_stamp(_newest)
         _cut = _TODAY_WORD_RE.sub("", _a)
         _cut = _re.sub(r"\s{2,}", " ", _cut).strip(" \u060c,.-")
@@ -12709,6 +12714,13 @@ def _news_topic_ok(msg, row) -> bool:
 _PUB_DATE_CACHE = {}
 _PUB_CACHE_TTL = 1800
 _PAGE_META_DATE = {}
+
+# 3.5.609 (Main 20:14, approved wording, ship verbatim): four sentences that carry the fact in
+# the sentence instead of a bracket at the end, and none of them blames the asker.
+_NEWS_EMPTY_LINE = "\u0645\u0641\u064a\u0634 \u062d\u0627\u062c\u0629 \u0645\u0646 \u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629 \u0641\u064a \u0627\u0644\u0623\u062e\u0628\u0627\u0631 \u0627\u0644\u0644\u064a \u0648\u0635\u0644\u062a\u0646\u064a."
+_NEWS_UNREAD_LINE = "\u0645\u0642\u062f\u0631\u062a\u0634 \u0623\u062a\u0623\u0643\u062f \u0645\u0646 \u062a\u0627\u0631\u064a\u062e \u0627\u0644\u062e\u0628\u0631 \u062f\u0647 \u0645\u0646 \u0635\u0641\u062d\u0629 \u0627\u0644\u0646\u0627\u0634\u0631\u060c \u0641\u0645\u0634 \u0647\u0642\u0648\u0644 \u0639\u0644\u064a\u0647 \u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629."
+_NEWS_UNREACH_LINE = "\u0635\u0641\u062d\u0629 \u0627\u0644\u0646\u0627\u0634\u0631 \u0645\u0634 \u0631\u0627\u0636\u064a\u0629 \u062a\u0641\u062a\u062d \u0645\u0639\u0627\u064a\u0627\u060c \u0641\u0645\u0634 \u0642\u0627\u062f\u0631 \u0623\u062a\u0623\u0643\u062f \u0645\u0646 \u062a\u0627\u0631\u064a\u062e \u0627\u0644\u062e\u0628\u0631."
+_PRICE_AGE_LEAD = "\u062f\u0647 \u0622\u062e\u0631 \u0633\u0639\u0631 \u0639\u0646\u062f\u064a\u060c \u0645\u0646 %s\u060c \u0645\u0634 \u0633\u0639\u0631 \u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629. "
 _PUB_META = [_re.compile(x, _re.I) for x in (
     r'property=["\']article:published_time["\'][^>]*?content=["\']([^"\']+)',
     r'content=["\']([^"\']+)["\'][^>]*?property=["\']article:published_time',
@@ -12745,6 +12757,22 @@ def _article_date(url) -> str:
     return _d
 
 
+def _outlet_name(r) -> str:
+    """The outlet as a reader would say it, never a truncated byte run.
+
+    3.5.609: the undated sentence printed «(ااوسات.» - the source field carrying a broken
+    fragment of a name. A source that does not look like a name is replaced by its host.
+    """
+    try:
+        _s = str(r.get("source") or "").strip(" .\u060c,\u061b:-")
+        if 2 <= len(_s) <= 30 and not _re.search(r"[\u0640]{2,}", _s) and _s.count(".") <= 1:
+            return _s
+    except Exception:  # noqa: BLE001 - an unreadable source falls through to the host
+        _s = ""
+    _h = urllib.parse.urlsplit(str(r.get("url") or "")).netloc.lower()
+    return _h[4:] if _h.startswith("www.") else (_h or "\u0645\u0635\u062f\u0631")
+
+
 def _news_verify_dates(rows, cap: int = 3):
     """Read each row's date from its own page, off the loop, one fetch per URL, capped.
 
@@ -12769,6 +12797,14 @@ def _news_verify_dates(rows, cap: int = 3):
                 continue
             _n += 1
             _r["pub_date"] = _article_date(_u)
+            # 3.5.609: unreachable and unreadable are different facts and the sentence differs.
+            # _article_date answers "" for both, so the page is asked once more for reachability.
+            if not _r["pub_date"]:
+                try:
+                    _pg = _page_text(_u)
+                    _r["pub_unreach"] = not bool(_pg)
+                except Exception:  # noqa: BLE001 - an unreadable page is not a crash
+                    _r["pub_unreach"] = True
         return rows
     except Exception:  # noqa: BLE001 - verification never costs the answer
         return rows
@@ -12846,8 +12882,8 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
             if not _day:
                 # undated on purpose: the outlet is named so the reader knows whose page it is,
                 # and the sentence says the date could not be read rather than borrowing one.
-                _t3 = "%s (%s\u060c \u0627\u0644\u062a\u0627\u0631\u064a\u062e \u0645\u0634 \u0645\u0642\u0631\u0648\u0621)" % (
-                    _t3, str(r.get("source") or urllib.parse.urlsplit(str(r.get("url") or "")).netloc or "\u0645\u0635\u062f\u0631"))
+                _t3 = _t3.rstrip(" .\u060c,\u061b:")
+                _t3 = "%s (%s\u060c \u0627\u0644\u062a\u0627\u0631\u064a\u062e \u0645\u0634 \u0645\u0642\u0631\u0648\u0621)" % (_t3, _outlet_name(r))
             out.append(_lead + (("%s [%d]" if _ends_q else "%s [%d].") % (_t3, len(cards) + 1)))
             # 3.5.444 news: the card keeps the headline exactly as the feed wrote it, so the exit
             # check can verify a sentence against the row it came from. Cleaning is for the
@@ -12856,6 +12892,11 @@ def _news_from_rows(rows, limit: int = 3, msg: str = ""):
             _card["title_raw"] = str(r.get("title") or "")
             cards.append(_card)
         if not out:
+            # 3.5.609: asked about today and nothing survived the filter - say that, do not blame
+            # the question. The generic line stays for every other case.
+            if _re.search("\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0647|\u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629|"
+                          "\u0627\u0644\u064a\u0648\u0645|today", str(msg or ""), _re.I):
+                return _NEWS_EMPTY_LINE, []
             return _NO_SOURCE_LINE, []
         body = " ".join(out)
         if not _news_has_today(cards):
@@ -45374,7 +45415,8 @@ def _live_rows_answer(msg, rows) -> str:
                 if len(_d10) == 10:
                     _age_d = (_time.time() - _time.mktime(_time.strptime(_d10, "%Y-%m-%d"))) / 86400.0
                     if _age_d > 30.0:
-                        _stale = "آخر سعر معروف، مش سعر النهاردة (%s): " % _d10
+                        # 3.5.609 (Main 20:14): approved wording, the sentence carries the date.
+                        _stale = _PRICE_AGE_LEAD % _srm_stamp(_d10)
             except Exception as _de:  # noqa: BLE001 - a date never costs an answer
                 logging.getLogger("omega.core").info("price age check skipped %r", _de)
         # the snippet of a news row is its headline, so printing the headline first and the
@@ -48601,6 +48643,22 @@ def _t_line(request) -> str:
         return ""
 
 
+# 3.5.609 (Main 20:15): the chat turn blocks the loop for 3 to 7.4 seconds on every turn and
+# the ring can only say "/api/webchat". The stages are already marked; this times them, per
+# turn, and publishes the last eight turns, so the next burst names the stage instead of the
+# route. A block that cannot be attributed to a stage is not yet named, and nothing gets moved
+# until it is.
+_STAGE_T = _ctxvars.ContextVar("_stage_t", default=None)
+_STAGE_RING = []
+
+
+def _stage_public() -> list:
+    try:
+        return list(_STAGE_RING[-8:])
+    except Exception:  # noqa: BLE001 - a diagnostic never costs a body
+        return []
+
+
 def _stage(name: str) -> None:
     """Where the request was when it ran out of time. Read by the busy log line.
 
@@ -48608,6 +48666,26 @@ def _stage(name: str) -> None:
     since the request arrived, so the wait is attributable instead of felt.
     """
     _BUSY_LOG["stage"] = name
+    try:
+        _now = _time.perf_counter()
+        _cur = _STAGE_T.get()
+        if _cur is None:
+            _cur = {"last": "", "at": _now, "ev": []}
+            _STAGE_T.set(_cur)
+        else:
+            _cur["ev"].append([_cur.get("last") or "start",
+                               int((_now - float(_cur.get("at") or _now)) * 1000)])
+        _cur["last"] = name
+        _cur["at"] = _now
+        if len(_cur["ev"]) > 60:
+            del _cur["ev"][:20]
+        if name == "pre_return":
+            _STAGE_RING.append(_cur["ev"])
+            if len(_STAGE_RING) > 8:
+                del _STAGE_RING[0]
+            _STAGE_T.set(None)
+    except Exception:  # noqa: BLE001 - timing never costs a stage
+        _guard_err("stage_timing")
     # 3.5.423: the stage event names the leg that served this turn, so a slow polish or a
     # gave-up says whether one pool member was slow or the retry policy spent the time.
     _prov = ""

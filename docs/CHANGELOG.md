@@ -11,6 +11,32 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 19 December 2026 — 3.5.577
+
+Base: the live 3.5.576 bytes (`9be293c`).
+
+**Every HTML form on the site was being read as empty.** `await request.form()` needs
+`python-multipart`, which this image does not carry, and without it the call returns an EMPTY form
+rather than raising - so every handler that used it behaved as if the visitor had typed nothing.
+Measured live on 3.5.575: a signed-in email+password account typed its correct password on
+`/account/delete`, clicked «احذف الحساب نهائياً», and got 401 «التأكيد مش مظبوط», while the same
+password authenticated at `/api/auth/login` in the same minute. The same defect had already killed
+the studio's approve button (3.5.576).
+
+Four handlers called it: `/account/delete`, `/studio/decide`, `/owner/support`, `/owner/sub`. All
+four now use one shared `_form_body()`: raw body first, urlencoded parsed by hand, the framework's
+parser only if a multipart parser is actually installed. **No dependency added** - every form on
+this site is ours and every one is urlencoded, and the only `multipart/form-data` strings in the
+code are requests we send outward. Gated on four shapes: a password form, a decide form, an empty
+body, and percent-encoded values, each field arriving exactly as sent.
+
+**Not claimed:** account deletion has never completed end to end, so the success page and the
+partial-failure page remain unverified. A live click gate - create a throwaway account, delete it
+from the page, read the confirmation, then check from outside that the data is gone - is the next
+step, and until it passes this build says the form works, not that a customer can leave.
+
+---
+
 ## 19 December 2026 — 3.5.576
 
 Base: the live 3.5.575 bytes (`3119e65`).

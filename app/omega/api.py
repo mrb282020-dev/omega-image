@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.576"
+VERSION = "3.5.577"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -17081,6 +17081,40 @@ _ACCT_DELETE_EXPLAIN = (
 )
 
 
+async def _form_body(request) -> dict:
+    """The fields of a submitted HTML form, parsed without python-multipart.
+
+    3.5.577 (Main 13:45): `await request.form()` returns an EMPTY form in this image because
+    python-multipart is not installed - silently, no exception - so every handler that used it
+    behaved as if the visitor had typed nothing. Measured live: POST /account/delete with the
+    correct password answered 401 «التأكيد مش مظبوط» while the same password authenticated at
+    /api/auth/login in the same minute. The same shape had already killed the studio's approve
+    button. Every form on this site is ours and every one is urlencoded, so one parser serves
+    them all: raw body first, then the framework's parser only if it can actually work.
+    """
+    raw = b""
+    try:
+        raw = await request.body()
+    except Exception:  # noqa: BLE001 - an unreadable body is an empty form, not a 500
+        raw = b""
+    ct = str(request.headers.get("content-type") or "").lower()
+    if raw and "application/x-www-form-urlencoded" in ct:
+        try:
+            q = urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True)
+            return {k: (v[0] if v else "") for k, v in q.items()}
+        except Exception:  # noqa: BLE001
+            return {}
+    if raw and "multipart/form-data" in ct:
+        # Only reachable if a multipart parser is installed; without one this raises and the
+        # caller gets an empty form, which is exactly what the old code did silently.
+        try:
+            form = await request.form()
+            return {k: (v if isinstance(v, str) else "") for k, v in dict(form).items()}
+        except Exception:  # noqa: BLE001
+            return {}
+    return {}
+
+
 @app.get("/account/delete")
 def _acct_delete_get(request: Request):
     """3.5.526: the page a signed-out visitor can read, and the form a signed-in one uses."""
@@ -17147,10 +17181,7 @@ async def _acct_delete_post(request: Request):
     email = str(sess.get("email") or "").strip()
     if not sub:
         return RedirectResponse("/login?next=%2Faccount%2Fdelete", status_code=302)
-    try:
-        form = await request.form()
-    except Exception:  # noqa: BLE001
-        form = {}
+    form = await _form_body(request)
     pw = str(form.get("password") or "")
     typed = str(form.get("confirm") or "").strip().lower()
     row = None
@@ -18024,17 +18055,7 @@ async def studio_new_form(request: Request):
     sub = str(sess.get("sub") or "").strip()
     if not sub:
         return RedirectResponse("/login?next=%2Fstudio", status_code=302)
-    raw = b""
-    try:
-        raw = await request.body()
-    except Exception:  # noqa: BLE001
-        raw = b""
-    form = {}
-    try:
-        _q = urllib.parse.parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True)
-        form = {k: (v[0] if v else "") for k, v in _q.items()}
-    except Exception:  # noqa: BLE001
-        form = {}
+    form = await _form_body(request)
     plan = []
     for i in (1, 2):
         action = str(form.get("action%d" % i) or "").strip()
@@ -18072,24 +18093,8 @@ async def studio_decide_form(request: Request):
     # reproduced. The page's only human control was dead and the JSON API was the only way
     # through. The body is parsed here the way the secret-link route already does it, so no
     # dependency is added to the image.
-    form = {}
-    try:
-        _raw = await request.body()
-    except Exception:  # noqa: BLE001 - an unreadable body is a redirect, not a 500
-        _raw = b""
-    _ct = str(request.headers.get("content-type") or "").lower()
-    if "application/x-www-form-urlencoded" in _ct and _raw:
-        try:
-            _q = urllib.parse.parse_qs(_raw.decode("utf-8", "replace"), keep_blank_values=True)
-            form = {k: (v[0] if v else "") for k, v in _q.items()}
-        except Exception:  # noqa: BLE001
-            form = {}
-    if not form:
-        # A multipart body is not parsed here; the JSON route is the fallback for that case.
-        try:
-            form = await request.form()
-        except Exception:  # noqa: BLE001
-            form = {}
+    # 3.5.577: the same helper every other form on the site uses - one parser, one behaviour.
+    form = await _form_body(request)
     rid = str(form.get("id") or "")[:80]
     try:
         idx = int(form.get("step"))
@@ -63675,10 +63680,8 @@ async def api_guard_orders(request: Request):
 async def owner_support_close(request: Request):
     if not _owner_ok(request):
         return RedirectResponse("/login", status_code=303)
-    try:
-        form = await request.form()
-    except Exception:  # noqa: BLE001
-        form = {}
+    # 3.5.577: one form parser for the whole site (see _form_body).
+    form = await _form_body(request)
     sid = str(form.get("id") or "").strip()
     if sid:
         try:
@@ -63850,10 +63853,8 @@ async def owner_panel(request: Request):
 async def owner_sub_set(request: Request):
     if not _owner_ok(request):
         return RedirectResponse("/login", status_code=303)
-    try:
-        form = await request.form()
-    except Exception:  # noqa: BLE001
-        form = {}
+    # 3.5.577: one form parser for the whole site (see _form_body).
+    form = await _form_body(request)
     client = str(form.get("client") or "").strip()
     tier = str(form.get("tier") or "").strip().lower()
     try:

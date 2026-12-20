@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.648"
+VERSION = "3.5.649"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9135,6 +9135,11 @@ def health(request: Request):
                              # visible from inside instead of inferred from a client timeout.
                              "mem": _mem_state(),
                              "stages": _stage_public(),  # 3.5.609: which stage ate the turn
+                             # 3.5.649: a stage row is a completed request, not necessarily
+                             # yours. Match `at` against the time of the turn you made.
+                             "stages_note": ("last 8 completed requests, newest last, each "
+                                             "{turn, at, ev}; a row is not guaranteed to be the "
+                                             "turn you just made"),
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
@@ -49341,6 +49346,10 @@ def _t_line(request) -> str:
 # turn, and publishes the last eight turns, so the next burst names the stage instead of the
 # route. A block that cannot be attributed to a stage is not yet named, and nothing gets moved
 # until it is.
+# 3.5.649: the value here is a dict that callers MUTATE, never replace. A `to_thread` hop
+# copies the context, so mutating the dict keeps every mark visible to the parent request; a
+# `_STAGE_T.set({...})` inside a worker would silently drop that leg's marks with no error.
+# Nothing does that today. Keep it that way.
 _STAGE_T = _ctxvars.ContextVar("_stage_t", default=None)
 _STAGE_RING = []
 
@@ -49351,7 +49360,12 @@ def _stage_flush() -> None:
         _cur = _STAGE_T.get()
         if not isinstance(_cur, dict) or not _cur.get("ev"):
             return
-        _STAGE_RING.append(_cur["ev"])
+        # 3.5.649 (Main 15:17): the ring used to hold bare stage tables, so a reader could not
+        # tell whether the last row was the turn they just made or somebody else's. Each row now
+        # carries the turn it belongs to and when it ended, so a row is attributable.
+        _STAGE_RING.append({"turn": str(_cur.get("turn") or ""),
+                            "at": round(_time.time(), 3),
+                            "ev": _cur["ev"]})
         if len(_STAGE_RING) > 8:
             del _STAGE_RING[0]
     except Exception:  # noqa: BLE001 - a diagnostic never costs a body
@@ -49376,7 +49390,7 @@ def _stage(name: str) -> None:
         _now = _time.perf_counter()
         _cur = _STAGE_T.get()
         if _cur is None:
-            _cur = {"last": "", "at": _now, "ev": []}
+            _cur = {"last": "", "at": _now, "ev": [], "turn": secrets.token_hex(3)}
             _STAGE_T.set(_cur)
         else:
             _cur["ev"].append([_cur.get("last") or "start",

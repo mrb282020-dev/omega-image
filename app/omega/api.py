@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.646"
+VERSION = "3.5.647"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -602,6 +602,15 @@ _PUBLIC_PREFIX = ("/auth/", "/webhooks/", "/telegram", "/icon", "/static/", "/im
 # sees changes here; the limit is a per-address budget per route, 0 meaning exempt. Generated
 # from the decorators in this file: the build test fails if a route is missing a declaration.
 _ROUTE_DECL = {
+    # 3.5.647 (Main 15:43): the two inbound webhooks were never in this table, so the gate added
+    # in 3.5.461 refused every POST to them with a 404 before routing, before the signature
+    # check, before anything. WhatsApp's handler was mounted and unreachable; Telegram's path is
+    # "/telegram/<sha256 of the bot token>", so it was refused the same way. Their own signature
+    # checks are the authentication, which is why public is the right class for them - the gate
+    # that replaces this one is in the handler, not in front of it.
+    ("GET", "/webhooks/whatsapp"): ("public", 240),
+    ("POST", "/webhooks/whatsapp"): ("public", 240),
+    ("POST", "/telegram/{path}"): ("public", 240),
     ("GET", "/"): ("public", 240),
     ("GET", "/account"): ("session", 120),
     # 3.5.526: the delete page explains itself to a signed-out visitor, because a store
@@ -43638,6 +43647,16 @@ async def _webchat_impl_inner(request: Request):
                     "clock": True}
         except Exception:  # noqa: BLE001 - a reminder never breaks a turn
             _guard_err("webchat:reminder_first")
+    # 3.5.647 (Main 15:45): the payment-route question is answered before anything else reads
+    # it. «رقم التحويل كام» used to reach a number guard - the price path saw a question about a
+    # number and answered "found the source but I will not guess the number", which is an answer
+    # to a question nobody asked. The noun makes this money, not only the verb, so the noun is
+    # checked here, above the plan branch, the price path and the model.
+    if not _ft:
+        _pra = _pay_route_answer(msg, body.get("history") or [])
+        if _pra:
+            logging.getLogger("omega.core").info("pay route answered first len=%d", len(_pra))
+            return {"answer": _pra, "sources": [], "seconds": 0}
     # 3.4.411 (Main 13:20): a request to upgrade is its own intent, answered here. A plan is a
     # product Omar sells: it is never a service price, never a discount, never "free" to
     # someone trying to pay, and it never reaches the price table, the store or the model.
@@ -47662,6 +47681,13 @@ _PAY_READY_LINE = ("التحويل على 01032861841 — فودافون كاش 
 _PAY_ROUTE_ASK = _re.compile(
     r"(?:رقم\s*التحويل|التحويل\s*على\s*فين|أحوّل\s*على\s*فين|احول\s*على\s*فين"
     r"|أدفع\s*إزاي|ادفع\s*ازاي|أدفع\s*ازاي|أشترك\s*إزاي|اشترك\s*ازاي"
+    # 3.5.647: the question word comes first as often as it comes last. «إزاي أدفع» was not in
+    # the pattern, so it was answered by the older branch below rather than here - the answer
+    # was right, but only because a second gate happened to catch it.
+    r"|إزاي\s*أدفع|ازاي\s*ادفع|إزاي\s*ادفع|ازاي\s*أدفع"
+    # Not «إزاي أحوّل»: that is a file conversion («حوّل الصورة لـPDF») as often as it is a
+    # transfer, and the money answer to a conversion question is worse than the miss. A real
+    # transfer question says «أحوّل على فين», which the line above already catches.
     r"|فودافون\s*كاش|إنستاباي|انستاباي)")
 
 

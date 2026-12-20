@@ -1,5 +1,49 @@
 # The loop-stall investigation — 19 December 2026
 
+> **The defect class, added 05:40 on 20 December: a module-level global standing in for per-turn
+> state.**
+>
+> `_LAST_MSG = [""]` (api.py:42055) is written by every request at 42684 and read on the answer
+> path at 40237 (`_de_list`) and 40975 (the price exit guard). One slot, all requests. When two
+> turns overlap, the slot holds whichever request wrote last, so **one customer's message can
+> decide another customer's answer**.
+>
+> Measured on 617 at 05:35, in the same minute, in opposite directions:
+> - an advice turn («عايز أشتغل أونلاين في البيت، أعمل إيه؟») read a *price* question from the slot,
+>   `_price_word` came back true, the answer carried no figure, and the price refusal
+>   «مش لاقي مصدر واضح عن السعر النهاردة…» replaced a good answer;
+> - a price turn read an *advice* question from the slot, `_price_word` came back false, the rule
+>   stood down, and the model's own 5د refusal went out - one in three at 05:35 against six of six
+>   at 22:14 and 23:14 when nothing else was running.
+>
+> Both are the same line of shared state. It also explains why the 617 gate passed four runs and
+> failed the fifth: a sequential three-of-three never has two turns alive at once.
+>
+> **The fix, in batch one:** at 42684 also write the message onto the turn dict
+> (`_t = _TURN.get(); if isinstance(_t, dict): _t["msg"] = _msg`), and at 40975 read the turn first
+> (`_own_msg = str((_TURN.get() or {}).get("msg") or _LAST_MSG[0] or "")`). One change closes both
+> directions and the `_de_list` read.
+>
+> **The class audit, done from the tree at 05:39.** There are 166 module-level mutable globals with
+> index writes in `api.py`. The ones that carry *per-request* state rather than a cache, counter or
+> circuit breaker are two:
+> - `_LAST_MSG` - answer-deciding. The defect above.
+> - `_CUR_ROUTE` (declared 8559) - written per request (path and start at 8868-8869, task at
+>   8600-8601) and read for lag attribution at 8821. It cannot change an answer, but it can label
+>   one request's block with another request's route, which is the same shape as the "ring naming
+>   whichever loop started last" fault from earlier in the night.
+>
+> The rest are global by design and were checked: `_SEARCH_DIAG` and `_STORE_DIAG` (diagnostics),
+> `_KB_STATS` (counters), `_DOS_ST` and `_PROV`/`_HSTAT` (per-provider breakers), `_HEALTH`/`_HEAL`
+> and `_MAINT` (background state), `_LOOP_LAG` and `_REM_LOOP` (owned by their own loops).
+>
+> **The gate lesson:** the negative gate is what would have caught this - the advice question must
+> never return the price line - and it has to be asked *interleaved* with the price question, not
+> after it, because the failure needs two turns alive at once. That is the third time this night a
+> gate was the fix.
+
+# The loop-stall investigation — 19 December 2026
+
 > **Two instrument notes that replace a week of guessing, added 03:45.**
 >
 > **`loop_lag.last8` is a top-eight-by-lag ring, not a chronology.** A 3.4s block incremented

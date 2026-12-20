@@ -1,5 +1,9 @@
 # IMPLEMENTATION_PLAN — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 Ordered by what it costs to leave undone, not by what is interesting. Each phase has an exit
 criterion that can be measured; a phase that cannot be exited is a phase that was not planned.
 

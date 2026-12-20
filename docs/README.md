@@ -1,5 +1,9 @@
 # OMEGA project memory — the documents in this directory
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 What this is: the durable project record the owner asked for on 19 December 2026, 11:24
 (app chat, master prompt, section 2: «أنشئ داخل مستودع المشروع نظامًا موثقًا لإدارة المتطلبات
 والقرارات والتقدم»). It lives in the repository so that a new session starts from files, not from

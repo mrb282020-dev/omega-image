@@ -1,5 +1,9 @@
 # DECISIONS — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.630**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 Each decision: what forced it, what was decided, what it costs, and where it is enforced. A
 decision without an enforcement point is a preference, and is labelled as one.
 

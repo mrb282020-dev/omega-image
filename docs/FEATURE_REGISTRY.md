@@ -1,5 +1,9 @@
 # FEATURE_REGISTRY — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 One row per feature. A feature is a capability a person can use, not a file. Entry points are
 declared routes from `_ROUTE_DECL` (`app/omega/api.py:597-884`, 276 entries). "Level" is the
 highest rung of the evidence ladder in `README.md` that the feature has actually reached today;

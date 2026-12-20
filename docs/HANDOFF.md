@@ -1,5 +1,9 @@
 # HANDOFF — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.630 (state table and the change list; the sections below it are older)**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 Written 19 December 2026, 11:30 EET, by the session that also wrote this directory. If you are
 reading this in a new session: this file is the state, `KNOWN_ISSUES.md` is what is wrong, and
 `README.md` says how to read the rest.
@@ -8,11 +12,24 @@ reading this in a new session: this file is the state, `KNOWN_ISSUES.md` is what
 
 | | |
 |---|---|
-| live version | **3.5.578**, started 2026-12-19T12:13:31Z - read `/ready` twice, not `/health` once: both reads must show the same `version` and the same `started_at` |
-| `main` | `b4643de` (3.5.578). Today's chain: 563 -> 564 -> ... -> 578, each with a branch, a green `verify-build`, and a `/ready` pair |
-| `/health` | now answers a stranger with six fields in ~0.05s (was 0.51s): status, service, version, `process_id`, style version and rules. `process_id` is a random constant made at boot, so two processes can be counted from outside |
-| CI | `verify-build` on every `build/**` push; the last run today, #57 on `b4643de`, passed before the merge |
+| live version | **3.5.628**, started 2026-12-20T09:42:48Z - read `/ready` twice, not `/health` once: both reads must show the same `version` and the same `started_at` |
+| `main` | `baeba42` (3.5.628). Today's chain: 618 -> 619 -> 620 -> 621 -> 622 -> 623 -> 624 -> 625 -> 626 -> 627 -> 628, each with a branch, a green gate set and a `/ready` pair; 629 and 630 are cut and gated ahead of their windows |
+| `/health` | 200 in about 0.08s; it carries `loop_lag` (worst, count, blocked60, last8), `stages` (the last eight turns' stage tables), `mem`, `boot`, `cpu`, `store_wait`, `fx_probe` and `news_dates`. `/diag/sources` is public and carries the last twelve source-map decisions with `at/kind/sources/verdict/ms` - no question text, no hash, no session, no address |
+| CI | `verify-build` on every `build/**` push. The deploy proof is `/ready` read twice with the same `version` and the same `started_at`; a version match with a new `started_at` is a silent restart, not a deploy |
 | docs | this directory, committed with the build it describes - **and now a line or two per build, not a rewrite** (Main, 13:51) |
+
+**Measured at 3.5.630 (generated):** `app/omega/api.py` is 67,315 lines, 287 `@app` routes,
+437 swallowed exceptions; `ci_guard` reports 31 source files, urlopen 108, swallowed 469 (its own
+count differs from the grep because it counts per-file classes), duplicate definitions 3.
+
+**What moved since the last derivation of this file (3.5.578 -> 3.5.630), in one line each:**
+the day-word rule moved from the map path to the row-copy site and then to the map's fx answer;
+a WAF body served as HTTP 200 is now a rejection with the host named; a reply's punctuation is
+normalised at the finish, outside code fences and outside Latin text; `_out_timeout` bounds
+`_judge0`, `_pub_http` and Paiza's poll to the turn's remaining budget; the public decision ring no
+longer carries a question hash; the refusal line is now three sentences (unreachable, discarded,
+not-in-our-list) instead of one that meant all three. The fx answer is still refused live and the
+cause is not yet named - that is the open defect.
 
 ## 2. What was proven today, and how
 

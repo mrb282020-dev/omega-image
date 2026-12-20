@@ -1,5 +1,9 @@
 # PROJECT_CHARTER — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 Owner: عمر عبده (Omar Abdo). Written 19 December 2026 from the owner's own instructions and from
 the repository as it stands at `f3fa770` (live 3.5.563). Every claim here is either the owner's
 words with a date, or something in this repository.

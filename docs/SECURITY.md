@@ -1,5 +1,9 @@
 # SECURITY — OMEGA AI
 
+<!-- stamp:begin -->
+**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+<!-- stamp:end -->
+
 The posture as it stands at live `3.5.563` (`main` `f3fa770`), what was measured, and what remains
 open. Most probes below were taken on 3.5.562 at 11:26 EET; 3.5.563 deployed at 11:29 and changed
 two lines of gate logic, not the posture. Measured 19 Dec 2026 11:26 EET from outside the service; code references are to

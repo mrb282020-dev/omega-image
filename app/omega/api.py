@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.621"
+VERSION = "3.5.622"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -45615,6 +45615,27 @@ def _live_rows_answer(msg, rows) -> str:
             _cut = _head.rfind(_outlet)
             if _cut > 0:
                 _head = _head[:_cut].rstrip(" -\u2013\u2014").strip()
+        # 3.5.622 (Main 09:10): the row's own words, minus a today-word that is not ours.
+        # Route two: the text the customer reads changes, not who answers. A row dated 2026-12-19
+        # answered «أسعار البنزين والسولار اليوم السبت في مصر» on the 20th, with its own date
+        # printed beside it in the same line, so the sentence contradicted its citation. The word
+        # goes when the row is not today; the date already in the line does the work. «اليوم
+        # السابع» is an outlet and is held out of the match, as it is in _news_today_fix.
+        if _date:
+            try:
+                if str(_date)[:10] != _cairo_now().strftime("%Y-%m-%d"):
+                    _first = _first.replace("اليوم السابع", _OUTLET_SENTINEL)
+                    _head = _head.replace("اليوم السابع", _OUTLET_SENTINEL)
+                    _first = _re.sub(r"\s*(?:النهاردة|النهاردة|اليوم)\s*", " ", _first)
+                    _head = _re.sub(r"\s*(?:النهاردة|النهاردة|اليوم)\s*", " ", _head)
+                    _first = _re.sub(r"\s{2,}", " ", _first).strip()
+                    _head = _re.sub(r"\s{2,}", " ", _head).strip()
+                    _first = _first.replace(_OUTLET_SENTINEL, "اليوم السابع")
+                    _head = _head.replace(_OUTLET_SENTINEL, "اليوم السابع")
+                    _log.info("row line day-word stripped day=%s %s",
+                              str(_date)[:10], _evt("rowline", "WC047"))
+            except Exception:  # noqa: BLE001 - a day-word rule never costs an answer
+                _guard_err("live_rows_answer:dayword")
         _line = _first
         # 3.5.592 (Main 16:57): a price answer older than thirty days is not an answer. 591
         # answered «سعر كنبة 3 مقعد كام؟» with 2000 جنيه from a row dated 2026-06-10 - the date was

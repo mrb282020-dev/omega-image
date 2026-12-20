@@ -11,6 +11,33 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.622
+
+Base: 3e2ba93 (3.5.621). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**Reach, not just the branch.** 621 stripped the today-word on the source-map path, and its live gate
+showed the symptom alive on the most ordinary price question: «سعر بنزين 92 كام؟» answered «أسعار
+البنزين والسولار اليوم السبت في مصر ... (المصدر: مبت، 2026-12-19)». The row is a day old, its own
+date is printed beside the claim, and the sentence still says today. The cause is reach: that
+question is `ambiguous` to `_price_ask_kind`, so it never enters `_map_first_answer`, and the answer
+is copied from the row by `_live_rows_answer`, not written by a model. Route two, decided by Main:
+the text changes, not who answers. `_live_rows_answer` now drops the today-word from a row that is
+not today in Cairo; the date already in the line does the work. «اليوم السابع» is held out of the
+match as an outlet name, the same way `_news_today_fix` holds it.
+
+Reach gate, same row text and same question, only the date differs (`/tmp/reach622b.py`, tree
+/tmp/t622): today 2026-12-20 -> «أسعار البنزين والسولار اليوم السبت في مصر. (المصدر: مبت،
+2026-12-20)», word kept; 2026-12-19 -> «أسعار البنزين والسولار السبت في مصر. (المصدر: مبت،
+2026-12-19)», word gone. Outlet case keeps «اليوم السابع» intact. Twelve gates GREEN, `ci_guard`
+PASSED.
+
+Recorded, not fixed here (Main 09:10): `_price_ask_kind('سعر بنزين 92 كام؟')` returns `ambiguous`
+while the question reaches a price answer. The only price value the function has is `market`, and
+`market` alone would not answer fuel either, because `_market_price_line` abstains without a metal
+subject. Two-part item, measured before it is cut.
+
+---
+
 ## 20 December 2026 — 3.5.621
 
 Base: 6b18e2f (3.5.620). Files: `app/omega/api.py`, `Dockerfile`, this file.

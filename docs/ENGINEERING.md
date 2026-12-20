@@ -70,6 +70,23 @@ say how many draws that share came from. Eight draws is a coarse share, not a ra
   لترًا تصل إلى 1060 جنيهًا» is the cost of filling forty litres, not a price per litre. This
   is a unit defect in the routing layer, not a fact-guard case.
 
+## The dominant failure mode of this codebase
+
+Three times on 20 December a guard or a fix existed, was correct, and was wired to the wrong
+point in the chain, so it never ran on the path that mattered:
+
+- 646 added a payment-route answer inside `_webchat_impl_inner` and «رقم التحويل كام» never
+  reached it. 647 moved it earlier in the same function and it still never reached it.
+- 648 cut `_LEG_FIRST_PLAIN` from 12.0 to 6.0. The turns that used to take 13 seconds still
+  took ten, because the ceiling they hit is the provider walk's own planned stop at 10.0
+  (line 20560), not that leg's budget.
+- The stage ring named a turn's row from a buffer shared by every visitor, and
+  `_CUR_ROUTE["task"]` named a background loop that was merely running.
+
+The rule that follows: **a gate proves the path, not the function.** Read the branch that
+answers, in order, before adding anything to it - and when a fix does not move the number,
+suspect the wiring before the value.
+
 ## Lessons that changed the code
 
 - A field's name is a hypothesis. `last8`, `age_ms`, `convert_ms`, `decide_ms`, `stages`

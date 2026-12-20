@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.639"
+VERSION = "3.5.644"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40621,6 +40621,10 @@ async def _webchat_route_inner(request: Request):
                         _evt("news_barrier_skip", "WC053"))
                 else:
                     _note_replace(resp, "news_barrier")
+                    # 3.5.644 (Main 14:27): name the site that empties the card. Four lines in
+                    # this file assign resp["sources"] = [], and until each one writes its own
+                    # label the row cannot say which of them took the card.
+                    _map_mark(cleared_by="news_barrier", ref=int(bool(_is_refusal_text(str(resp.get("answer") or "")))), src_n=len(resp.get("sources") or []))
                     resp["answer"] = _NO_SOURCE_LINE
                     resp["sources"] = []
         except Exception:  # noqa: BLE001
@@ -40764,6 +40768,7 @@ async def _webchat_route_inner(request: Request):
                             logging.getLogger("omega.cards").warning(
                                 "refusal carried %d card(s); dropped %s",
                                 len(resp.get("sources") or []), _evt("refusal_cards", "WC033"))
+                            _map_mark(cleared_by="refusal_cards", ref=int(bool(_is_refusal_text(str(resp.get("answer") or "")))), src_n=len(resp.get("sources") or []))
                             resp["sources"] = []
                     except Exception:  # noqa: BLE001 - a card rule never costs a reply
                         _guard_err("webchat:refusal_cards")
@@ -40810,12 +40815,14 @@ async def _webchat_route_inner(request: Request):
                                 "cap line was rewritten on the way out; returned fixed %s",
                                 _evt("cap_line_fixed", "WC035"))
                         _note_replace(resp, "tool_limit_fixed")
+                        _map_mark(cleared_by="tool_limit", ref=int(bool(_is_refusal_text(str(resp.get("answer") or "")))), src_n=len(resp.get("sources") or []))
                         resp["answer"] = _TOOL_LIMIT_MSG
                         resp["sources"] = []
                 except Exception:  # noqa: BLE001 - never cost a reply
                     _guard_err("webchat:cap_line_fixed")
                 try:
                     if _PERSONAL_ASK.search(str(_turn.get("msg") or "")):
+                        _map_mark(cleared_by="personal_ask", ref=int(bool(_is_refusal_text(str(resp.get("answer") or "")))), src_n=len(resp.get("sources") or []))
                         resp["sources"] = []
                 except Exception:  # noqa: BLE001
                     pass

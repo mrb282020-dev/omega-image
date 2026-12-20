@@ -1,7 +1,7 @@
 # SECURITY — OMEGA AI
 
 <!-- stamp:begin -->
-**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+**Stamped by build 3.5.631, generated on top of commit `f9a347c`, 2026-12-20 12:15.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
 <!-- stamp:end -->
 
 The posture as it stands at live `3.5.563` (`main` `f3fa770`), what was measured, and what remains
@@ -199,3 +199,16 @@ post-deploy checks with the admin key present.
 | 3.5.562 | endpoint proof of the split: no credential → 404, admin key → the route's own 422, GET stays closed, malformed bearer neither raises nor passes | the proof moved from "the function returns False" to "the endpoint refuses" |
 | 3.5.563 | the admin key reaches a write route; the OR sits outside the try | closes the gap 562 created |
 | 3.5.564 | no security change; `docs/SECURITY.md` records the production 422/422/404/404 proof above | a security claim that only lived in a chat report |
+
+## The deploy key
+
+The only write route to the repository is a deploy key on this machine. A fine-grained token
+with Contents read cannot push: over HTTPS it returns `403` / `Permission ... denied`, measured
+on 2026-12-20, so the key is not a convenience to be replaced later, it is the deploy path.
+
+What follows, as a rule and not a habit:
+
+- the private key never appears in the repository, a log, a build artifact, or a chat message;
+- it is passed to git by path, never on a command line that can be echoed;
+- if it ever does appear anywhere, it is rotated the same day and the owner is told in one line.
+

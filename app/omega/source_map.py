@@ -488,9 +488,45 @@ _RECENT = []
 _RECENT_MAX = 20
 
 
+_KEY = {"n": 0}
+
+
 def recent(limit: int = 12) -> list:
     """The last decisions, newest last. What /diag/sources returns."""
-    return list(_RECENT)[-int(limit or 12):]
+    out = []
+    for e in list(_RECENT)[-int(limit or 12):]:
+        out.append({k: v for k, v in e.items() if k != "_k"})
+    return out
+
+
+def last_key():
+    """The key of the newest record, so a later decision in the same turn can find it."""
+    try:
+        return _RECENT[-1].get("_k") if _RECENT else None
+    except Exception:  # noqa: BLE001 - a missing key is never an error
+        return None
+
+
+def mark(key=None, **fields):
+    """3.5.631: attach a later fact to the record this turn already wrote.
+
+    The record is written where the source is fetched, which runs in a worker thread; the
+    decisions that matter happen later, in the route. A key travels between them, and with no
+    key the newest record is used - which is right for a kind whose fetch the route never sees.
+    Numbers and short labels only: this ring is public.
+    """
+    try:
+        if key is not None:
+            for e in reversed(_RECENT):
+                if e.get("_k") == key:
+                    e.update(fields)
+                    return True
+        if _RECENT:
+            _RECENT[-1].update(fields)
+            return True
+    except Exception as exc:  # noqa: BLE001 - a lost mark never fails an answer
+        LOG.info("sourcemap mark skipped %r", exc)
+    return False
 
 
 def _remember(entry: dict) -> None:
@@ -504,6 +540,10 @@ def _remember(entry: dict) -> None:
 
 def fetch(kind, q, n=5):
     """Rows for this kind of question, or [] with the reason in the log."""
+    try:
+        _KEY["n"] = int(_KEY["n"]) + 1
+    except Exception as _kexc:  # noqa: BLE001 - a key never blocks a fetch
+        LOG.info("sourcemap key skipped %r", _kexc)
     kind = kind if kind in ROUTES else "any"
     t0 = time.time()
     _tried = []
@@ -522,7 +562,8 @@ def fetch(kind, q, n=5):
             # to confirm that a specific question was asked recently - and that is a fact about a
             # customer. The timestamp already correlates a turn with the ring.
             _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
-                       "verdict": "rows", "ms": int((time.time() - t0) * 1000)})
+                       "verdict": "rows", "ms": int((time.time() - t0) * 1000),
+                       "_k": _KEY["n"]})
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
     # 3.5.575 (Main 13:13): one line that says the whole route was walked. Without it a refusal
@@ -531,7 +572,8 @@ def fetch(kind, q, n=5):
     LOG.info("sourcemap %s exhausted sources=%s rows=0 ms=%d q=%r", kind,
              [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
     _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
-               "verdict": "empty", "ms": int((time.time() - t0) * 1000)})
+               "verdict": "empty", "ms": int((time.time() - t0) * 1000),
+               "_k": _KEY["n"]})
     return []
 
 

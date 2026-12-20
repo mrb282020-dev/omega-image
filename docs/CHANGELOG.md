@@ -11,6 +11,35 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.631
+
+Base: afdcced (3.5.630, the docs stamp). Files: `app/omega/api.py`, `app/omega/source_map.py`,
+`Dockerfile`, `docs/SECURITY.md`, this file.
+
+**An instrument, and nothing else. No answer changes.**
+
+The dollar question returns a refusal while the Central Bank's row is in the response's own
+provenance: the map builds the answer and a card, the early route returns both, and the customer
+receives `sources: []` and the discard sentence. 628 added a card to the provenance sink and
+changed nothing, because the sink is not what empties `resp["sources"]`. So this build does not
+guess, it counts.
+
+Every `/diag/sources` record now carries `cards_map` (what the map returned), `cards_net` (what
+survived the answer net) and `cards_exit` (what the exit guard saw), plus `emit`, a short label
+naming the last thing that touched the answer - `map`, `net`, `negation`, `price_guard`,
+`exit_discard`, `exit_outage`, `exit_nosource`. Numbers and one word, no text and no hash, so the
+ring stays safe to publish. The counts are written by `source_map.mark()`, which finds this turn's
+record by a key carried from the fetch to the route, and falls back to the newest record for a
+kind whose fetch the route never sees - fuel's route is one of those.
+
+`docs/SECURITY.md` gains the deploy-key rule: the private key never appears in the repository, a
+log, a build artifact or a message, and if it does it is rotated the same day.
+
+It does **not** fix the disappearing card, the fuel row that carries no figure, or the sentence a
+legitimate empty row should get. Those follow on this instrument's reading.
+
+---
+
 ## 20 December 2026 — 3.5.629
 
 Base: baeba42 (3.5.628). Files: `app/omega/api.py`, `Dockerfile`, this file.

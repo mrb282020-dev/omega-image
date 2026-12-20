@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.630"
+VERSION = "3.5.631"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -23146,6 +23146,7 @@ def _price_guard(ans, results):
            if any(w in " ".join(str(r.get(k) or "") for k in ("title", "url", "snippet")).lower()
                   for w in _PRICE_SRC_WORDS)]
     if results and not rel:
+        _map_mark(emit="price_guard")
         return _GUARD_DISCARD_LINE
     figs = [(_fig_of(str(r.get("title") or "") + " " + str(r.get("snippet") or "")),
              _host_of(r)) for r in rel[:5]]
@@ -41110,18 +41111,22 @@ async def _webchat_route_inner(request: Request):
                     _map_failed = bool((_TURN.get() or {}).get("map_failed"))
                 except Exception:  # noqa: BLE001 - an unreadable flag is not an outage
                     _map_failed = False
+                _map_mark(cards_exit=len(resp.get("sources") or []))
                 if _map_failed:
                     resp["answer"] = _SRC_UNREACHABLE_LINE
+                    _map_mark(emit="exit_outage")
                     logging.getLogger("omega.webchat").warning(
                         "price answer refused after an unreachable source %s",
                         _evt("src_unreachable", "WC052"))
                 elif _price_word(_own_msg):
                     resp["answer"] = _GUARD_DISCARD_LINE
+                    _map_mark(emit="exit_discard")
                     logging.getLogger("omega.webchat").warning(
                         "guard discarded a price answer at the exit %s",
                         _evt("guard_discard", "WC051"))
                 else:
                     resp["answer"] = _NO_SOURCE_LINE
+                    _map_mark(emit="exit_nosource")
         except Exception:  # noqa: BLE001 - a guard never fails a reply
             _guard_err("webchat:price_exit")
         # w3-02: a dead end is a sentence, not a constant. Every guard in this pass may end a
@@ -42901,6 +42906,7 @@ async def _webchat_impl(request: Request):
                 res["answer"] = _neg
                 res["sources"] = []
                 res["estimate"] = True
+                _map_mark(emit="negation")
     except Exception:  # noqa: BLE001 - the gate never fails a turn
         _guard_err("webchat:negation")
     try:
@@ -42912,12 +42918,18 @@ async def _webchat_impl(request: Request):
                 res["answer"] = _n
                 res["sources"] = []
                 res["estimate"] = True
+                _map_mark(emit="net")
             _p = _de_list(_msg, res.get("answer") or "")
             if _p and str(_p) != str(res.get("answer") or ""):
                 res = dict(res)
                 res["answer"] = _p
     except Exception:  # noqa: BLE001 - the net never fails a turn
         _guard_err("webchat:net_wrap")
+    try:
+        if isinstance(res, dict):
+            _map_mark(cards_net=len(res.get("sources") or []))
+    except Exception as _mne:  # noqa: BLE001 - an instrument never costs an answer
+        logging.getLogger("omega.core").info("map mark net skipped %r", _mne)
     # 3.5.624: the last thing done to a finished reply is its punctuation.
     if isinstance(res, dict) and isinstance(res.get("answer"), str):
         _pf = _punct_fix(res["answer"])
@@ -43100,8 +43112,10 @@ async def _webchat_impl_inner(request: Request):
     _stage("map_in")  # 3.5.614: split the interval that was mislabelled "fx"
     try:
         _map_a, _map_s = await _in_exec(_map_first_answer, msg)
+        _map_key()
         if _map_a:
             logging.getLogger("omega.core").info("source map answered early %s", _evt("sourcemap", "SM001"))
+            _map_mark(cards_map=len(_map_s or []), emit="map")
             return {"answer": _map_a, "sources": _map_s, "tool": "source_map"}
     except Exception:  # noqa: BLE001 - the map never fails a turn
         _guard_err("webchat:map_early")
@@ -45211,6 +45225,42 @@ def _price_page_date(txt) -> str:
 # the exit guard read it as an unsourced claim and put the refusal back. The rows the answer was
 # built from are kept here and handed to the turn, so the card travels with the answer.
 _PROV_SINK = []
+
+
+_MK = {"k": None}
+
+
+def _map_mark(**fields):
+    """3.5.631: attach a later fact to this turn's source-map record. Never raises.
+
+    The instrument for the card that disappears between the map's return and the customer:
+    three counts of `sources` at three points, plus a short label naming what last touched the
+    answer. Numbers and labels only - `/diag/sources` is public.
+    """
+    try:
+        try:
+            from omega import source_map as _SMx  # noqa: PLC0415
+        except Exception:  # noqa: BLE001 - a flat layout is not an error
+            import source_map as _SMx  # noqa: PLC0415
+        _SMx.mark(_MK.get("k"), **fields)
+    except Exception as _mme:  # noqa: BLE001 - an instrument never costs an answer
+        try:
+            logging.getLogger("omega.core").info("map mark skipped %r", _mme)
+        except Exception:  # noqa: BLE001 - the last resort of an instrument
+            return
+
+
+def _map_key():
+    """The key of the newest source-map record, captured right after the map answers."""
+    try:
+        try:
+            from omega import source_map as _SMx  # noqa: PLC0415
+        except Exception:  # noqa: BLE001
+            import source_map as _SMx  # noqa: PLC0415
+        _MK["k"] = _SMx.last_key()
+    except Exception:  # noqa: BLE001
+        _MK["k"] = None
+    return _MK["k"]
 
 
 def _prov_add(url, title, date="") -> None:

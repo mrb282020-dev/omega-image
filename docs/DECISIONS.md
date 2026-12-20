@@ -1,7 +1,7 @@
 # DECISIONS — OMEGA AI
 
 <!-- stamp:begin -->
-**Stamped by build 3.5.630, generated on top of commit `85cf91c`, 2026-12-20 11:56.** The build stamp is generated. The content below was last re-derived against **3.5.630**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+**Stamped by build 3.5.631, generated on top of commit `f9a347c`, 2026-12-20 12:15.** The build stamp is generated. The content below was last re-derived against **3.5.630**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
 <!-- stamp:end -->
 
 Each decision: what forced it, what was decided, what it costs, and where it is enforced. A
@@ -239,3 +239,18 @@ no payment on the page, and no activation path, so nobody is on it.
 `app/omega/api.py`; the absence of «على مدار الساعة», «كل ساعة», «تقرير أسبوعي» and «كل أسبوع» on
 the rendered page is a gate, not a promise.
 **Status.** In force in 3.5.564.
+
+### D-022 — Leaving never depends on our cleanup succeeding
+**Context.** On 19 December one failing purge step meant the account was retained by design: the
+customer asked to be deleted, the deletion did not complete, and nobody was told. Fail-closed reads
+as the careful choice and is the wrong one here, because the person carrying the cost of our bug is
+the person trying to leave.
+**Decision.** A customer's ability to leave must never depend on our cleanup code succeeding. When
+the purge fails repeatedly, the account row is removed anyway, the customer is told it is gone, and
+whatever is left behind is our cleanup problem with an alert attached to it - not theirs.
+**Cost.** Orphaned rows that a later sweep has to find, and an alert that has to be read. Both are
+ours; neither is a reason to hold someone's account hostage to a failed job.
+**Enforced by.** The deletion path and its retry ceiling in `app/omega/api.py`; the account row is
+removed before the purge result is known, and the leftover is recorded for the sweep.
+**Status.** In force from 3.5.631.
+

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.634"
+VERSION = "3.5.635"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -21605,8 +21605,21 @@ def _probe_chat_legs(force: bool = False) -> None:
         logging.getLogger("omega.llm").info("leg probe %s: %s", name, "proven" if ok else (err or "empty"))
 
 
+# 3.5.635 (Main 13:36): the leg probe is the single largest self-inflicted cost we have. Same
+# build, same question, same hour: 36.2s with the probe running inside the turn, 7.8s without,
+# and the fast bands came back to 1.8 / 2.2 / 2.6 at the same moment. It runs once per boot and
+# we boot about thirty times a day, so every deploy paid for a full leg chain while the process
+# was still cold. It now waits before its first pass: the work it does tells a warm process
+# about its own legs, and a cold process does not need to be slowed down proving it.
+_LEGS_PROBE_DELAY_S = 45.0
+
+
 def _legs_probe_loop() -> None:
+    _first = True
     while True:
+        if _first:
+            _first = False
+            _time.sleep(_LEGS_PROBE_DELAY_S)
         _task_mark("legs_probe")
         try:
             _probe_chat_legs()

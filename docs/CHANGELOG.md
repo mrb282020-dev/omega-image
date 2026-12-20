@@ -11,6 +11,21 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.635
+
+Base: 59e6cb3 (3.5.634). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The leg probe no longer runs while the process is cold.** Measured on one build, same
+question, same hour, quiet site: the distance question took 36.2 seconds with the leg probe
+running inside the turn and 7.8 seconds without it, and the fast bands returned to 1.8 / 2.2 /
+2.6 at the same moment. The probe runs once per boot and we boot roughly thirty times a day, so
+every deploy paid for a full leg chain during its own cold start. It now waits 45 seconds before
+its first pass; the six-hourly passes are unchanged.
+
+It does **not** change what the probe does or what it reports, and it does not touch the answer
+path. The proof is a measurement, not a claim: the same question in the same window with the
+probe staggered, expected to hold at the 7.8-second band.
+
 ## 20 December 2026 - 3.5.634
 
 Base: e82233d (3.5.633). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`,

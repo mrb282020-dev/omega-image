@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.651"
+VERSION = "3.5.652"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -36644,9 +36644,11 @@ def _core_answer(msg, history=None, want_search=False, planned=None,
     _cd = _code_answer(msg, history)
     if _cd is not None:
         return _cd, []
-    _rs = _research_answer(msg)
-    if _rs is not None:
-        return _rs
+    # 3.5.652 (Main 17:16): a request whose verb is generative is not a research request.
+    if not _GENERATIVE_ASK.search(str(msg or "")):
+        _rs = _research_answer(msg)
+        if _rs is not None:
+            return _rs
     _img = _image_missing_answer(msg, file_text)
     if _img:
         return _img, []
@@ -41248,16 +41250,6 @@ async def _webchat_route_inner(request: Request):
                         "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
         except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
             pass
-        # 3.5.651: the tag first - our own mark, so it needs no guess about the question.
-        if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
-                and not _turn_price and not _turn_clock and not _turn_est \
-                and not _turn_prov \
-                and _tagged_unsourced(resp.get("answer"), resp.get("sources")):
-            logging.getLogger("omega.webchat").warning(
-                "tagged unsourced claim refused %s", _evt("tagged_refused", "WC011"))
-            _note_replace(resp, "tagged_refused")
-            resp["answer"] = _UNSOURCED_REFUSAL
-            resp["sources"] = []
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \
@@ -41270,11 +41262,10 @@ async def _webchat_route_inner(request: Request):
             # problem; the policy was. A claim with no source behind it now refuses.
             if _answer_has_content(resp.get("answer")):
                 logging.getLogger("omega.webchat").warning(
-                    "unsourced claim refused at the exit %s",
-                    _evt("unsourced_refused", "WC011"))
-                _note_replace(resp, "unsourced_refused")
-                resp["answer"] = _UNSOURCED_REFUSAL
-                resp["sources"] = []
+                    "unsourced claim kept and hedged at the exit %s",
+                    _evt("unsourced_hedged", "WC011"))
+                _note_replace(resp, "unsourced_hedged")
+                resp["answer"] = _hedge_answer(str(resp.get("answer")))
             else:
                 logging.getLogger("omega.webchat").warning(
                     "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))
@@ -41433,9 +41424,7 @@ async def _webchat_route_inner(request: Request):
 _FACT_ASK = _re.compile(
     r"\b(19|20)\d{2}\b|كام|بكام|سعر|أسعار|اسعار|تاريخ|امتى|إمتى|مين\s+(كسب|فاز|اخد|أخد)|"
     r"الفايز|الفائز|أحدث|احدث|آخر|اخر|دلوقتي|دلوقتى|حاليا|الحالي|الحالية|"
-    r"إصدار|اصدار|version|price|latest|current|who won|"
-    r"مين\s+(?:مؤلف|كتب|صاحب|ألف|الف)|مؤلف\s+كتاب|من\s+مؤلف|مين\s+اللي\s+كتب|"
-    r"who\s+wrote|who\s+is\s+the\s+author|who\s+authored", _re.I)
+    r"إصدار|اصدار|version|price|latest|current|who won", _re.I)
 _CLAIM_SHAPE = _re.compile(
     r"\b(19|20)\d{2}\b|لم\s+(يتم|يُعلن|يعلن|تصدر|يصدر)|"
     r"أعلنت|اعلنت|أعلن|اعلن|فاز|كسب|حصل\s+على|تم\s+الإعلان|تم\s+الاعلان|"
@@ -49108,6 +49097,13 @@ def _ctx_split(msg):
         return True, ""
     except Exception:  # noqa: BLE001 - a split never costs a reply
         return False, str(msg or "").strip()
+
+
+# 3.5.652: the generative verbs, at the start of the request or after a polite word.
+_GENERATIVE_ASK = _re.compile(
+    r"(?:^|\s)(?:اكتب|أكتب|اكتبي|اكتبلى|اكتبلي|اكتب\s+لي|أكتب\s+لي|"
+    r"اعمل|أعمل|اعملي|اعمل\s+لي|صيغ|صياغة|لخص|تلخيص|رتب|نظم|"
+    r"ترجم|ترجملي|ترجم\s+لي|حرر|اكتبها|اكتبهولي|هات\s+صياغة)", _re.I)
 
 
 def _capability_route(msg, file_text="", history=None):

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.652"
+VERSION = "3.5.653"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -26903,10 +26903,6 @@ def _office_word(msg) -> bool:
 # honest line, because a price, a news item or an office holder changes under the answer.
 _MEMORY_TAG = "من معرفتي، مش من بحث لحظي."
 
-# 3.5.651 (Main 16:52): the detector is the disclaimer we append ourselves when we decide an
-# answer has no source - 8 of 8 unsourced answers carried it, none of the carded ones did. It
-# needs no vocabulary of what a fact question looks like. Two digits or more: a single digit is
-# a list number, and the first version refused an ordinary bulleted advice answer because of it.
 _TAG_NAME_SHAPE = _re.compile(r"كاتب|مؤلف|بقلم|تأليف", _re.I)
 _TAG_DIGIT = _re.compile(r"[0-9\u0660-\u0669]{2,}")
 
@@ -26922,6 +26918,12 @@ def _tagged_unsourced(ans, sources) -> bool:
         return bool(_TAG_DIGIT.search(a) or _TAG_NAME_SHAPE.search(a))
     except Exception:  # noqa: BLE001 - a detector never fails a reply
         return False
+
+# 3.5.651 (Main 16:52): the detector is the disclaimer we append ourselves when we decide an
+# answer has no source - 8 of 8 unsourced answers carried it, none of the carded ones did. It
+# needs no vocabulary of what a fact question looks like. Two digits or more: a single digit is
+# a list number, and the first version refused an ordinary bulleted advice answer because of it.
+
 
 _MOVING_WORDS = ("النهارده", "النهاردة", "دلوقتي", "دلوقت", "حالياً", "حاليا", "آخر", "اخر",
                  "أحدث", "احدث", "لسه", "السنة دي", "السنه دي", "الشهر ده", "الأسبوع ده",
@@ -41250,6 +41252,16 @@ async def _webchat_route_inner(request: Request):
                         "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
         except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
             pass
+        # 3.5.653: the tag first - our own mark, so it needs no guess about the question.
+        if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
+                and not _turn_price and not _turn_clock and not _turn_est \
+                and not _turn_prov \
+                and _tagged_unsourced(resp.get("answer"), resp.get("sources")):
+            logging.getLogger("omega.webchat").warning(
+                "tagged unsourced claim refused %s", _evt("tagged_refused", "WC011"))
+            _note_replace(resp, "tagged_refused")
+            resp["answer"] = _UNSOURCED_REFUSAL
+            resp["sources"] = []
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \
@@ -41260,12 +41272,16 @@ async def _webchat_route_inner(request: Request):
             # labelled a wrong name and shipped it - three draws of «مين مؤلف كتاب الأيام؟»
             # named the wrong author with our own disclaimer attached. Detection was never the
             # problem; the policy was. A claim with no source behind it now refuses.
+            # 3.5.653 (Main 17:40): the guard comes back. It was not the cause of the advice
+            # failures - the within-build pair proved that - and a wrong author or an invented
+            # hotline reaching a customer is the bigger harm. A hedge is not a caveat.
             if _answer_has_content(resp.get("answer")):
                 logging.getLogger("omega.webchat").warning(
-                    "unsourced claim kept and hedged at the exit %s",
-                    _evt("unsourced_hedged", "WC011"))
-                _note_replace(resp, "unsourced_hedged")
-                resp["answer"] = _hedge_answer(str(resp.get("answer")))
+                    "unsourced claim refused at the exit %s",
+                    _evt("unsourced_refused", "WC011"))
+                _note_replace(resp, "unsourced_refused")
+                resp["answer"] = _UNSOURCED_REFUSAL
+                resp["sources"] = []
             else:
                 logging.getLogger("omega.webchat").warning(
                     "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))
@@ -41424,7 +41440,9 @@ async def _webchat_route_inner(request: Request):
 _FACT_ASK = _re.compile(
     r"\b(19|20)\d{2}\b|كام|بكام|سعر|أسعار|اسعار|تاريخ|امتى|إمتى|مين\s+(كسب|فاز|اخد|أخد)|"
     r"الفايز|الفائز|أحدث|احدث|آخر|اخر|دلوقتي|دلوقتى|حاليا|الحالي|الحالية|"
-    r"إصدار|اصدار|version|price|latest|current|who won", _re.I)
+    r"إصدار|اصدار|version|price|latest|current|who won|"
+    r"مين\s+(?:مؤلف|كتب|صاحب|ألف|الف)|مؤلف\s+كتاب|من\s+مؤلف|مين\s+اللي\s+كتب|"
+    r"who\s+wrote|who\s+is\s+the\s+author|who\s+authored", _re.I)
 _CLAIM_SHAPE = _re.compile(
     r"\b(19|20)\d{2}\b|لم\s+(يتم|يُعلن|يعلن|تصدر|يصدر)|"
     r"أعلنت|اعلنت|أعلن|اعلن|فاز|كسب|حصل\s+على|تم\s+الإعلان|تم\s+الاعلان|"

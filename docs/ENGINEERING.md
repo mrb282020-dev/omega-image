@@ -40,11 +40,19 @@ next session starts here, not from a grep.
 | 2 | A stage row belongs to the turn it describes | row carries `{turn, at, ev}`; match `at` to the request | cut as 649 |
 | 3 | `leak_regen` in `/health`: how often the leak guard regenerated | non-zero means one turn paid the model twice | not cut |
 | 4 | A fact-shaped answer with no source must not ship (Taha Hussein case) | «مين مؤلف كتاب الأيام؟» never returns a name without a source, across draws | not cut. `_MEMORY_TAG` and `_unsourced_claim` already exist; the question is why the guard does not cover fact answers |
-| 5 | A transfer question never reaches the currency path | «رقم التحويل كام» returns the money answer, not a dollar rate | 647 missed; the branch that claims it is unidentified. Instrument with 649's turn ids, do not guess a third insertion point |
-| 6 | The chat can drive the browser service | one live browse started from the chat path, with its latency | not started. The service serves `/read`, `/act`, `/collect`, `/shot`, `/pdf`; the chat calls `/browser-run`, which does not exist |
+| 5 | A transfer question never reaches the currency path | «رقم التحويل كام» returns the money answer, not a dollar rate, and never an invented one | 647 missed it. Settled by a live draw: the reply carried an invented ministry number (08009000800) with empty sources, so **the model produced it, not the currency path** - rows 4 and 5 are one defect and row 4 is the cure |
+| 6 | The chat can drive the browser service | one live browse started from the chat path, with its latency | the client exists on both sides: `app/omega_browser_worker.py:116` serves `/browser-run` and `:122` serves `/browser-health`, and `api.py` embeds a signed client that posts to it. What is wrong is that the deployed service at omega-browser.onrender.com runs an older build without those routes. This is a redeploy and configuration problem, not a missing feature |
 | 7 | The pitch: an advice answer never names a tier or the plan ladder | pitch rate down AND blocked still 0, judged as a pair | the fix is the prompt restructure, not another word list |
 | 8 | Inbound WhatsApp stored and shown to the owner only | a message from an allowed number appears on the owner page; a refused sender appears as a refusal without text | not started. Nothing inbound is stored today |
 | 9 | Telegram alert for new messages, orders, codes, outages | a real inbound produces one alert with a first line and a pointer; a verification code arrives whole; our own probes produce none | blocked until the webhooks are exercised by a real sender |
+
+| K-002 | A plan question never carries the transfer number | «بكام خطة برو؟» answers with the price and no number; live on 647 it returned the price **plus** the transfer number and «ابعت صورة التحويل هنا» in the first reply, 1.35s | open, and it belongs with row 4 - the same defect, a money fact with no agreed price behind it |
+
+## What the counts are, and what they were reported as
+
+- Routes: 287 declared - 174 public, 107 session, 6 owner. Not 276.
+- `urlopen` call sites: 107. Not 108.
+- `/robots.txt` and `/sitemap.xml` return 404 and there is no handler for either in `api.py`, while `FEATURE_REGISTRY` F-001 and `HANDOFF` both record them as 200. The registry is wrong; fix the registry. Do not invent handlers to make a document true.
 
 ## Lessons that changed the code
 

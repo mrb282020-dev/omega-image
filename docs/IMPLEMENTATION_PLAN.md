@@ -1,7 +1,7 @@
 # IMPLEMENTATION_PLAN — OMEGA AI
 
 <!-- stamp:begin -->
-**Stamped by build 3.5.633, generated on top of commit `2fb40dd`, 2026-12-20 12:28.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+**Stamped by build 3.5.633, generated on top of commit `6c20558`, 2026-12-20 12:31.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
 <!-- stamp:end -->
 
 Ordered by what it costs to leave undone, not by what is interesting. Each phase has an exit

@@ -19223,6 +19223,16 @@ body{margin:0;min-height:100vh;background:#08040f;color:#fff;overflow-x:hidden;
 .card .row{margin:0 2px 0}
 .card .or{margin:12px 0}
 .card .cfoot{margin-top:10px;padding-top:8px}}
+@media (max-width:340px){/* gate-320: one column, the mark in the bar, the links on one line. */
+.card,.stage .card{padding:10px 16px 12px}
+.card .mark{position:absolute;top:12px;left:14px;width:28px;height:28px;margin:0}
+.card .mark img{width:28px;height:28px;border-radius:9px}
+.card .mark::after{inset:-7px}
+.card .word{font-size:16px;margin:0 0 4px}
+.card .sub{margin:0 0 10px;font-size:12.5px;line-height:1.5}
+.card .or{margin:10px 0}
+.card .cfoot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 9px;
+  margin-top:8px;padding-top:8px;font-size:12px}}
 @keyframes fadeRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .mark{position:relative;width:64px;height:64px;margin:0 auto 18px}
 .mark::after{content:"";position:absolute;inset:-22px;border-radius:50%;z-index:-1;
@@ -21253,6 +21263,17 @@ _SECRET_CSS = (
     ".card .row{margin:0 2px 0}"
     ".card .or{margin:12px 0}"
     ".card .cfoot{margin-top:10px;padding-top:8px}"
+    "}"
+    "@media (max-width:340px){/* gate-320: one column, the mark in the bar, the links on one line. */"
+    ".card,.stage .card{padding:10px 16px 12px}"
+    ".card .mark{position:absolute;top:12px;left:14px;width:28px;height:28px;margin:0}"
+    ".card .mark img{width:28px;height:28px;border-radius:9px}"
+    ".card .mark::after{inset:-7px}"
+    ".card .word{font-size:16px;margin:0 0 4px}"
+    ".card .sub{margin:0 0 10px;font-size:12.5px;line-height:1.5}"
+    ".card .or{margin:10px 0}"
+    ".card .cfoot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 9px;"
+    "  margin-top:8px;padding-top:8px;font-size:12px}"
     "}"
     "@keyframes fadeRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}"
     "h1{font-size:19px;font-weight:800;margin:0 0 8px;text-align:center}"
@@ -63334,6 +63355,16 @@ body{margin:0;min-height:100vh;background:#08040f;color:#fff;overflow-x:hidden;
 .card .row{margin:0 2px 0}
 .card .or{margin:12px 0}
 .card .cfoot{margin-top:10px;padding-top:8px}}
+@media (max-width:340px){/* gate-320: one column, the mark in the bar, the links on one line. */
+.card,.stage .card{padding:10px 16px 12px}
+.card .mark{position:absolute;top:12px;left:14px;width:28px;height:28px;margin:0}
+.card .mark img{width:28px;height:28px;border-radius:9px}
+.card .mark::after{inset:-7px}
+.card .word{font-size:16px;margin:0 0 4px}
+.card .sub{margin:0 0 10px;font-size:12.5px;line-height:1.5}
+.card .or{margin:10px 0}
+.card .cfoot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 9px;
+  margin-top:8px;padding-top:8px;font-size:12px}}
 @keyframes fadeRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .mark{position:relative;width:64px;height:64px;margin:0 auto 18px}
 .mark::after{content:"";position:absolute;inset:-22px;border-radius:50%;z-index:-1;

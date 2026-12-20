@@ -31,9 +31,17 @@ the import-time value is only its fallback, so it no longer calls a table that d
 
 **Three findings from PROOF's first run against our own site.** `/login` carried no meta
 description and no canonical; `/personality` carried no canonical. Both pages now carry them, with
-absolute canonical URLs. And the «رجوع للمحادثة» pill on `/login` was positioned absolutely with no
-width limit, so at 390 px it ran past the card edge and the page clipped it - it now has
-`max-width: calc(100% - 24px)` and wraps instead of overflowing.
+absolute canonical URLs. The «رجوع للمحادثة» pill also gained `max-width: calc(100% - 24px)` and wrapping. **That one is
+not a fix and is not recorded as one.** The clipping I was handed was an artefact of PROOF's own
+screenshot - headless Chrome has a 500 px minimum window, so a 390 px capture is a crop - and the
+pill measures 95x44 with 12 px of margin at 320 and 390 on live 631 with no overflow. The CSS stays
+because a width limit on an absolutely positioned pill is cheap and cannot hurt.
+
+**The 320 relayout for `/login` and `/signup`**, from the patch measured on a real build: at
+320x568 the login document goes from 725 px with 157 px of scroll to 568 with none, `/signup` from
+570 to 568, the mark from a 64 px block to 28 px in the top bar, and the footer from 125 px stacked
+to 32 px on one line. 390 and 1440 are unchanged in every number, and footer tap targets stay 23 px
+- the patch says so in its own notes rather than leaving it to be discovered.
 
 Verified: twelve gates, `ci_guard`, the instrument gate (the sequence appends and keeps order), the
 login and personality heads carrying both tags once each, the pill's CSS present, and no

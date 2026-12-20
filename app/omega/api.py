@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.617"
+VERSION = "3.5.618"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40095,6 +40095,12 @@ async def _vision_turn_answer(request, body, img):
 @app.post("/api/webchat")
 async def webchat(request: Request):
     """3.5.352: the handler runs inside a finally that writes the turn."""
+    # 3.5.618 (Main 22:36 and 03:07): the stage table used to start at the turn and stop at
+    # `impl_done`, and the biggest blocks carry an empty task label - they land outside it.
+    # Two marks here close the window: `req_in` before the body is read, `req_out` on the way
+    # out, and `save_done` after the turn write returns, so the time before the turn and the
+    # time after the answer both have a name instead of being unaccounted.
+    _stage("req_in")
     resp = None
     try:
         try:
@@ -40104,11 +40110,13 @@ async def webchat(request: Request):
         resp = await _webchat_route_inner(request)
         return resp
     finally:
+        _stage("req_out")
         # 3.5.596 (Main 17:15): the turn write is a store round trip and it ran on the loop.
         try:
             await _in_exec(_turn_save_finally, request, resp)
         except Exception as _tse:  # noqa: BLE001 - a lost write never breaks the reply
             logging.getLogger("omega.mem").warning("turn save off loop failed %r", _tse)
+        _stage("save_done")
 
 
 async def _webchat_route_inner(request: Request):
@@ -40972,7 +40980,7 @@ async def _webchat_route_inner(request: Request):
         try:
             _own_msg = ""
             try:
-                _own_msg = str(_LAST_MSG[0] or "")
+                _own_msg = str((_TURN.get() or {}).get("msg") or _LAST_MSG[0] or "")
             except Exception:  # noqa: BLE001
                 _own_msg = ""
             # 3.5.425: a row of ours is a source. This guard never read `price_row`, so the
@@ -42682,6 +42690,14 @@ async def _webchat_impl(request: Request):
             if isinstance(_h, list):
                 _hist = _h
         _LAST_MSG[0] = _msg
+        # 3.5.618 (Main 05:37): `_LAST_MSG` is one slot for the whole process, so two turns
+        # alive at once read each other's message - an advice turn read a price question and
+        # had its answer replaced by the price refusal, and a price turn read an advice
+        # question and let the model's own refusal out. The turn dict is per request, so the
+        # message goes there too and every reader prefers it.
+        _t_msg = _TURN.get()
+        if isinstance(_t_msg, dict):
+            _t_msg["msg"] = _msg
     except Exception:  # noqa: BLE001 - a body read never fails the turn
         _guard_err("webchat:net_body")
     res = await _webchat_impl_inner(request)

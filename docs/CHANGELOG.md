@@ -11,6 +11,40 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.618
+
+Base: b9bee9d (3.5.617). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**One customer's message could decide another customer's answer.** `_LAST_MSG = [""]` is a
+module-level list written by every request (api.py:42684) and read on the answer path at 40237
+(`_de_list`) and 40975 (the price exit guard). With two turns alive at once the slot holds whichever
+request wrote last, and on 617 at 05:35 that produced both directions inside one minute: an advice
+turn read a price question and had its answer replaced by the price refusal, and a price turn read
+an advice question, the price rule stood down, and the model's own 5د refusal went out. It also
+explains why 617's gate passed four runs and failed the fifth - a sequential three-of-three never
+has two turns alive.
+
+The message now goes onto the turn dict as well, and the exit guard reads the turn first:
+`_own_msg = str((_TURN.get() or {}).get("msg") or _LAST_MSG[0] or "")`. One change closes both
+directions and the `_de_list` read.
+
+**The stage table now covers the whole request.** `req_in` is marked before the body is read,
+`req_out` on the way out, and `save_done` after the turn write returns. The table used to start at
+the turn and stop at `impl_done`, and the biggest blocks carry an empty task label because they land
+outside it - on 617 a 15.70s price turn accounted for only 6.3s of stages.
+
+Not in this build, deliberately: the deadline on the 17 timeout-less chat-path sites and the day-word
+routing on the source-map path. They are the next build, so this one stays small enough to measure.
+
+Verified locally: `_price_exit_refuses` returns False for an advice answer and True for the Mars
+chair refusal; twelve gates GREEN (`run_gates.sh /tmp/t618`); `ci_guard` PASSED (31 files, urlopen
+108, swallowed 469, dup 3).
+
+Live gate owed: **interleaved**, not sequential - three Mars chair asks and three advice asks with
+two turns alive at once, because a sequential gate passes with this bug in place.
+
+---
+
 ## 19 December 2026 — 3.5.617
 
 Base: 80b3dc4 (3.5.616). Files: `app/omega/api.py`, `Dockerfile`, this file.

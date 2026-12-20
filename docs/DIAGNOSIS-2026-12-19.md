@@ -1,5 +1,24 @@
 # The loop-stall investigation — 19 December 2026
 
+> **Two rules from 20 December, written down because both were learned the hard way.**
+>
+> **Gate before push, not after.** 3.5.618 went to main at 08:16:50 with a fix whose own gate had
+> not been run against a live build, and the gate failed it: the interleaved price/advice check came
+> back 1 of 3 on the price line and 2 of 3 on the advice question. A build that has not passed the
+> gate for the thing it changes is not a candidate for main, whatever the deploy interval says. The
+> twenty-minute floor stays, behind this, as the limit on churn rather than the test of readiness.
+>
+> **The gate has to interleave.** A sequential three-of-three passes with the shared-global bug in
+> place, because the bug needs two turns alive at once. 617 passed four sequential runs and failed
+> the fifth; 618 failed on the first interleaved run; 619 passed three interleaved rounds, 3 of 3
+> exact on the price line and 3 of 3 clean on the advice question.
+>
+> **And a third, from the fix itself:** `_TURN.reset(_tok)` runs at 40797, before the exit guard at
+> 40975, so a guard that reads the turn context reads the *previous* turn. The message has to be
+> taken from the local the turn dict was read into (40864), which survives the reset. 618 fixed the
+> write and not the read, and the gate is what caught it.
+
+
 > **The defect class, added 05:40 on 20 December: a module-level global standing in for per-turn
 > state.**
 >

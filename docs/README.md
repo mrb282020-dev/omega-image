@@ -1,7 +1,7 @@
 # OMEGA project memory — the documents in this directory
 
 <!-- stamp:begin -->
-**Stamped by build 3.5.635, generated on top of commit `59e6cb3`, 2026-12-20 13:37.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+**Stamped by build 3.5.636, generated on top of commit `aa07480`, 2026-12-20 13:47.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
 <!-- stamp:end -->
 
 What this is: the durable project record the owner asked for on 19 December 2026, 11:24

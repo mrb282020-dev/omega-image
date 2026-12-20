@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.635"
+VERSION = "3.5.636"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40579,8 +40579,16 @@ async def _webchat_route_inner(request: Request):
                 # with no rows fetches them here, and the reply is the headlines and their dates
                 # - never the refusal line while a feed answers.
                 _nb_fix, _nb_cards, _nb_n = "", [], 0
+                # 3.5.636 (Main 13:46): an answer that already carries a card is not a news
+                # dead end, and this barrier was treating it as one. On the dollar question it
+                # ran, refilled nothing, and then cleared the answer AND its card - so the exit
+                # guard was handed an empty card and refused, and the guard took the blame for
+                # a clear that happened here. Measured: cards_net 1, cards_exit 0, on every one
+                # of three dollar turns. A carded answer is left alone now.
+                _nb_has_card = bool(isinstance(resp, dict) and (resp.get("sources") or []))
                 try:
-                    _nb_rows = await _in_exec(_gnews_search, str(_nb_msg or ""), 6) or []
+                    _nb_rows = ([] if _nb_has_card
+                                else (await _in_exec(_gnews_search, str(_nb_msg or ""), 6) or []))
                     # 3.5.606: every date is read from the article page, off the loop, capped
                     # at three fetches and cached. Never on the loop, never blocking the answer.
                     _nb_rows = await _in_exec(_news_verify_dates, _nb_rows, 3) or _nb_rows
@@ -40596,6 +40604,10 @@ async def _webchat_route_inner(request: Request):
                     logging.getLogger("omega.webchat").info(
                         "news barrier answered from the feed %s rows=%d",
                         _evt("news_refill", "WC026"), _nb_n)
+                elif _nb_has_card:
+                    logging.getLogger("omega.webchat").info(
+                        "news barrier left a carded answer alone %s",
+                        _evt("news_barrier_skip", "WC053"))
                 else:
                     _note_replace(resp, "news_barrier")
                     resp["answer"] = _NO_SOURCE_LINE

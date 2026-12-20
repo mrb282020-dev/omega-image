@@ -11,6 +11,25 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.636
+
+Base: aa07480 (3.5.635). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The card was dying at the news barrier, not at the exit guard.** 634's table showed the dollar
+turn with `cards_map 1, cards_after 1, cards_pre_net 1, cards_net 1, cards_exit 0` on three turns
+out of three: the card survived the map, the wrapper and the answer net, and was gone before the
+price guard looked at it. The site is the news barrier at 40581. It ran on the dollar question,
+fetched Google News, refilled nothing, and then took the `else` branch - `answer = _NO_SOURCE_LINE`
+and `sources = []` - on an answer that already had a card and a date. The exit guard was then
+handed an empty card and refused, and it took the blame for a clear that happened upstream.
+
+Now the barrier does not run at all on an answer that already carries a card, and if it does run
+and finds nothing it leaves a carded answer alone instead of replacing it. The refusal path for a
+genuinely card-less answer is unchanged.
+
+Verified: twelve gates, `ci_guard`, and the measurement that found it - the nine-question table
+before and after, with the dollar expected to answer with its card and its date.
+
 ## 20 December 2026 - 3.5.635
 
 Base: 59e6cb3 (3.5.634). Files: `app/omega/api.py`, `Dockerfile`, this file.

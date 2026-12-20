@@ -1,8 +1,12 @@
-# OMEGA requirements ledger
+# OMEGA engineering record
 
-One row per requirement. Each row names the test that proves it and the build it was
-proven on. A requirement with no test is not done, and a test that cannot fail is not a
-test. This file is the handover: the next session starts here, not from a grep.
+The engineering record: what was built, what proved it, and what is still open with the
+test that would prove it. `docs/REQUIREMENTS.md` is the product record - what was asked for
+and in what order - and it is authoritative for that question. This file is authoritative
+for whether a thing works.
+
+A requirement with no test is not done, and a test that cannot fail is not a test. The
+next session starts here, not from a grep.
 
 ## Standing rules
 

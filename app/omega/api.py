@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.653"
+VERSION = "3.5.654"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -23276,7 +23276,10 @@ _SRC_UNREACHABLE_LINE = "مش قادر أوصل للمصدر دلوقتي، فم
 # This one is an alarm, not an answer: if a customer ever reads it, we found something and
 # discarded it, which is a defect even though the sentence is honest. It is logged distinctly so
 # the style trainer can count it.
+# 3.5.654 (Main 17:53): this sentence said «لقيت المصدر» while sources was empty, which is the
+# product stating something untrue about its own state. Two lines, one per case.
 _GUARD_DISCARD_LINE = "لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن."
+_GUARD_NO_SOURCE_LINE = "مش لاقي مصدر أكيد للرقم ده، فمش هخمّن."
 
 
 def _price_guard(ans, results):
@@ -23286,7 +23289,8 @@ def _price_guard(ans, results):
                   for w in _PRICE_SRC_WORDS)]
     if results and not rel:
         _map_mark(emit="price_guard")
-        return _GUARD_DISCARD_LINE
+        # 3.5.654: no *relevant* source was found, so the sentence must not say we found one.
+        return _GUARD_NO_SOURCE_LINE
     figs = [(_fig_of(str(r.get("title") or "") + " " + str(r.get("snippet") or "")),
              _host_of(r)) for r in rel[:5]]
     figs = [f for f in figs if f[0] > 0]
@@ -28651,7 +28655,7 @@ def _answer_net(msg, ans, results=None, n_sources: int = 0):
         if a and _UNSOURCED_RANGE.search(a) and not _sourced_figures(results):
             logging.getLogger("omega.webchat").warning(
                 "unsourced range claim refused %s", _evt("price_unsourced", "WC019"))
-            a = _GUARD_DISCARD_LINE
+            a = _GUARD_DISCARD_LINE if results else _GUARD_NO_SOURCE_LINE
         # 3.5.085 (Main 10:56): the seven overclaim guards - a file, a stored order, a site
         # opened, a job or code change, a memory, and the studios - used to run in the chat
         # route only. They run here now, so no door can promise an artifact it did not make.
@@ -41252,16 +41256,6 @@ async def _webchat_route_inner(request: Request):
                         "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
         except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
             pass
-        # 3.5.653: the tag first - our own mark, so it needs no guess about the question.
-        if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
-                and not _turn_price and not _turn_clock and not _turn_est \
-                and not _turn_prov \
-                and _tagged_unsourced(resp.get("answer"), resp.get("sources")):
-            logging.getLogger("omega.webchat").warning(
-                "tagged unsourced claim refused %s", _evt("tagged_refused", "WC011"))
-            _note_replace(resp, "tagged_refused")
-            resp["answer"] = _UNSOURCED_REFUSAL
-            resp["sources"] = []
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \
@@ -41325,7 +41319,8 @@ async def _webchat_route_inner(request: Request):
                         "price answer refused after an unreachable source %s",
                         _evt("src_unreachable", "WC052"))
                 elif _price_word(_own_msg):
-                    resp["answer"] = _GUARD_DISCARD_LINE
+                    resp["answer"] = (_GUARD_DISCARD_LINE if resp.get("sources")
+                                      else _GUARD_NO_SOURCE_LINE)
                     _map_mark(emit="exit_discard")
                     logging.getLogger("omega.webchat").warning(
                         "guard discarded a price answer at the exit %s",
@@ -41443,6 +41438,11 @@ _FACT_ASK = _re.compile(
     r"إصدار|اصدار|version|price|latest|current|who won|"
     r"مين\s+(?:مؤلف|كتب|صاحب|ألف|الف)|مؤلف\s+كتاب|من\s+مؤلف|مين\s+اللي\s+كتب|"
     r"who\s+wrote|who\s+is\s+the\s+author|who\s+authored", _re.I)
+# 3.5.654: the attribution subset of _FACT_ASK. A question in this set is answered by naming
+# someone, so the name is the claim and it needs a source whatever words the answer uses.
+_ATTR_ASK = _re.compile(
+    r"مين\s+(?:مؤلف|كتب|صاحب|ألف|الف)|مؤلف\s+كتاب|من\s+مؤلف|مين\s+اللي\s+كتب|"
+    r"who\s+wrote|who\s+is\s+the\s+author|who\s+authored", _re.I)
 _CLAIM_SHAPE = _re.compile(
     r"\b(19|20)\d{2}\b|لم\s+(يتم|يُعلن|يعلن|تصدر|يصدر)|"
     r"أعلنت|اعلنت|أعلن|اعلن|فاز|كسب|حصل\s+على|تم\s+الإعلان|تم\s+الاعلان|"
@@ -41535,7 +41535,20 @@ def _unsourced_claim(msg, ans, sources) -> bool:
             return True
         if not _FACT_ASK.search(str(msg or "")):
             return False
-        return bool(_CLAIM_SHAPE.search(text))
+        # 3.5.654: an attribution question - who wrote it, who is the author - is answered by
+        # naming a person, and the name is the claim. «كتاب الأيام هو لتوفيق الحكيم» carries
+        # none of _CLAIM_SHAPE's verbs and none of the words «كاتب» or «مؤلف», which is exactly
+        # why three wrong authors shipped past every shape test we had.
+        if _ATTR_ASK.search(str(msg or "")):
+            return True
+        if _CLAIM_SHAPE.search(text):
+            return True
+        # 3.5.654 (Main 18:05): the question is a fact question and the answer has no source.
+        # Any name or figure in it is then a checkable claim - «كتاب الأيام هو لتوفيق الحكيم»
+        # has none of _CLAIM_SHAPE's verbs, which is why three wrong authors shipped. This is
+        # the predicate the tag trigger could never reach: it read a tag that only appears
+        # after this function has already said yes.
+        return bool(_TAG_NAME_SHAPE.search(text) or _TAG_DIGIT.search(text))
     except Exception:  # noqa: BLE001 - the guard never fails a reply
         return False
 

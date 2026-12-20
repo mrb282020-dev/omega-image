@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.631"
+VERSION = "3.5.632"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -5678,6 +5678,7 @@ Nothing here sends a POST, signs in, injects, fuzzes or guesses a path outside t
 One request per second, at most 30 requests per scan, and any address inside our own network
 or a cloud metadata endpoint is refused before a single packet goes out.
 """
+import http.client
 import ipaddress
 import json
 import re
@@ -5746,6 +5747,68 @@ def resolve_public(host):
     if not ips or any(_ip_blocked(ip) for ip in ips):
         raise Blocked("address inside our network or a metadata endpoint")
     return ips
+
+
+# 3.5.632 (Main 12:15): a visitor-supplied URL reached `urllib.request.urlopen` in
+# `_page_text` with no address check and with urllib's default redirect following. The guard
+# for exactly this already existed three functions up - `BLOCK_NETS`, `_ip_blocked`,
+# `resolve_public` - and was wired to the security-check routes only, so the chat path could be
+# asked to fetch the cloud metadata address or a loopback port and hand the body back. This is
+# that same guard, used where a visitor's URL actually arrives. Nothing new is invented here.
+def _public_fetch_target(url):
+    """The address to connect to for this URL, or raise Blocked. Resolves once, checks every
+    answer, and the caller connects to the address that was checked - so a second lookup
+    cannot hand back a different one."""
+    sp = urllib.parse.urlsplit(str(url or "").strip())
+    if sp.scheme not in ("http", "https"):
+        raise Blocked("scheme not allowed: %s" % (sp.scheme or "-"))
+    host = (sp.hostname or "").strip().rstrip(".")
+    if not host:
+        raise Blocked("no host")
+    try:
+        ipaddress.ip_address(host)
+        literal = True
+    except ValueError:
+        literal = False
+    if literal:
+        if _ip_blocked(host):
+            raise Blocked("address inside our network or a metadata endpoint")
+        return host
+    return (resolve_public(host) or [""])[0]
+
+
+def _pinned_connection(ip, tls):
+    """A connection class that dials the address we already checked, never a fresh lookup."""
+    port_default = 443 if tls else 80
+
+    class _Pinned(http.client.HTTPSConnection if tls else http.client.HTTPConnection):
+        def connect(self):
+            sock = socket.create_connection((ip, self.port or port_default), self.timeout)
+            if tls:
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            else:
+                self.sock = sock
+
+    return _Pinned
+
+
+class _PublicHTTPHandler(urllib.request.HTTPHandler):
+    """Every request through this handler is checked and pinned, redirects included: a hop is a
+    new request, so it passes through here again."""
+
+    def http_open(self, req):
+        return self.do_open(_pinned_connection(_public_fetch_target(req.full_url), False), req)
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_pinned_connection(_public_fetch_target(req.full_url), True), req)
+
+
+def _safe_open(req, timeout=15.0):
+    """urlopen for a visitor's URL: public addresses only, on every hop."""
+    opener = urllib.request.build_opener(_PublicHTTPHandler(), _PublicHTTPSHandler())
+    return opener.open(req, timeout=timeout)
 
 
 def _get(url, budget):
@@ -30542,7 +30605,7 @@ def _page_text(url: str):
             "accept": "text/html,application/xhtml+xml",
             "accept-encoding": "identity",
             "accept-language": "ar,en;q=0.8"})
-        with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310 - a visitor-supplied public url
+        with _safe_open(req, timeout=15) as r:  # noqa: S310 - checked and pinned in _safe_open
             raw = r.read(500000)
             ctype = str(r.headers.get("content-type") or "")
             # 3.5.611 (Main 20:31): the host the page actually landed on, after any redirect.

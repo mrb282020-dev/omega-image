@@ -11,6 +11,29 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.632
+
+Base: fe14ff6 (3.5.631). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The visitor's URL was fetched without the guard that already existed.** `_page_text` called
+`urllib.request.urlopen` on a URL taken from the visitor's message, with urllib's default redirect
+following and no address check, and the chat path reaches that function from nine places. The
+guard for exactly this - `BLOCK_NETS`, `_ip_blocked`, `resolve_public` - was wired to the
+security-check routes only. So a visitor who could get a URL in front of the reader could ask the
+server to fetch the cloud metadata address or a loopback port and read the body back.
+
+The fix uses that guard and adds no second one. `_public_fetch_target` resolves the name once,
+refuses any answer inside `BLOCK_NETS`, and returns the address to connect to; the connection
+class dials that address rather than looking the name up again, so a rebinding answer cannot
+change it between the check and the socket. Every redirect hop is a new request and passes through
+the same handler, so a public page that redirects to a private address is refused at the hop.
+The 500 KB cap and the 15 s timeout are unchanged.
+
+Verified: metadata address, loopback port, the loopback name (a rebinding answer), RFC1918, IPv6
+loopback and `file://` all refused; a public host allowed; a normal public page still read; a
+loopback page reads as nothing rather than as a body. The nine callers of `_page_text` are
+untouched, because the fix is in the one function they all reach.
+
 ## 20 December 2026 - 3.5.631
 
 Base: afdcced (3.5.630, the docs stamp). Files: `app/omega/api.py`, `app/omega/source_map.py`,

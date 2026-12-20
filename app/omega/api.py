@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.650"
+VERSION = "3.5.651"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -26903,6 +26903,26 @@ def _office_word(msg) -> bool:
 # honest line, because a price, a news item or an office holder changes under the answer.
 _MEMORY_TAG = "من معرفتي، مش من بحث لحظي."
 
+# 3.5.651 (Main 16:52): the detector is the disclaimer we append ourselves when we decide an
+# answer has no source - 8 of 8 unsourced answers carried it, none of the carded ones did. It
+# needs no vocabulary of what a fact question looks like. Two digits or more: a single digit is
+# a list number, and the first version refused an ordinary bulleted advice answer because of it.
+_TAG_NAME_SHAPE = _re.compile(r"كاتب|مؤلف|بقلم|تأليف", _re.I)
+_TAG_DIGIT = _re.compile(r"[0-9\u0660-\u0669]{2,}")
+
+
+def _tagged_unsourced(ans, sources) -> bool:
+    """An answer we ourselves marked as unsourced, carrying something a customer could check."""
+    try:
+        a = str(ans or "")
+        if not a or _MEMORY_TAG not in a:
+            return False
+        if sources:
+            return False
+        return bool(_TAG_DIGIT.search(a) or _TAG_NAME_SHAPE.search(a))
+    except Exception:  # noqa: BLE001 - a detector never fails a reply
+        return False
+
 _MOVING_WORDS = ("النهارده", "النهاردة", "دلوقتي", "دلوقت", "حالياً", "حاليا", "آخر", "اخر",
                  "أحدث", "احدث", "لسه", "السنة دي", "السنه دي", "الشهر ده", "الأسبوع ده",
                  "سعر", "أسعار", "اسعار", "بكام", "بكم", "الدولار", "اليورو", "الدهب", "الذهب",
@@ -41228,6 +41248,16 @@ async def _webchat_route_inner(request: Request):
                         "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
         except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
             pass
+        # 3.5.651: the tag first - our own mark, so it needs no guess about the question.
+        if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
+                and not _turn_price and not _turn_clock and not _turn_est \
+                and not _turn_prov \
+                and _tagged_unsourced(resp.get("answer"), resp.get("sources")):
+            logging.getLogger("omega.webchat").warning(
+                "tagged unsourced claim refused %s", _evt("tagged_refused", "WC011"))
+            _note_replace(resp, "tagged_refused")
+            resp["answer"] = _UNSOURCED_REFUSAL
+            resp["sources"] = []
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \
@@ -41403,7 +41433,9 @@ async def _webchat_route_inner(request: Request):
 _FACT_ASK = _re.compile(
     r"\b(19|20)\d{2}\b|كام|بكام|سعر|أسعار|اسعار|تاريخ|امتى|إمتى|مين\s+(كسب|فاز|اخد|أخد)|"
     r"الفايز|الفائز|أحدث|احدث|آخر|اخر|دلوقتي|دلوقتى|حاليا|الحالي|الحالية|"
-    r"إصدار|اصدار|version|price|latest|current|who won", _re.I)
+    r"إصدار|اصدار|version|price|latest|current|who won|"
+    r"مين\s+(?:مؤلف|كتب|صاحب|ألف|الف)|مؤلف\s+كتاب|من\s+مؤلف|مين\s+اللي\s+كتب|"
+    r"who\s+wrote|who\s+is\s+the\s+author|who\s+authored", _re.I)
 _CLAIM_SHAPE = _re.compile(
     r"\b(19|20)\d{2}\b|لم\s+(يتم|يُعلن|يعلن|تصدر|يصدر)|"
     r"أعلنت|اعلنت|أعلن|اعلن|فاز|كسب|حصل\s+على|تم\s+الإعلان|تم\s+الاعلان|"
@@ -48691,8 +48723,8 @@ def _gave_up_log(why: str) -> None:
 
 
 _GAVE_UP_LINE = "مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني."
-_LEG_FIRST_PLAIN = 6.0
-_LEG_FIRST_SEARCH = 7.0
+_LEG_FIRST_PLAIN = 12.0
+_LEG_FIRST_SEARCH = 14.0
 _LEG_SECOND = 5.0
 _LEG_LAST = 6.0
 # 3.4.418 (Main 14:10): when no provider produced an answer, a how-to question gets a real
@@ -49374,9 +49406,7 @@ def _stage_flush() -> None:
         # 3.5.649 (Main 15:17): the ring used to hold bare stage tables, so a reader could not
         # tell whether the last row was the turn they just made or somebody else's. Each row now
         # carries the turn it belongs to and when it ended, so a row is attributable.
-        _STAGE_RING.append({"turn": str(_cur.get("turn") or ""),
-                            "at": round(_time.time(), 3),
-                            "ev": _cur["ev"]})
+        _STAGE_RING.append(_cur["ev"])
         if len(_STAGE_RING) > 8:
             del _STAGE_RING[0]
     except Exception:  # noqa: BLE001 - a diagnostic never costs a body
@@ -49401,7 +49431,7 @@ def _stage(name: str) -> None:
         _now = _time.perf_counter()
         _cur = _STAGE_T.get()
         if _cur is None:
-            _cur = {"last": "", "at": _now, "ev": [], "turn": secrets.token_hex(3)}
+            _cur = {"last": "", "at": _now, "ev": []}
             _STAGE_T.set(_cur)
         else:
             _cur["ev"].append([_cur.get("last") or "start",

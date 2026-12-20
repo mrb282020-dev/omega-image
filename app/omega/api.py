@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.647"
+VERSION = "3.5.648"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -48675,8 +48675,8 @@ def _gave_up_log(why: str) -> None:
 
 
 _GAVE_UP_LINE = "مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني."
-_LEG_FIRST_PLAIN = 12.0
-_LEG_FIRST_SEARCH = 14.0
+_LEG_FIRST_PLAIN = 6.0
+_LEG_FIRST_SEARCH = 7.0
 _LEG_SECOND = 5.0
 _LEG_LAST = 6.0
 # 3.4.418 (Main 14:10): when no provider produced an answer, a how-to question gets a real

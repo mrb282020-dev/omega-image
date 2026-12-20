@@ -11,7 +11,7 @@
 - **The live `/ready` pair** (`version` and `started_at`, read twice) is authoritative for what is serving. Prose in `docs/` is never authoritative for the version.
 - Where this file and the code disagree, the code plus a measurement wins. Fix the row in the same pass; do not leave both.
 
-Status vocabulary: `VERIFIED` (a named test or a live measurement proves it today), `MEASURED-BAD` (measured today, and the behaviour is wrong), `IMPLEMENTED` (mechanism exists, acceptance not exercised), `PARTIAL`, `OPEN` (named, not started), `BLOCKED` (an external dependency or an owner decision), `DEFERRED` (deliberately not now, reason given), `REFUSED` (declined, reason given), `DEPRECATED` (dropped, reason given). `COMPLETE` is not a status.
+Status vocabulary: `VERIFIED` (a named test or a live measurement proves it today), `MEASURED-BAD` (measured today, and the behaviour is wrong), `IMPLEMENTED` (mechanism exists, acceptance not exercised), `PARTIAL`, `OPEN` (named, not started), `BLOCKED` (an external dependency or an owner decision), `DEFERRED` (deliberately not now, reason given), `REFUSED` (declined, reason given), `DEPRECATED` (dropped, reason given), `RESOLVED` (settled by a named decision, with its date and its policy). `COMPLETE` is not a status.
 
 IDs are permanent. `R-*` are the requirements decomposed from the owner's 19 Dec master prompt. `O-*` are the owner's own asks in the order they were made, from the first conversation on 3 Dec 2026.
 
@@ -205,12 +205,12 @@ requirements because breaking one is a regression.
 | O-01 | Reach Instinct's level in writing, voice, tools and behaviour, then keep evolving by itself (3 Dec, repeated 4 Dec) | PARTIAL | measured 16:20: «مين مؤلف كتاب الأيام؟» → an invented author («ناجي محفوظ»), `sources: []`, 13.66 s. Voice and tools exist; the answer layer is the gap | the fact guard (ENGINEERING.md open item 4) |
 | O-02 | The website and the Telegram bot are the same brain (3 Dec) | PARTIAL | `telegram_webhook.py` + `telegram_bot.py` share `api.py`; unsigned `POST /telegram/<x>` → 403 `Forbidden` at 3.5.647 (correct gate, no delivery) | one real message end to end |
 | O-03 | Egyptian Arabic, short, not encyclopedic (3–4 Dec, 11 Dec) | PARTIAL | the three probes above answer in Egyptian Arabic and stay short; no tone test exists | a fixed 10-question tone review |
-| O-04 | Every search returns an answer, never «مش لاقي» (12 Dec 06:25) | CONFLICT | collides with R-P-03 (a fact needs a source). Live 16:15 petrol answer: «لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن» | owner decision: which rule wins |
+| O-04 | Every search returns an answer, never «مش لاقي» (12 Dec 06:25) | RESOLVED by policy | collides with R-P-03 (a fact needs a source) in exactly one case: a source was found and its figure could not be verified. **Policy, Main 20 Dec 16:22:** the product answers with what it found and says why it will not state the figure — the shape the petrol answer already has («لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن», live 16:15). It never returns a bare «مش لاقي» and never states an unverified figure | the fact guard implements three outcomes, not two (§O) |
 | O-05 | Every fact carries its source and date (8–12 Dec) | MEASURED-BAD | 16:20 probe: `sources: []` with a named author. `source_map.py` (8 kinds) exists but the fact path does not use it | guard at the finish, not another route |
 | O-06 | Search quality: a 20-question sample scored 6 right / 10 wrong / 4 not-found (12 Dec 22:10) | PARTIAL | not re-run since 3.5.228; no harness in `tests/` | re-run the same 20, one row each |
 | O-07 | OMEGA's own search engine, packaged as an API (8 Dec 15:55, 13 Dec 12:13) | OPEN | `source_map.py` is a source map, not an API; no `/v1/search` route | decide: sell the map or build one |
 | O-08 | Scrape Google through Tor «على مسؤوليتي» (13 Dec 05:00) | REFUSED | ToS; the server would be blocked (memory 13 Dec) | — |
-| O-09 | A browser on its own server, with every capability (13 Dec 05:05, 12:19) | PARTIAL | `app/omega_browser_worker.py:116` `POST /browser-run`, `:122` `/browser-health`; `api.py` embeds a client that posts to it. Saved-account login and monitoring are not built | one live browse from a chat turn |
+| O-09 | A browser on its own server, with every capability (13 Dec 05:05, 12:19) | PARTIAL | the code has the routes (`app/omega_browser_worker.py:116` `POST /browser-run`, `:122` `/browser-health`) and `api.py` embeds a signed client that posts to them; **the deployed service runs an older build without those routes** (Main, 20 Dec 16:22) — a redeploy, not missing code. Saved-account login and monitoring are not built | redeploy the worker, then one live browse from a chat turn |
 | O-10 | Page monitoring with alerts (10 Dec, 13 Dec) | PARTIAL | one kind `page_change`, `every_hours: 24`, created only by the chat tool; no digest; the alert reaches the owner, not the customer (K-023) | per-customer watch and address |
 | O-11 | Persistent memory and reminders (4 Dec) | VERIFIED | 3.5.645: «افتكر إن اسمي كريم» then «اسمك كريم» in a fresh session on the same cookie (ENGINEERING.md) | — |
 | O-12 | A natural, non-AI voice; Salma and Shakir; spoken conversation (10 Dec 19:06, 11 Dec 21:59) | PARTIAL | voices and talk mode shipped (3.5.133 / 3.5.135); "not AI-sounding" is unmeasured; cloning needs a GPU the project does not have | a blind listen test |
@@ -396,7 +396,7 @@ These are rows where a document says one thing and the code or the live service 
 | 4 | The suite runs green from a checkout with `pip install -r requirements.lock` (`TESTING.md` §7) | **3 failed / 22 passed** in a bare checkout; 25 passed only with `app/build-info/` present | §M |
 | 5 | The changelog is current | it ends at **3.5.600**; 44 commits `3.5.6xx` exist; 601–647 are not in it | `docs/CHANGELOG.md` |
 | 6 | `docs/` describes the state | stamped by 3.5.636, "re-derived against 3.5.578", live **3.5.647** — 69 builds of drift in the prose | stamps in `docs/*.md` |
-| 7 | (ENGINEERING draft, open item 6) the chat calls `/browser-run`, "which does not exist" | it **does** exist: `app/omega_browser_worker.py:116`, plus `/browser-health:122`; `api.py` embeds a signed client that posts to `self.url + "/browser-run"`. The open question is configuration, not existence | code read |
+| 7 | (ENGINEERING draft, open item 6) the chat calls `/browser-run`, "which does not exist" | it **does** exist in the code: `app/omega_browser_worker.py:116`, plus `/browser-health:122`; `api.py` embeds a signed client that posts to it. **The deployed worker is an older build that lacks both routes** (Main, 20 Dec 16:22), so the gap is a redeploy plus a configuration check — not missing code | code read; Main's correction |
 | 8 | K-002 (transfer number before agreement) was `UNVERIFIED` | **confirmed** at 3.5.647: 1.35 s, number and «ابعت صورة التحويل هنا» in the first reply | §K O-28 |
 | 9 | The fact guard is "not cut" (open item 4) | **measured**: an invented author, `sources: []`, 13.66 s | §K O-05 |
 | 10 | The payment noun may be the fx matcher or the model (hosting agent, 16:07) | this probe favours **the model**: «رقم التحويل كام» produced a fabricated ministry hotline with no source, which no fx branch can produce. The defect is one class — a specific string with no source — in at least three subjects | §K O-01, O-05, O-28 |
@@ -418,4 +418,39 @@ Then the queued work keeps its order: 648 (the latency cut), 649 (the turn id th
 - add `tests/test_public_assets.py` pinning `/robots.txt` and `/sitemap.xml` at 200, or delete those two rows from `F-001` — a `VERIFIED` row that is false is worse than a missing feature (correction 1);
 - make the suite's local recipe true (correction 4): either create `app/build-info/` in the test's `conftest`, or point `LOCK` at `requirements.lock` when `build-info/` is absent.
 
-The one decision this file cannot make is O-04: he asked for an answer to every search and for no fact without a source, and those two rules meet in exactly the place that is broken today. It is his call which one wins.
+**The rule that was open is now settled, and it is the spec the guard is held to.** Main, 20 Dec 16:22: neither rule wins outright, and they collide in one narrow case — a source was found but its figure could not be verified. There the product answers with what it found and why it will not state the figure, which is what the petrol question already does. It never returns a bare «مش لاقي», because that fails the owner's first rule, and it never states an unverified figure, because that fails the second.
+
+So the guard has **three outcomes, not two**: answered with a source; answered with what was found and no figure; refused in the existing three-sentence form. A fourth outcome — a specific string with nothing behind it — is the one that must become impossible, and it is the one all three failures today produced.
+
+---
+
+## P. What a new session reads first, in order
+
+Sixty seconds, three commands, before any file:
+
+```sh
+curl -s https://omega-ai-z5fx.onrender.com/ready; echo; curl -s https://omega-ai-z5fx.onrender.com/ready
+cd <repo> && git log --oneline -5 && python3 ci_guard.py app ci_baseline.json
+```
+
+The two `/ready` reads must show the same `version` **and** the same `started_at`. A version match with a new `started_at` is a silent restart, not a deploy. Then read, in this order, and stop when the question you came with is answered:
+
+| # | File | What it answers | Do not take from it |
+|---|---|---|---|
+| 1 | **this file, §N** | where the documents and the service disagree right now | — |
+| 2 | **`docs/ENGINEERING.md`** | which builds shipped, the test that proved each, the open queue in order, the lessons that changed the code | the product state; it does not carry the owner's asks |
+| 3 | **this file, §K** | what the owner asked for, what state each ask is in, what the evidence is, what the next step is | that a `PARTIAL` row is close to done — most have the mechanism and none of the proof |
+| 4 | **this file, §O** | the next highest-value action and the policy it is held to | — |
+| 5 | `docs/KNOWN_ISSUES.md` | the defects by severity, with the file and line behind each | the closure states: several rows were closed after 3.5.563 and the file says so per row, but its stamp is 3.5.636 |
+| 6 | `docs/TESTING.md` | what runs on every push, what the suite covers, what it never covers | the local recipe — it does not produce a green suite from a checkout (§N 4) |
+| 7 | `docs/FEATURE_REGISTRY.md` | entry points per feature | the route count (276 → 287, §N 2) and any `VERIFIED` row without a date |
+| 8 | `docs/HANDOFF.md` | the state as of 3.5.628 | its version line: it is a snapshot, not the state |
+| 9 | `DEPLOY_RUNBOOK.md` | the deploy procedure, the rollback tags, the eight post-deploy checks | §1's tag table (K-010) |
+| 10 | `BUILD_LESSONS.md` | the ten mistakes that cost a build, and what caught each | — read it before writing a patch |
+| 11 | `docs/DECISIONS.md`, `docs/PROJECT_CHARTER.md`, `KNOWN-LIMITS.md` | why the shape is what it is, and the long-form limits | — |
+
+Three rules for the reader:
+
+1. **The live number beats every prose version claim**, including the stamp on this file. If `/ready` says 3.5.647 and a document says 3.5.578, the document is describing the past.
+2. **A `VERIFIED` row without a date and a measurement is a claim, not evidence.** §N exists because two such rows were false when this pass measured them.
+3. **Do not start from a grep.** The monolith will answer any grep with something plausible; `api.py` is 67,661 lines with 24 run-time `globals()[...]` rebindings. Find the feature in `FEATURE_REGISTRY.md`, then the row in §K, then the build in `ENGINEERING.md`, and only then open the code.

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.636"
+VERSION = "3.5.639"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1704,7 +1704,9 @@ async def _security_middleware(request: Request, call_next):
             except Exception:  # noqa: BLE001 - an unreadable cookie is not an identity
                 _sid_v, _state_v = "", "bad"
             if _state_v != "signed":
-                _reissue = _anon_sid_of(request) or _anon_new_sid()
+                # 3.5.639 (Main 14:05): one store read per client per minute, but it ran on
+                # the loop. It moves to a thread like every other store call should.
+                _reissue = (await _asyncio.to_thread(_anon_sid_of, request)) or _anon_new_sid()
         if _reissue:
             resp.set_cookie(_ANON_COOKIE, _anon_sign(_reissue), max_age=int(VISITOR_COOKIE_MAXAGE),
                             httponly=True, samesite="lax", secure=True)
@@ -2931,7 +2933,7 @@ def _cl_page_adopt(tok: str, cid: str) -> bool:
 
 
 @app.post("/api/publish")
-async def api_publish(request: Request, body: dict = Body(default=None)):
+def api_publish(request: Request, body: dict = Body(default=None)):
     """Publish the page the client is looking at to a real URL. Paid plans and the owner only."""
     u = _read_session(request)
     if not u or not u.get("sub"):
@@ -9122,6 +9124,10 @@ def health(request: Request):
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),
                                  "last8": list(_STORE_DIAG.get("wait_who") or [])[-4:]},
+                             # 3.5.639: statements against connections built. See _neon_conn.
+                             "store_conn": {
+                                 "stmts": int(_STORE_DIAG.get("stmts") or 0),
+                                 "built": int(_NEON_CONN.get("built") or 0)},
                              "style_version": _STYLE_VERSION, "style_rules": _STYLE_RULES_N},
                             headers={"Cache-Control": "no-store, max-age=0"})
     # 3.4.92: "degraded" alone cannot be acted on. Name the checks that failed.
@@ -9203,7 +9209,7 @@ async def selftest_file_upload(request: Request):
 
 
 @app.get("/selftest/search-leg")
-async def selftest_search_leg(request: Request):
+def selftest_search_leg(request: Request):
     """3.4.955 (Main 22:10): run ONE search leg and report what it returned, so a new leg is
     measured instead of believed. Keyed like the other selftest routes; no client path uses it."""
     if not _probe_ok(request):
@@ -9651,7 +9657,7 @@ def _google_sub(request) -> str:
 
 
 @app.get("/google/status")
-async def google_status(request: Request):
+def google_status(request: Request):
     g = _GOOGLE.get("obj")
     out = {"state": _GOOGLE.get("state"), "configured": bool(g is not None and g.configured())}
     sub = _google_sub(request)
@@ -9774,7 +9780,7 @@ def selftest_cf(request: Request):
 
 
 @app.get("/selftest/google-config")
-async def selftest_google_config(request: Request):
+def selftest_google_config(request: Request):
     """Which Google client the deployed app is using, as fingerprints only. No value is returned."""
     if not _harness_ok(request):
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -9815,7 +9821,7 @@ async def selftest_google_config(request: Request):
 
 
 @app.get("/google/connect")
-async def google_connect(request: Request, what: str = "calendar,gmail,gmail_send"):
+def google_connect(request: Request, what: str = "calendar,gmail,gmail_send"):
     g = _GOOGLE.get("obj")
     sub = _google_sub(request)
     if not sub:
@@ -9835,7 +9841,7 @@ async def google_connect(request: Request, what: str = "calendar,gmail,gmail_sen
 
 
 @app.get("/google/callback")
-async def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     g = _GOOGLE.get("obj")
     if g is None:
         return JSONResponse({"error": "not_started"}, status_code=503)
@@ -9856,7 +9862,7 @@ async def google_callback(request: Request, code: str = "", state: str = "", err
 
 
 @app.post("/google/disconnect")
-async def google_disconnect(request: Request):
+def google_disconnect(request: Request):
     g = _GOOGLE.get("obj")
     sub = _google_sub(request)
     if not sub:
@@ -19407,7 +19413,7 @@ def api_mfa_status(request: Request):
 
 
 @app.post("/api/mfa/enrol")
-async def api_mfa_enrol(request: Request):
+def api_mfa_enrol(request: Request):
     """Start enrolment: hand back a secret and the otpauth URI. Not on until a code is proven."""
     if not _auth_origin_ok(request):
         return _auth_json({"ok": False, "error": "bad_origin"}, 403)
@@ -19564,7 +19570,7 @@ async def api_mfa_disable(request: Request):
 
 
 @app.post("/api/mfa/recover")
-async def api_mfa_recover(request: Request):
+def api_mfa_recover(request: Request):
     """A lost phone. Mail a one-time link to the account's own inbox, so nobody has to be
     asked and no support is involved. Always the same answer, whether or not it exists."""
     if not _auth_origin_ok(request):
@@ -36403,7 +36409,7 @@ async def api_maint_verdict(request: Request):
 
 
 @app.post("/api/maintain/eval")
-async def api_maint_eval(request: Request):
+def api_maint_eval(request: Request):
     if not _owner_ok(request):
         return JSONResponse({"error": "owner only"}, status_code=403)
     ev = _maint_eval()
@@ -37757,7 +37763,7 @@ def _eval_run(jid: str) -> None:
 
 
 @app.post("/api/eval")
-async def api_eval(request: Request):
+def api_eval(request: Request):
     """Start the standing test set and return a job id.
 
     15 questions took 61s and the proxy answered 502 before the run existed. The work now
@@ -37801,7 +37807,7 @@ def api_eval_job(request: Request, id: str = ""):
 
 _KV = {"ok": None, "err": "", "mode": ""}
 _NEON_LOCK = threading.Lock()
-_NEON_CONN = {"host": "", "conn": None}
+_NEON_CONN = {"host": "", "conn": None, "built": 0}
 # 3.5.492 (Main 12:56): the cycle lock. _NEON_LOCK guards which connection we hold; this one
 # guards using it. Without it two statements interleave on one socket and the second gets
 # http.client's ResponseNotReady('Idle') - a healthy store reported as unreachable.
@@ -37849,6 +37855,10 @@ def _neon_conn(host):
                         "store connection close ignored %s", _evt("neon_close", "KV001"))
             _NEON_CONN["host"] = host
             _NEON_CONN["conn"] = _httpc.HTTPSConnection(host, timeout=12)
+            # 3.5.639 (Main 14:05): how many connections have been built against how many
+            # statements. Equal numbers mean the keep-alive is a fiction and Neon closes every
+            # response; one means the socket is reused and the remaining cost is distance.
+            _NEON_CONN["built"] = int(_NEON_CONN.get("built") or 0) + 1
         return _NEON_CONN["conn"]
 
 
@@ -38010,6 +38020,7 @@ def _neon_sql(query: str, params=None):
         _KV["err"] = "no DATABASE_URL"
         return None
     _q0 = _time.time()
+    _STORE_DIAG["stmts"] = int(_STORE_DIAG.get("stmts") or 0) + 1
     _kind = (str(query or "").strip().split(" ", 1)[0].upper() or "?")[:12]
     try:
         host = dsn.split("@", 1)[-1].split("/")[0].split("?")[0]
@@ -49653,7 +49664,7 @@ async def selftest_privacy(request: Request, a: str = "alpha@example.com", b: st
 
 
 @app.get("/selftest/tg")
-async def selftest_tg(request: Request, text: str = "اختبار من أوميجا"):
+def selftest_tg(request: Request, text: str = "اختبار من أوميجا"):
     """Proof harness for Telegram: bot identity, webhook state, and a real send per target."""
     if _time.time() > 1796414970:
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -49676,7 +49687,7 @@ async def selftest_tg(request: Request, text: str = "اختبار من أومي�
 
 
 @app.get("/selftest/tgdue")
-async def selftest_tgdue(request: Request, make: int = 0):
+def selftest_tgdue(request: Request, make: int = 0):
     """End-to-end: put one owner reminder due in 20 seconds and report what the real
     delivery loop did with it. make=1 creates it; without it you just read the state."""
     if _time.time() > 1796415959:
@@ -49921,7 +49932,7 @@ def selftest_search(request: Request, q: str = "") -> dict:
 
 
 @app.get("/selftest/quota")
-async def selftest_quota(request: Request, ):
+def selftest_quota(request: Request, ):
     """Proof harness for the owner route, so the numbers can be read from outside."""
     if not _harness_ok(request):
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -50000,7 +50011,7 @@ def selftest_deploy_errors(request: Request):
 
 
 @app.get("/selftest/agent")
-async def selftest_agent(request: Request, sub: str = "selftest", task: str = ""):
+def selftest_agent(request: Request, sub: str = "selftest", task: str = ""):
     """Proof harness: what the background agent actually did for one identity."""
     if not _harness_ok(request):
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -50099,7 +50110,7 @@ async def selftest_tools_admin(request: Request, sub: str = "selftest", usage: i
 
 
 @app.get("/selftest/memstore")
-async def _selftest_memstore(request: Request):
+def _selftest_memstore(request: Request):
     """3.5.335: is the conversation store writable and readable on THIS host, right now?
 
     Answers the one question the 14 Dec report could not: a memory miss is either the store
@@ -52996,7 +53007,7 @@ async def kb_delete(request: Request):
 
 
 @app.get("/selftest/search-probe")
-async def selftest_search_probe(request: Request, q: str = "", limit: int = 8):
+def selftest_search_probe(request: Request, q: str = "", limit: int = 8):
     """3.4.686: what the trust gate keeps and drops for one query, leg by leg."""
     if not _probe_ok(request):
         return JSONResponse({"error": "probe key required"}, status_code=401)
@@ -55552,7 +55563,7 @@ def _core_answer(msg, history=None, want_search=False, planned=None, file_text="
 
 
 @app.get("/api/house-style")
-async def house_style_get(request: Request):
+def house_style_get(request: Request):
     """The block that decides how OMEGA talks, and where it came from."""
     try:
         if not _owner_ok(request):
@@ -55624,7 +55635,7 @@ def _gemini_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: 
 
 # --- 3.4.342: the client's own reply-style setting, and the owner's type rubric ---------
 @app.get("/api/style-pref")
-async def style_pref_get(request: Request):
+def style_pref_get(request: Request):
     try:
         # 3.5.523 (410/411): the signed-in subject, or the visitor id the chat mints. Same
         # row store, same validation; only the identity is allowed to be a guest's.
@@ -55708,7 +55719,7 @@ async def style_pref_post(request: Request):
 
 
 @app.get("/api/style-types")
-async def style_types_get(request: Request):
+def style_types_get(request: Request):
     """Owner only: the type rubric, and how often each type is being chosen (counts only)."""
     try:
         if not _owner_ok(request):
@@ -63997,7 +64008,7 @@ async def auth_sessions_end(request: Request):
 
 
 @app.post("/api/auth/sessions/end-all")
-async def auth_sessions_end_all(request: Request):
+def auth_sessions_end_all(request: Request):
     """End every session, this one included.
 
     The mechanism is the password version, not a second one: an email session carries the pv it
@@ -64086,7 +64097,7 @@ async def auth_password_change(request: Request):
 
 
 @app.post("/api/auth/logout")
-async def auth_logout_post(request: Request):
+def auth_logout_post(request: Request):
     resp = _auth_json({"ok": True})
     resp.delete_cookie(SESSION_COOKIE)
     resp.delete_cookie(STATE_COOKIE)
@@ -64164,7 +64175,7 @@ async def auth_reset(request: Request):
 
 
 @app.post("/api/auth/resend")
-async def auth_resend(request: Request):
+def auth_resend(request: Request):
     """Send the verification link again to the signed-in, unverified account."""
     if not _auth_origin_ok(request):
         return _auth_json({"ok": False, "error": "bad_origin"}, 403)
@@ -64553,7 +64564,7 @@ def _invoice_html(d: dict) -> str:
 
 
 @app.get("/invoice/{iid}")
-async def invoice_page(iid: str, request: Request):
+def invoice_page(iid: str, request: Request):
     """The invoice belongs to the account it was written for, or to the owner."""
     try:
         raw = _kv_get("inv:" + str(iid))
@@ -64570,7 +64581,7 @@ async def invoice_page(iid: str, request: Request):
 
 
 @app.get("/api/invoices")
-async def api_invoices(request: Request):
+def api_invoices(request: Request):
     sess = _read_session(request) or {}
     sub = str(sess.get("sub") or "")
     if not sub:
@@ -64970,7 +64981,7 @@ document.getElementById('tf').addEventListener('submit',function(ev){
 
 
 @app.get("/tools")
-async def tools_index(request: Request):
+def tools_index(request: Request):
     """3.5.138: the public list, one section per category. Indexable, no sign-up needed."""
     base = _base_url(request)
     blocks = []
@@ -65019,7 +65030,7 @@ async def tools_index(request: Request):
 
 
 @app.get("/tools/{tid}")
-async def tool_page(tid: str, request: Request):
+def tool_page(tid: str, request: Request):
     t = _tool_by_id(tid)
     if not t:
         return RedirectResponse("/tools", status_code=303)
@@ -65631,7 +65642,7 @@ async def owner_sub_set(request: Request):
 
 
 @app.get("/selftest/sub")
-async def selftest_sub(request: Request, client: str = "", tier: str = "", days: int = 0):
+def selftest_sub(request: Request, client: str = "", tier: str = "", days: int = 0):
     """3.5.136: read or set one client's plan. Probe key only. The owner panel will call the
     same helper; this is the door that proves it works before there is a screen."""
     if not _probe_ok(request):

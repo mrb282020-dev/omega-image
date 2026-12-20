@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.625"
+VERSION = "3.5.626"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22470,6 +22470,18 @@ def _map_first_answer(msg):
                 _evt("sourcemap", "SM006"))
             return None, []
         kind = _SM.classify(msg)
+        # 3.5.626 (Main 10:45): a currency question is a rate question, and a rate comes from
+        # the central bank's own page, not from whatever a news search happens to return. Live,
+        # «سعر الدولار كام؟» never reached this function at all - `classify` did not call it fx,
+        # so the answer came from a search row that then disappeared and the turn refused a rate
+        # the whole country knows. The bank route is first; when it cannot answer, the raise
+        # lands in the except below and the turn falls through to the feed line that names its
+        # provider. It never falls through to a no-source refusal for the dollar.
+        if kind not in ("fx", "gold", "match") and _re.search(
+                r"دولار|يورو|ريال|إسترليني|استرليني|درهم|دينار|dollar|euro|riyal|sterling|dirham",
+                str(msg or ""), _re.I):
+            if _price_word(msg) or _price_ask_kind(msg) == "market":
+                kind = "fx"
         # 3.5.448 (Main 09:39): «ريال مدريد» is a club, not the Saudi riyal. The map classified
         # «نتيجة مباراة ريال مدريد امبارح» as fx, so the central bank's table answered a
         # football question - confidently, and with a card. A currency word inside a club name

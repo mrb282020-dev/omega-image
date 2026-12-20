@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.626
+
+Base: b5e7c94 (3.5.625). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**A rate comes from the bank, not from a news search.** On 625 the dollar question refused with
+«مش لاقي مصدر واضح عن السعر النهاردة» - the sentence the exit guard puts on a price answer with no
+figure. The answer had been coming from a live search row, and when that row stopped arriving the
+turn refused a rate the whole country knows. `_map_first_answer` now treats a currency question as
+`fx` even when `classify` would not: the bank's own page answers, the approved age sentence decorates
+a row that is not today's, and if the bank cannot be reached the raise lands in the function's own
+except and the turn falls through to the feed line that names its provider. It never falls through
+to a no-source refusal for the dollar.
+
+Reach gate, tree /tmp/t626, six of six: the question is fetched as `fx`; the answer leads with «ده
+آخر تحديث للبنك المركزي، من 17 ديسمبر، مش سعر النهاردة.»; both other phrasings route the same way;
+gold stays gold and is not hijacked; and a raised bank failure returns nothing here, so the turn
+falls through rather than refusing. Twelve gates GREEN, `ci_guard` PASSED.
+
+Correction to my own report of 10:45: `classify` does return `fx` for the dollar question, so the map
+was fetching for it all along. `/diag/sources` showed no `fx` entry because its ring holds twelve and
+my own fuel turns had filled it - the instrument again, this time by capacity rather than by scope.
+
+---
+
 ## 20 December 2026 — 3.5.625
 
 Base: 56a8def (3.5.624). Files: `app/omega/api.py`, `Dockerfile`, this file.

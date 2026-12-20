@@ -1,5 +1,22 @@
 # The loop-stall investigation — 19 December 2026
 
+> **CORRECTION, 08:55 on 20 December: the "17 unbounded sites" do not exist.** The earlier line in
+> this file - "31 reachable from the chat path, 17 of those with NO timeout" - came from scanning
+> four lines after each `urlopen(` for a `timeout=` keyword and reporting a miss as absence. Every
+> one of those 17 passes a timeout: `_cf` 12.0, `_firecrawl_scrape` 12.0, `_gemini_answer_raw` 20.0,
+> `_gemini_grounded_search` `_cap(25.0)`, `_gnews_search` 4.0, `_groq_only` 20.0, `_http_text` 6.0,
+> `_judge0` 30.0, `_resolve_link` 4.0, `_wiki_text` `float(timeout or 5.0)`, `_worker_search` 12.0,
+> and `_pool_call`, `_gemini_stream_call`, `_groq_stream_call`, `_wd_cached_get` take `timeout` as a
+> required argument. The chat-path distribution is 3 to 45 seconds, all bounded. The two worst are
+> `_pub_http` at 45 and `_judge0` at 30 - too long for a turn, but bounded, which is a different
+> defect from an unbounded one.
+>
+> **The same mistake as `last8`:** an instrument that looks a fixed distance past a call site
+> reports absence as fact. Both were mine. A claim of "none" needs a scan that cannot miss, or it is
+> a guess wearing a number.
+
+# The loop-stall investigation — 19 December 2026
+
 > **On the `/ready` number, and the health-check risk - added 08:37.**
 >
 > **Every route in the process waits behind a blocked loop; `/ready` is just the one that is

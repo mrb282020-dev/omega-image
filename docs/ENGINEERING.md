@@ -87,6 +87,19 @@ The rule that follows: **a gate proves the path, not the function.** Read the br
 answers, in order, before adding anything to it - and when a fix does not move the number,
 suspect the wiring before the value.
 
+## A routing decision that flips per call cannot be read
+
+The fuel question answered GUARD-REFUSE at 16:34 and a FIGURE (1060) at 16:35 on the same
+build, eight minutes apart, same question. The distance figure alternates 220 and 225 by
+build and is stable inside a build. So the routing layer is not drifting with staleness and
+it is not deterministic per question - the same input takes different branches on different
+calls.
+
+That is the same shape as 646's decision flip, and it matters for method: a routing table
+that flips per call cannot be debugged by reading it. It has to be measured with repeated
+draws and reported as a distribution, and any single reading of a routing question is a
+sample of that distribution, not a property of the code.
+
 ## Lessons that changed the code
 
 - A field's name is a hypothesis. `last8`, `age_ms`, `convert_ms`, `decide_ms`, `stages`

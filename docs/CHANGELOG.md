@@ -11,6 +11,40 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.624
+
+Base: dba6e95 (3.5.623). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`, this file.
+
+**Three parts, one window, approved by Main.**
+
+1. **A 200 that means "rejected" is not a page.** CBE's WAF answers the map's own user agent with
+   HTTP 200 and a 269-byte "Request Rejected" body, so a blocked fetch and an empty page were the
+   same thing to every caller: no rows, no error, an answer that quietly changed shape. `_get` now
+   checks the marker first and unconditionally, and applies a size floor only to an HTML body where
+   rows were expected (`_gold`, `_fx`, `_mobile`). A small JSON source is untouched. Both paths log
+   the host and the reason.
+2. **The reply's punctuation is normalised at the finish.** A space before an Arabic comma,
+   question mark or full stop is collapsed when an Arabic letter precedes it. Fenced code is held
+   out byte for byte, Latin text never matches, and it logs when it fires. «على ،» comes out
+   «على،» and that is the cut defect, not this one.
+3. **The Central Bank's own update day leads the rate answer** when it is not today, in approved
+   wording: «ده آخر تحديث للبنك المركزي، من <row date>، مش سعر النهاردة.» The date is substituted
+   from the row, never written by hand.
+
+Reach gate, tree /tmp/t624, fourteen of fourteen: «بص ،» -> «بص،» and «على ،» -> «على،» with no
+other character changed; Arabic question mark and full stop; a fenced code block with a trailing
+space byte-identical, and a mixed reply where only the prose changed; an English « .» untouched; a
+269-byte rejection raises with the host named; a small JSON source returns its rows; a tiny HTML
+body where rows were expected raises; a real-shaped CBE page still parses to four currencies; an old
+cbe row leads with the approved sentence and a today row does not. Twelve gates GREEN, `ci_guard`
+PASSED.
+
+Post-deploy measurement owed (Main 09:57): the fuel question several times, recording whether the
+empty-row outcome still occurs. The WAF guard is a candidate author of that intermittent, so the
+answer decides whether the classifier item shrinks to the refusal shape alone.
+
+---
+
 ## 20 December 2026 — 3.5.623
 
 Base: 8bf54ff (3.5.622). Files: `app/omega/api.py`, `Dockerfile`, this file.

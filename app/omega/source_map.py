@@ -75,11 +75,41 @@ def _browser_read(url, ms=None):
     return 0, ""
 
 
-def _get(url, ms=12.0, fallback=True):
+_WAF_MARK = "Request Rejected"
+
+
+def _src_host(url):
+    try:
+        return urllib.parse.urlsplit(str(url or "")).netloc
+    except Exception:  # noqa: BLE001 - a log label is never worth a raise
+        return "?"
+
+
+def _get(url, ms=12.0, fallback=True, expect="page"):
     try:
         req = urllib.request.Request(url, headers=HDRS)
         with urllib.request.urlopen(req, timeout=ms) as r:
-            return r.status, r.read().decode("utf-8", "ignore")
+            st = r.status
+            ctype = str(r.headers.get("content-type") or "")
+            raw = r.read().decode("utf-8", "ignore")
+            # 3.5.624 (Main 09:42): a 200 that means "rejected" is not a page. CBE's WAF answers
+            # the map's own user agent with HTTP 200 and a 269-byte "Request Rejected" body, so a
+            # blocked fetch and an empty page were the same thing to every caller: no rows, no
+            # error, and an answer that quietly changed shape. The marker is checked first and
+            # unconditionally - no real rates page contains that phrase at any size. The size
+            # floor is narrower: only an HTML body where rows were expected, because plenty of
+            # legitimate sources are small (a JSON object, an RSS item, a redirect stub) and
+            # failing those loudly would break a source that works today. Both name the host.
+            if _WAF_MARK in (raw or ""):
+                LOG.warning("source rejected by a waf: host=%s bytes=%d ctype=%s",
+                            _src_host(url), len(raw or ""), ctype[:40])
+                raise RuntimeError("waf rejection from %s" % _src_host(url))
+            if (expect == "rows" and len(raw or "") < 2048
+                    and ("html" in ctype.lower() or str(raw or "").lstrip()[:1] == "<")):
+                LOG.warning("source returned a stub, not rows: host=%s bytes=%d ctype=%s",
+                            _src_host(url), len(raw or ""), ctype[:40])
+                raise RuntimeError("stub body from %s" % _src_host(url))
+            return st, raw
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403, 405, 406, 409, 429, 503) and fallback:
             return _browser_read(url)
@@ -167,7 +197,7 @@ def _gold(q, n):
     """theprice1.com, the gold table: each karat with its buy and sell price, and the page's
     own «آخر تحديث» date. Measured 13 Dec: عيار 21 = 5,905 جنيه بيع / 5,881 شراء."""
     u = "https://theprice1.com/gold-prices-today-in-egypt/"
-    st, raw = _get(u)
+    st, raw = _get(u, expect="rows")
     if st != 200:
         raise RuntimeError("http %s" % st)
     t = _text(raw)
@@ -197,7 +227,7 @@ def _fx(q, n):
     دولار أمريكى 54.1996 54.2996 يورو 58.7849 59.1703».
     """
     u = "https://www.cbe.org.eg/ar/economic-research/statistics/exchange-rates"
-    st, raw = _get(u)
+    st, raw = _get(u, expect="rows")
     if st != 200:
         raise RuntimeError("http %s" % st)
     t = _text(raw)
@@ -234,7 +264,7 @@ def _mobile(q, n):
             LOG.info("sourcemap mobile %s skipped: no latin product name in %r", host, str(q)[:40])
             continue
         try:
-            st, raw = _get(u % slug)
+            st, raw = _get(u % slug, expect="rows")
         except Exception as exc:  # noqa: BLE001
             LOG.info("sourcemap mobile %s err=%r", host, repr(exc)[:80])
             continue

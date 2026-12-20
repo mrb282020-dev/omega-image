@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.623"
+VERSION = "3.5.624"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -42843,6 +42843,12 @@ async def _webchat_impl(request: Request):
                 res["answer"] = _p
     except Exception:  # noqa: BLE001 - the net never fails a turn
         _guard_err("webchat:net_wrap")
+    # 3.5.624: the last thing done to a finished reply is its punctuation.
+    if isinstance(res, dict) and isinstance(res.get("answer"), str):
+        _pf = _punct_fix(res["answer"])
+        if _pf != res["answer"]:
+            res = dict(res)
+            res["answer"] = _pf
     try:
         # 3.5.306: an answer with a code block and no source gets one real, dated source.
         if (isinstance(res, dict) and isinstance(res.get("answer"), str)
@@ -45681,6 +45687,23 @@ def _live_rows_answer(msg, rows) -> str:
                         _stale = _PRICE_AGE_LEAD % _srm_stamp(_d10)
             except Exception as _de:  # noqa: BLE001 - a date never costs an answer
                 logging.getLogger("omega.core").info("price age check skipped %r", _de)
+        # 3.5.624 (Main 09:55, approved wording): the Central Bank names its own update day, and
+        # on Sunday 20 December it had published nothing newer than 17 December. The row was
+        # honest and the answer did not say how old it was, which is the shape 622 gave fuel.
+        # The sentence puts the age on the bank, not on us; the date is substituted from the row
+        # and never written by hand.
+        _rate_age = ""
+        if (not _stale and _date and str(r.get("source") or "").strip().lower() == "cbe"):
+            try:
+                _day_ar = " ".join(str(_date).split()[:2])
+                _now_ar = _cairo_now()
+                _MONTHS_AR = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو",
+                              "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+                _today_ar = "%d %s" % (_now_ar.day, _MONTHS_AR[_now_ar.month - 1])
+                if _day_ar and _day_ar != _today_ar:
+                    _rate_age = "ده آخر تحديث للبنك المركزي، من %s، مش سعر النهاردة. " % _day_ar
+            except Exception as _ra:  # noqa: BLE001 - a date never costs an answer
+                logging.getLogger("omega.core").info("rate age skipped %r", _ra)
         # the snippet of a news row is its headline, so printing the headline first and the
         # snippet after it said the same sentence twice. One of them is enough.
         _same = bool(_head) and (_head[:40] in _line or _line[:40] in _head)
@@ -45695,7 +45718,7 @@ def _live_rows_answer(msg, rows) -> str:
             _line += " (المصدر: %s، من غير تاريخ)" % _who
         _prov_add(r.get("url"), _title)
         # the age prefix goes on the finished sentence, so the dedupe above still sees the row
-        return (_stale + _line) if _stale else _line
+        return (_stale + _rate_age + _line) if (_stale or _rate_age) else _line
     return ""
 
 
@@ -45723,6 +45746,37 @@ def _news_count_line(sources):
     if _n == 3:
         return "تلات عناوين"
     return "%d عناوين" % _n
+
+
+_AR_SPACE_PUNCT = _re.compile("([\u0600-\u06FF])\\s+([\u060c\u061f.])(?=\\s|$)")
+
+
+def _punct_fix(ans):
+    """3.5.624 (Main 09:40): a space before an Arabic comma, question mark or full stop.
+
+    The model writes «بص ،» intermittently - measured on 498, absent across 546-612, back on
+    616, 620 and 622 - which is exactly the kind of defect a normaliser handles and a prompt
+    rule does not. Three constraints, because a blind regex over a finished reply is the kind of
+    change that breaks something quietly:
+    1. a fenced code block is held out and returned byte for byte, so a code-run result or a
+       snippet the customer will copy is never rewritten;
+    2. the rule needs an Arabic letter immediately before the space, so Latin text is untouched -
+       an English « .» may be someone's deliberate formatting and is not ours to fix;
+    3. it logs when it fires, so we learn how often the model does it instead of guessing.
+    Note on the trainer's second string «على ،»: it comes out «على،», which is still a dangling
+    preposition before a comma. That is the cut defect, not this one, and this build does not
+    solve it - «على،» is not a pass on the cut column.
+    """
+    a = str(ans or "")
+    if not a or not _AR_SPACE_PUNCT.search(a):
+        return a
+    parts = _re.split(r"(```.*?```)", a, flags=_re.S)
+    out = "".join(p if i % 2 else _AR_SPACE_PUNCT.sub(r"\1\2", p) for i, p in enumerate(parts))
+    if out != a:
+        logging.getLogger("omega.core").info(
+            "reply punctuation normalised %d %s", a.count(" ،") + a.count(" ؟") + a.count(" ."),
+            _evt("punct_fix", "WC049"))
+    return out
 
 
 def _negation_gate(answer, sources):

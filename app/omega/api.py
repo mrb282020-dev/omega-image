@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.644"
+VERSION = "3.5.645"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -3738,8 +3738,19 @@ def _mem_remember_answer(request, msg: str):
             cid = ""
     if not cid:
         return None
-    key = "note:" + _mem_slug(rest)[:40]
-    n = _mem_save(cid, {key: rest}, source="remember")
+    # 3.5.645 (Main 15:13): this path slugged its own "note:<fact>" key while every reader
+    # looks for the bare keys _mem_extract produces - `_name_question_answer` asks for "name"
+    # and never saw a note. The read-back below then confirmed the note against itself, so the
+    # turn said «حفظتها» honestly about a row nobody would ever read. One schema, one writer:
+    # extract the same facts the slow path extracts, and keep a note key only for a sentence
+    # that states no extractable fact.
+    _mf = _mem_extract(msg)
+    if _mf:
+        key = sorted(_mf.keys())[0]
+        n = _mem_save(cid, _mf, source="remember")
+    else:
+        key = "note:" + _mem_slug(rest)[:40]
+        n = _mem_save(cid, {key: rest}, source="remember")
     # 3.5.439 (Main 08:15): «حفظتها» is a promise about the next turn, so the read is what it
     # checks. The insert's row count says a row landed; it does not say the next turn can find
     # it, and a product that says «حفظتها» and did not is the one failure this path must not

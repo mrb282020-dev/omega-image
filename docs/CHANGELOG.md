@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.623
+
+Base: 8bf54ff (3.5.622). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**Batch 1 of the timeouts: the loop block, on the two sites that would still hurt.** `_out_timeout(cap)`
+bounds an outbound call by what is left of the turn's deadline: a site keeps its own cap, and inside a
+turn the call is additionally clamped to the remaining budget with a two-second floor. Outside a turn
+there is no deadline and the cap is the cap, so the builder job and scheduled work are unchanged. It
+logs only when the clamp bites.
+
+Applied to `_judge0` (cap 30, the code-runner leg) and `_pub_http` (cap 45, six calls per publish),
+plus `_paiza`'s 30-second poll deadline, worst first. Reach gate, tree /tmp/t623: no turn -> 45 and
+30 unchanged; turn with 10s left -> 8.50 for both caps; turn with 100s left -> 45, unclamped; turn
+already spent -> 2.00 floor; and both `urlopen` sites read from the source carry
+`timeout=_out_timeout(...)`, so the gate fails if the change does not reach the call. Eight of eight
+pass. Twelve gates GREEN, `ci_guard` PASSED after the first attempt failed on one new swallowed
+exception in the clamp's own log line - the baseline is a ratchet and the swallow came out.
+
+---
+
 ## 20 December 2026 — 3.5.622
 
 Base: 3e2ba93 (3.5.621). Files: `app/omega/api.py`, `Dockerfile`, this file.

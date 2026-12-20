@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.622"
+VERSION = "3.5.623"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -28244,6 +28244,33 @@ CODE_LANGS = {"python": 71, "javascript": 63, "bash": 46}
 CODE_MAX_CHARS = 4000
 
 
+def _out_timeout(cap, floor=2.0):
+    """3.5.623 (Main 09:10): no outbound call outlives the turn it serves.
+
+    The loop block for the timeout batches. Every site keeps its own cap; inside a turn the
+    call is also bounded by what is left of the turn's deadline, so one slow provider cannot
+    turn a single request into a hang the customer sits through. Outside a turn - a builder
+    job, a scheduled task - there is no deadline and the cap is the cap. The clamp is logged
+    only when it bites, so a live turn can show whether the rule ever fired.
+    """
+    try:
+        _dl = float((_TURN.get() or {}).get("turn_deadline") or 0.0)
+    except Exception:  # noqa: BLE001 - a timeout rule never costs a call
+        return float(cap)
+    if not _dl:
+        return float(cap)
+    try:
+        _left = _dl - _time.time() - 1.5
+    except Exception:  # noqa: BLE001
+        return float(cap)
+    _out = max(float(floor), min(float(cap), _left))
+    if _out < float(cap):
+        logging.getLogger("omega.core").info(
+            "outbound timeout clamped cap=%.1f to=%.1f left=%.1f %s",
+            float(cap), _out, _left, _evt("out_timeout", "WC048"))
+    return _out
+
+
 def _judge0(code: str, lang_id: int, timeout: float = 30.0) -> dict:
     """Run one snippet on the free Judge0 CE instance and return its result."""
     body = json.dumps({"source_code": code, "language_id": lang_id,
@@ -28251,7 +28278,8 @@ def _judge0(code: str, lang_id: int, timeout: float = 30.0) -> dict:
     req = urllib.request.Request(
         "https://ce.judge0.com/submissions?base64_encoded=false&wait=true",
         data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    # 3.5.623: the run never outlives the turn it belongs to.
+    with urllib.request.urlopen(req, timeout=_out_timeout(timeout)) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
@@ -28268,7 +28296,7 @@ def _paiza(code: str, lang: str) -> dict:
     rid = str(j.get("id") or "")
     if not rid:
         raise RuntimeError("paiza: no id")
-    deadline = _tt.time() + 30
+    deadline = _tt.time() + _out_timeout(30)
     while _tt.time() < deadline:
         _tt.sleep(1.5)
         url = ("https://api.paiza.io/runners/get_details?id=%s&api_key=guest"
@@ -34152,7 +34180,8 @@ def _pub_http(method, url, token, data=None, ctype="application/json"):
                                           "Content-Type": ctype,
                                           "User-Agent": "omega-builder"})
     try:
-        with urllib.request.urlopen(req, timeout=45) as r:  # noqa: S310 - fixed https host
+        # 3.5.623: the publish call never outlives the turn it belongs to.
+        with urllib.request.urlopen(req, timeout=_out_timeout(45)) as r:  # noqa: S310 - fixed https host
             return json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as exc:
         raise RuntimeError("cloudflare %s: %s" % (exc.code, str(exc.read().decode())[:200]))

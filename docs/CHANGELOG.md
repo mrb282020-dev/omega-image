@@ -11,6 +11,25 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.619
+
+Base: 49fbba3 (3.5.618). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**3.5.618 did not fix it, and the interleaved gate is what said so.** On 618, three rounds of a
+price question and an advice question fired together: the price line was exact 1 of 3 and the
+advice question was clean 2 of 3. The cause is that `_TURN.reset(_tok)` runs at 40797, before the
+exit guard at 40975, so the guard's `_TURN.get()` returns the pre-turn value, my fallback went back
+to the shared `_LAST_MSG` slot, and the old behaviour returned.
+
+The guard now reads `_msg_txt` first - the message read off the turn dict at 40864 and held as a
+local, which survives the reset. The `_LAST_MSG` write onto the turn dict from 618 stays, because
+the other reader (40237) runs before the reset.
+
+Verified: twelve gates GREEN (`run_gates.sh /tmp/t619`), `ci_guard` PASSED. The live check is the
+same interleaved gate: three rounds, price exact 3 of 3 and advice clean 3 of 3.
+
+---
+
 ## 20 December 2026 — 3.5.618
 
 Base: b9bee9d (3.5.617). Files: `app/omega/api.py`, `Dockerfile`, this file.

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.618"
+VERSION = "3.5.619"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40980,7 +40980,11 @@ async def _webchat_route_inner(request: Request):
         try:
             _own_msg = ""
             try:
-                _own_msg = str((_TURN.get() or {}).get("msg") or _LAST_MSG[0] or "")
+                # 3.5.619: `_TURN` is reset at 40797, before this guard runs, so the context
+                # read falls back to the shared slot and the fix above is bypassed. `_msg_txt`
+                # is this turn's own message, read from the turn dict at 40864, and it survives
+                # the reset because it is a local.
+                _own_msg = str(_msg_txt or (_TURN.get() or {}).get("msg") or "")
             except Exception:  # noqa: BLE001
                 _own_msg = ""
             # 3.5.425: a row of ours is a source. This guard never read `price_row`, so the

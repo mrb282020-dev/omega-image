@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.624"
+VERSION = "3.5.625"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22536,7 +22536,26 @@ def _map_first_answer(msg):
             "source map match refused: row not about the club %s", _evt("sourcemap", "SM004"))
         return (_sport_refusal(msg, []), [])
     who = str(r.get("source") or "مصدر")
+    # 3.5.625 (Main 09:55, approved wording): the fx answer is built here, not in
+    # _live_rows_answer - 624 put the sentence in the other builder and its live gate caught it.
+    # The Central Bank names its own update day, so an older row leads with its age instead of
+    # passing itself off as today's rate. Only the bank gets the bank's name: if the fx route
+    # fell through to another site, the sentence would credit the wrong publisher.
+    _rate_age = ""
+    if kind == "fx" and day and str(who).strip().lower() == "cbe":
+        try:
+            _day_ar = " ".join(str(day).split()[:2])
+            _n_ar = _cairo_now()
+            _MON_AR = ("يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو",
+                       "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر")
+            _today_ar = "%d %s" % (_n_ar.day, _MON_AR[_n_ar.month - 1])
+            if _day_ar and _day_ar != _today_ar:
+                _rate_age = "ده آخر تحديث للبنك المركزي، من %s، مش سعر النهاردة. " % _day_ar
+        except Exception as _rae:  # noqa: BLE001 - a date never costs an answer
+            logging.getLogger("omega.core").info("map rate age skipped %r", _rae)
     line = line + (" (المصدر: %s%s)" % (who, ("، " + day) if day else ""))
+    if _rate_age:
+        line = _rate_age + line
     logging.getLogger("omega.core").info(
         "source map answered kind=%s src=%s date=%s", kind, who, day or "-")
     return line, [{"title": str(r.get("title") or "")[:90], "url": str(r.get("url") or "")}]

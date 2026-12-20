@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.625
+
+Base: 56a8def (3.5.624). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The fx age sentence, in the function that actually builds the answer.** 624 put it in
+`_live_rows_answer`; the live gate showed the fx answer unchanged, because the fx answer is built by
+`_map_first_answer` (the 621 path that also strips the day word for gold/fx/match). Same citation
+shape, two builders. This build puts the approved sentence where the fx line is assembled, for
+`kind == "fx"` when the row's day is not today in Cairo, with the date substituted from the row and
+never written by hand. Only a `cbe` row gets it: if the fx route falls through to another site, the
+sentence would credit the bank for someone else's figure.
+
+Reach gate, tree /tmp/t625, through `_map_first_answer` with its fetch replaced by a fixed row, so
+the test exercises the function the live path uses rather than a helper beside it: an old cbe row
+leads with «ده آخر تحديث للبنك المركزي، من 17 ديسمبر، مش سعر النهاردة.»; a row dated today does not;
+a non-cbe source does not; and 621's day-word strip still fires on the same path. Four of four.
+Twelve gates GREEN, `ci_guard` PASSED.
+
+The lesson recorded with the build, because it is the third time today: a unit test built from the
+function you have just edited proves the branch and not the reach. The row must be shaped the way
+the live path shapes it, and the entry point must be the one the request enters.
+
+---
+
 ## 20 December 2026 — 3.5.624
 
 Base: dba6e95 (3.5.623). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`, this file.

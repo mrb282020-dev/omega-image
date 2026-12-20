@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.633"
+VERSION = "3.5.634"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -42923,6 +42923,7 @@ async def _webchat_impl(request: Request):
             _t_msg["msg"] = _msg
     except Exception:  # noqa: BLE001 - a body read never fails the turn
         _guard_err("webchat:net_body")
+    _map_turn_begin()
     res = await _webchat_impl_inner(request)
     try:
         if isinstance(res, dict):
@@ -45346,6 +45347,28 @@ def _map_mark(**fields):
             return
 
 
+def _map_turn_begin():
+    """3.5.634: open this turn's own source-map record before anything is fetched.
+
+    Without it a turn that never consults the map - every fuel turn, and every question that
+    is not gold, fx or a match - leaves no row at all, and its counts were written into the
+    previous turn's row. One turn, one row, always.
+    """
+    try:
+        try:
+            from omega import source_map as _SMx  # noqa: PLC0415
+        except Exception:  # noqa: BLE001
+            import source_map as _SMx  # noqa: PLC0415
+        _MK["k"] = _SMx.begin_turn()
+    except Exception as _tbe:  # noqa: BLE001 - an instrument never costs an answer
+        _MK["k"] = None
+        try:
+            logging.getLogger("omega.core").info("map turn begin skipped %r", _tbe)
+        except Exception:  # noqa: BLE001
+            return None
+    return _MK["k"]
+
+
 def _map_key():
     """The key of the newest source-map record, captured right after the map answers."""
     try:
@@ -45353,7 +45376,10 @@ def _map_key():
             from omega import source_map as _SMx  # noqa: PLC0415
         except Exception:  # noqa: BLE001
             import source_map as _SMx  # noqa: PLC0415
-        _MK["k"] = _SMx.last_key()
+        # 3.5.634: the key is this turn's own row, opened by _map_turn_begin. It is not
+        # re-read from the ring, because the ring's newest row may belong to another turn.
+        if _MK.get("k") is None:
+            _MK["k"] = _SMx.last_key()
     except Exception:  # noqa: BLE001
         _MK["k"] = None
     return _MK["k"]

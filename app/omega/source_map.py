@@ -499,6 +499,48 @@ def recent(limit: int = 12) -> list:
     return out
 
 
+_CUR = {"k": None}
+
+
+def begin_turn(kind="turn"):
+    """3.5.634: one record per chat turn, written before anything is fetched.
+
+    633 gave a turn a record only when the source map was consulted, so a turn that never
+    reached the map wrote its counts into whatever record was newest - the previous turn's -
+    and two turns became one row with mixed numbers. Now every turn starts a row, and a fetch
+    stamps that row instead of making a second one.
+    """
+    try:
+        _KEY["n"] = int(_KEY["n"]) + 1
+        _k = _KEY["n"]
+        _CUR["k"] = _k
+        _remember({"at": int(time.time()), "kind": str(kind or "turn")[:16], "sources": [],
+                   "verdict": "turn", "ms": 0, "_k": _k})
+        return _k
+    except Exception as exc:  # noqa: BLE001 - a missing row never costs an answer
+        LOG.info("sourcemap begin_turn skipped %r", exc)
+        return None
+
+
+def _stamp(k, fields):
+    """Write fields into the record for this turn, or append one if it does not exist."""
+    try:
+        for e in reversed(_RECENT):
+            if e.get("_k") == k:
+                e.update(fields)
+                return True
+    except Exception as exc:  # noqa: BLE001
+        LOG.info("sourcemap stamp lookup skipped %r", exc)
+    try:
+        row = dict(fields)
+        row["_k"] = k
+        _remember(row)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        LOG.info("sourcemap stamp skipped %r", exc)
+        return False
+
+
 def last_key():
     """The key of the newest record, so a later decision in the same turn can find it."""
     try:
@@ -521,13 +563,14 @@ def mark(key=None, **fields):
         # narrowed the window and not the culprit. `emits` keeps the order, newest last.
         _em = fields.pop("emit", None)
         target = None
-        if key is not None:
-            for e in reversed(_RECENT):
-                if e.get("_k") == key:
-                    target = e
-                    break
-        if target is None and _RECENT:
-            target = _RECENT[-1]
+        if key is None:
+            # 3.5.634: a mark with no key belongs to no turn and is dropped. 633 fell back to
+            # the newest record, which is how one turn's counts landed in another turn's row.
+            return False
+        for e in reversed(_RECENT):
+            if e.get("_k") == key:
+                target = e
+                break
         if target is None:
             return False
         if _em:
@@ -555,10 +598,11 @@ def _remember(entry: dict) -> None:
 
 def fetch(kind, q, n=5):
     """Rows for this kind of question, or [] with the reason in the log."""
-    try:
-        _KEY["n"] = int(_KEY["n"]) + 1
-    except Exception as _kexc:  # noqa: BLE001 - a key never blocks a fetch
-        LOG.info("sourcemap key skipped %r", _kexc)
+    if _CUR.get("k") is None:
+        try:
+            _KEY["n"] = int(_KEY["n"]) + 1
+        except Exception as _kexc:  # noqa: BLE001 - a key never blocks a fetch
+            LOG.info("sourcemap key skipped %r", _kexc)
     kind = kind if kind in ROUTES else "any"
     t0 = time.time()
     _tried = []
@@ -576,9 +620,9 @@ def fetch(kind, q, n=5):
             # length are gone from the public ring: the hash added exactly one thing - the power
             # to confirm that a specific question was asked recently - and that is a fact about a
             # customer. The timestamp already correlates a turn with the ring.
-            _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
-                       "verdict": "rows", "ms": int((time.time() - t0) * 1000),
-                       "_k": _KEY["n"]})
+            _stamp(_CUR.get("k") if _CUR.get("k") is not None else _KEY["n"],
+                   {"at": int(time.time()), "kind": kind, "sources": _tried,
+                    "verdict": "rows", "ms": int((time.time() - t0) * 1000)})
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
     # 3.5.575 (Main 13:13): one line that says the whole route was walked. Without it a refusal
@@ -586,9 +630,9 @@ def fetch(kind, q, n=5):
     # the same sentence answered both.
     LOG.info("sourcemap %s exhausted sources=%s rows=0 ms=%d q=%r", kind,
              [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
-    _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
-               "verdict": "empty", "ms": int((time.time() - t0) * 1000),
-               "_k": _KEY["n"]})
+    _stamp(_CUR.get("k") if _CUR.get("k") is not None else _KEY["n"],
+           {"at": int(time.time()), "kind": kind, "sources": _tried,
+            "verdict": "empty", "ms": int((time.time() - t0) * 1000)})
     return []
 
 

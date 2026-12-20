@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.634
+
+Base: e82233d (3.5.633). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`,
+this file.
+
+**One turn, one record.** 633 gave a turn a ring row only when the source map was consulted, and
+`mark` fell back to the newest row when its key matched nothing. So a turn that never reached the
+map - every fuel turn, and every question that is not gold, fx or a match - wrote its counts into
+the previous turn's row. The first live reading after 633 showed it: one row for two turns,
+`cards_map 1` from the dollar and `cards_after 0` written by the petrol turn, and three labels for
+two turns. The record was a mixture and could not be used.
+
+Now every chat turn opens its own row before anything is fetched, a fetch stamps that row instead
+of appending a second, and a mark with no key writes nothing at all rather than the newest row. A
+turn that refuses without touching the map is visible in the ring instead of leaving no trace,
+which is what the ten-petrol-turn experiment needs.
+
+Nothing in the answer path changed. This is the instrument only, so the next reading is a table
+rather than one row and nine silences.
+
 ## 20 December 2026 - 3.5.633
 
 Base: 2fb40dd (3.5.632). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`,

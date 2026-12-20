@@ -1,7 +1,7 @@
 # KNOWN ISSUES — OMEGA AI
 
 <!-- stamp:begin -->
-**Stamped by build 3.5.633, generated on top of commit `6c20558`, 2026-12-20 12:31.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
+**Stamped by build 3.5.634, generated on top of commit `e82233d`, 2026-12-20 13:19.** The build stamp is generated. The content below was last re-derived against **3.5.578**; if that is older than the live `/ready` version, this document is stale - trust the live number, not the prose.
 <!-- stamp:end -->
 
 Open problems, by what they cost. Severity is set by the owner's own ordering: a paid promise the

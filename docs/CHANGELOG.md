@@ -11,6 +11,23 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.620
+
+Base: 4faa6e7 (3.5.619). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The outer marks existed and could not be read.** 618 added `req_in`, `req_out` and `save_done`,
+but the stage ring was written by `_stage("pre_return")` inside the turn, so the snapshot was taken
+before the two marks that come after it - the table ended at `impl_done` every time. Measured on 619:
+`req_in` 1, `enter` 0, `gate_in` 146, then `impl_done` and nothing.
+
+The ring is now snapshotted by `_stage_flush()` at the very end of the request, after `save_done`.
+`pre_return` stays as an ordinary stage mark. Twelve gates GREEN, `ci_guard` PASSED.
+
+Live check: one turn's table must end with `req_out` and `save_done`, and the price question's table
+must show where its 9-15 seconds sit relative to them.
+
+---
+
 ## 20 December 2026 — 3.5.619
 
 Base: 49fbba3 (3.5.618). Files: `app/omega/api.py`, `Dockerfile`, this file.

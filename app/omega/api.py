@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.619"
+VERSION = "3.5.620"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40117,6 +40117,7 @@ async def webchat(request: Request):
         except Exception as _tse:  # noqa: BLE001 - a lost write never breaks the reply
             logging.getLogger("omega.mem").warning("turn save off loop failed %r", _tse)
         _stage("save_done")
+        _stage_flush()
 
 
 async def _webchat_route_inner(request: Request):
@@ -48844,6 +48845,19 @@ _STAGE_T = _ctxvars.ContextVar("_stage_t", default=None)
 _STAGE_RING = []
 
 
+def _stage_flush() -> None:
+    """3.5.620: snapshot this request's stage table at the very end, not at the turn's exit."""
+    try:
+        _cur = _STAGE_T.get()
+        if not isinstance(_cur, dict) or not _cur.get("ev"):
+            return
+        _STAGE_RING.append(_cur["ev"])
+        if len(_STAGE_RING) > 8:
+            del _STAGE_RING[0]
+    except Exception:  # noqa: BLE001 - a diagnostic never costs a body
+        return
+
+
 def _stage_public() -> list:
     try:
         return list(_STAGE_RING[-8:])
@@ -48872,10 +48886,10 @@ def _stage(name: str) -> None:
         if len(_cur["ev"]) > 60:
             del _cur["ev"][:20]
         if name == "pre_return":
-            _STAGE_RING.append(_cur["ev"])
-            if len(_STAGE_RING) > 8:
-                del _STAGE_RING[0]
-            _STAGE_T.set(None)
+            # 3.5.620: the ring used to be written here, inside the turn, so the marks after
+            # it - `req_out` and `save_done` - could never appear in a table anyone reads. The
+            # snapshot is taken by `_stage_flush` at the very end of the request instead.
+            _STAGE_T.set(_cur)
     except Exception:  # noqa: BLE001 - timing never costs a stage
         _guard_err("stage_timing")
     # 3.5.423: the stage event names the leg that served this turn, so a slow polish or a

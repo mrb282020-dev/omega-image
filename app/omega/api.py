@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.632"
+VERSION = "3.5.633"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16672,6 +16672,7 @@ _PERSONALITY_HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>التخصيص | OMEGA AI</title>
+<link rel="canonical" href="https://omega-ai-z5fx.onrender.com/personality">
 <meta name="description" content="تخصيص ردود OMEGA AI: الشخصية، طول الرد، النبرة، العناوين والقوائم، رموز تعبيرية، وتعليمات مخصصة.">
 <meta name="theme-color" content="#0a0d14">
 <link rel="icon" href="/icon-192.png" sizes="192x192">
@@ -19254,7 +19255,7 @@ body{margin:0;min-height:100vh;background:#08040f;color:#fff;overflow-x:hidden;
     _body = """<div class="bg"><span class="wide"></span><span class="tight"></span></div>
 <main class="stage">
   <section class="card">
-    <a href="/" style="position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.10);background:rgba(124,92,255,.08);color:#b6a6f2;font-size:12px;font-weight:600;text-decoration:none">رجوع للمحادثة</a>
+    <a href="/" style="position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:calc(100% - 24px);white-space:normal;line-height:1.25;text-align:center;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.10);background:rgba(124,92,255,.08);color:#b6a6f2;font-size:12px;font-weight:600;text-decoration:none">رجوع للمحادثة</a>
     <a class="mark" href="/" aria-label="OMEGA AI" style="display:block"><img src="data:image/png;base64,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" alt="OMEGA AI"></a>
     <h1 class="word">OMEGA AI</h1>
     <p class="sub">سجّل دخولك أو اعمل حساب جديد عشان تشوف محادثاتك وطلباتك.</p>
@@ -19277,6 +19278,8 @@ body{margin:0;min-height:100vh;background:#08040f;color:#fff;overflow-x:hidden;
     return HTMLResponse("<!doctype html><html lang='ar' dir='rtl'><head><meta charset='utf-8'>"
                         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
                         "<meta name='robots' content='noindex'>"
+                        "<meta name='description' content='\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 \u0625\u0644\u0649 OMEGA AI \u0628\u062c\u0648\u062c\u0644 \u0623\u0648 \u0628\u0627\u0644\u0628\u0631\u064a\u062f \u0648\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631\u060c \u0639\u0634\u0627\u0646 \u062a\u0634\u0648\u0641 \u0645\u062d\u0627\u062f\u062b\u0627\u062a\u0643 \u0648\u0637\u0644\u0628\u0627\u062a\u0643.'>"
+                        "<link rel='canonical' href='https://omega-ai-z5fx.onrender.com/login'>"
                         "<title>\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644 | OMEGA AI</title>"
                         "<link rel='preconnect' href='https://fonts.googleapis.com'>"
                         "<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>"
@@ -33450,8 +33453,11 @@ _LEDGER_SECTION = (
     '</section>')
 
 _SERVICES_PAGE_CACHE = []
-_SERVICES_PAGE = _SERVICES_TPL.replace("<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION
-                                        + _plans_unbuilt_html())
+# 3.5.633: this line ran at import, and `_plans_unbuilt_html` reads `_SERVICES`, which is
+# defined 21,000 lines below it. So every start raised NameError and logged "guard failed:
+# plans:unbuilt" - a check that always fails, which is how a log line stops being read. The
+# real page is built on first request by `_services_page()`; this is only its fallback.
+_SERVICES_PAGE = _SERVICES_TPL.replace("<!--CARDS-->", _services_cards_html() + _LEDGER_SECTION)
 
 
 def _services_page() -> str:
@@ -42897,6 +42903,11 @@ async def _webchat_impl(request: Request):
     except Exception:  # noqa: BLE001 - a body read never fails the turn
         _guard_err("webchat:net_body")
     res = await _webchat_impl_inner(request)
+    try:
+        if isinstance(res, dict):
+            _map_mark(cards_after=len(res.get("sources") or []))
+    except Exception as _mre:  # noqa: BLE001 - an instrument never costs an answer
+        _guard_err("webchat:map_mark_after")
     _t_mark(request, "answer")  # 3.5.415: the work is done here, not at serialisation
     # 3.5.459: no external image URL leaves this function in a reply.
     try:
@@ -42975,6 +42986,7 @@ async def _webchat_impl(request: Request):
     try:
         if isinstance(res, dict) and isinstance(res.get("answer"), str):
             _a = res["answer"]
+            _map_mark(cards_pre_net=len(res.get("sources") or []))
             _n = _no_source_net(_a, _msg)
             if str(_n or "").strip() and str(_n).strip() != _a.strip():
                 res = dict(res)

@@ -516,14 +516,29 @@ def mark(key=None, **fields):
     Numbers and short labels only: this ring is public.
     """
     try:
+        # 3.5.633: `emit` is a sequence, not a field. 631 kept only the last writer and the
+        # exit guard overwrote the two labels that would have named the site, so the reading
+        # narrowed the window and not the culprit. `emits` keeps the order, newest last.
+        _em = fields.pop("emit", None)
+        target = None
         if key is not None:
             for e in reversed(_RECENT):
                 if e.get("_k") == key:
-                    e.update(fields)
-                    return True
-        if _RECENT:
-            _RECENT[-1].update(fields)
-            return True
+                    target = e
+                    break
+        if target is None and _RECENT:
+            target = _RECENT[-1]
+        if target is None:
+            return False
+        if _em:
+            _seq = target.get("emits")
+            if not isinstance(_seq, list):
+                _seq = []
+            _seq.append(str(_em)[:24])
+            target["emits"] = _seq[-6:]
+            target["emit"] = str(_em)[:24]
+        target.update(fields)
+        return True
     except Exception as exc:  # noqa: BLE001 - a lost mark never fails an answer
         LOG.info("sourcemap mark skipped %r", exc)
     return False

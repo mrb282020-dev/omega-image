@@ -11,6 +11,34 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 - 3.5.633
+
+Base: 2fb40dd (3.5.632). Files: `app/omega/api.py`, `app/omega/source_map.py`, `Dockerfile`,
+this file.
+
+**The instrument keeps a sequence.** 631 recorded one `emit` label with a last writer, and on the
+first live fx turn the exit guard's label overwrote the two that would have named the site, so the
+reading narrowed the window and not the culprit. `emits` now keeps the order (last six), and two
+more counts are taken: `cards_after` immediately after the route receives the reply, and
+`cards_pre_net` immediately before the answer net. With `cards_map` from 631, one turn bisects the
+block instead of narrowing it again.
+
+**A boot guard that always failed.** `_SERVICES_PAGE` was built at import and called
+`_plans_unbuilt_html`, which reads `_SERVICES` - a table defined 21,000 lines below it. Every start
+raised `NameError: name '_SERVICES' is not defined` and logged `guard failed: plans:unbuilt`, which
+is how a log line stops being read. The real page is built on first request by `_services_page()`;
+the import-time value is only its fallback, so it no longer calls a table that does not exist yet.
+
+**Three findings from PROOF's first run against our own site.** `/login` carried no meta
+description and no canonical; `/personality` carried no canonical. Both pages now carry them, with
+absolute canonical URLs. And the «رجوع للمحادثة» pill on `/login` was positioned absolutely with no
+width limit, so at 390 px it ran past the card edge and the page clipped it - it now has
+`max-width: calc(100% - 24px)` and wraps instead of overflowing.
+
+Verified: twelve gates, `ci_guard`, the instrument gate (the sequence appends and keeps order), the
+login and personality heads carrying both tags once each, the pill's CSS present, and no
+`plans:unbuilt` line in a fresh import's log.
+
 ## 20 December 2026 - 3.5.632
 
 Base: fe14ff6 (3.5.631). Files: `app/omega/api.py`, `Dockerfile`, this file.

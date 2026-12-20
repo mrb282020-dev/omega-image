@@ -11,6 +11,27 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.621
+
+Base: 6b18e2f (3.5.620). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The day word belongs to the customer's clock.** The source-map path copied a publisher's snippet
+verbatim, so «أسعار البنزين والسولار اليوم 10 ديسمبر 2026» put the publisher's "today" in front of a
+nine-day-old row. Now, when the row's date is not today in Cairo, the today-word is removed from the
+line and the row's own date is named instead; a `gold`/`fx` row with no figure at all is not an
+answer and goes to `_NO_PRICE_ROW_LINE` rather than to a page with a date attached.
+
+Not in this build: the "17 unbounded sites" deadline. That item is void - every one of those sites
+passes a timeout (3 to 45 seconds, all bounded); the earlier count came from a scan that looked four
+lines past each `urlopen(` and reported a miss as absence. The two that would still hurt if they
+fire on the chat path are `_pub_http` (45s) and `_judge0` (30s), and they belong in the batch order.
+
+Verified: twelve gates GREEN (`run_gates.sh /tmp/t621`), `ci_guard` PASSED. Live gate owed: a fresh
+row still says «النهاردة», an old row names its date and never says it, and a price row with no
+figure returns the refusal line.
+
+---
+
 ## 20 December 2026 — 3.5.620
 
 Base: 4faa6e7 (3.5.619). Files: `app/omega/api.py`, `Dockerfile`, this file.

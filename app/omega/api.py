@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.620"
+VERSION = "3.5.621"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22510,6 +22510,25 @@ def _map_first_answer(msg):
     if len(line) < 15:
         return None, []
     day = str(r.get("date") or "").strip()
+    # 3.5.621 (Main 06:39): a today-word belongs to the customer's clock, not to a publisher's
+    # headline. «أسعار البنزين والسولار اليوم 10 ديسمبر 2026» printed the publisher's "today" on a
+    # nine-day-old row, because this path copies the snippet verbatim. The word is removed when the
+    # row is not today, the row's own date is named instead, and a price row with no figure at all
+    # is not an answer - it goes to the refusal line rather than to the page with a date attached.
+    try:
+        _today_s = _cairo_now().strftime("%Y-%m-%d")
+        if day != _today_s and _re.search(r"اليوم|النهاردة|النهارده", line):
+            line = _re.sub(r"\s*(?:اليوم|النهاردة|النهارده)\s*", " ", line)
+            line = _re.sub(r"\s{2,}", " ", line).strip()
+            if day:
+                line = line + " (بتاريخ %s)" % day
+        if kind in ("gold", "fx") and not _re.search(r"[0-9\u0660-\u0669]", line):
+            logging.getLogger("omega.core").info(
+                "source map row with no figure refused kind=%s %s", kind,
+                _evt("sourcemap", "SM006"))
+            return (_NO_PRICE_ROW_LINE, [])
+    except Exception:  # noqa: BLE001 - a date rule never blocks an answer
+        _guard_err("sourcemap:dayword")
     # 3.5.444 SM004: a match row is a result only if it is about the club that was asked for. A
     # row about something else is not an answer, whatever date it carries.
     if kind == "match" and not _match_row_names_team(line, msg):

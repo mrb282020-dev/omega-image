@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.645"
+VERSION = "3.5.646"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -44712,6 +44712,13 @@ async def _webchat_impl_inner(request: Request):
             _guard_err("_webchat:tidy_fences")
         _stage("payment_gate")
         answer = _payment_gate(answer, _chat_hist, msg)
+        # 3.5.646 (Main 14:54): a payment-route question is answered about money. The gate
+        # above only acts on an answer that already carries the number, so an answer about
+        # SWIFT codes sailed through it untouched.
+        _pay_a = _pay_route_answer(msg, _chat_hist)
+        if _pay_a:
+            _note_replace(None, "pay_route")
+            answer = _pay_a
         answer = _no_total_wording(answer)
         _stage("polish_done")
         if _visible_len(answer) == 0:
@@ -47641,6 +47648,49 @@ def _payment_ask(msg) -> bool:
 _AGREE_WORDS = ("موافق", "تمام", "اتفقنا", "ماشي", "أوكي", "اوكي", "ok", "أدفع", "ادفع",
                 "خلاص", "ينفع")
 _PRICE_FIGS = ("80", "150", "200", "300", "120", "2000", "50", "40", "700")
+
+
+# 3.5.646 (Main 14:54): the sentence the owner approved, word for word. It carries the three
+# properties the money path needs: the number, the wallets it accepts, and activation only
+# after the owner confirms the transfer - never on the customer's word.
+_PAY_READY_LINE = ("التحويل على 01032861841 — فودافون كاش أو إنستاباي. ابعت صورة التحويل هنا، "
+                   "والاشتراك بيتفعّل بعد التأكد إنه وصل.")
+
+# 3.5.646: a question that asks for the payment ROUTE, not a question about international
+# transfers. «رقم التحويل كام؟» was answered with an explanation of SWIFT codes - a correct
+# answer to a question nobody asked - because nothing in the turn recognised it as payment.
+_PAY_ROUTE_ASK = _re.compile(
+    r"(?:رقم\s*التحويل|التحويل\s*على\s*فين|أحوّل\s*على\s*فين|احول\s*على\s*فين"
+    r"|أدفع\s*إزاي|ادفع\s*ازاي|أدفع\s*ازاي|أشترك\s*إزاي|اشترك\s*ازاي"
+    r"|فودافون\s*كاش|إنستاباي|انستاباي)")
+
+
+def _pay_route_answer(msg, history) -> str:
+    """The money answer for a payment-route question, or "" when this is not one.
+
+    The number never appears before a price for this job was stated and agreed - that rule is
+    older than this function and stays. What changes is that the question now gets an answer
+    about money instead of an answer about SWIFT.
+    """
+    try:
+        m = str(msg or "")
+        if not _PAY_ROUTE_ASK.search(m):
+            return ""
+        hist = [h for h in (history or []) if isinstance(h, dict)]
+        hist = hist + [{"role": "me", "text": m[:500]}]
+        price_at = -1
+        for i, h in enumerate(hist):
+            if str(h.get("role")) == "ai" and any(f in str(h.get("text") or "") for f in _PRICE_FIGS):
+                price_at = i
+        if price_at >= 0:
+            for h in hist[price_at + 1:]:
+                if str(h.get("role")) != "ai":
+                    if any(w in str(h.get("text") or "").lower() for w in _AGREE_WORDS):
+                        return _PAY_READY_LINE
+        return ("السعر لسه ما اتفقناش عليه. قولي محتاج إيه بالظبط وأنا أقولك السعر، "
+                "وبعد ما توافق عليه أديك رقم التحويل.")
+    except Exception:  # noqa: BLE001 - a money answer never breaks a turn
+        return ""
 
 
 def _payment_gate(ans, history, current="") -> str:

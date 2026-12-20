@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.628
+
+Base: 14e5d92 (3.5.627). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**The fx route now declares its source the way the fuel route does.** Live on 626 the map fetched
+the bank's row - the diagnostic ring recorded `cbe`, verdict `rows`, rows 1 - and the response went
+out with `sources: []` and `tool: source_map`, so every guard that reads sources believed a correctly
+sourced answer was unsourced, and one of them put `_NO_PRICE_ROW_LINE` in its place. `_map_first_answer`
+registers its row with `_prov_add`, exactly as `_live_rows_answer` does at 45750; a card returned only
+inside the function's own tuple was not the same bookkeeping.
+
+Reach check on the tree: with the fetch replaced by a real-shaped cbe row, the function returns the
+bank sentence and its card, and `_PROV_SINK` now holds `{title, url, snippet: ""}` for the bank page.
+Twelve gates GREEN, `ci_guard` PASSED.
+
+Live gate owed: the dollar question's response must carry a non-empty `sources` with `cbe` in the URL,
+plus the figures and the bank sentence; fuel and gold unchanged.
+
+---
+
 ## 20 December 2026 — 3.5.627
 
 Base: 0116403 (3.5.626). Files: `app/omega/source_map.py`, `app/omega/api.py`, `Dockerfile`, this file.

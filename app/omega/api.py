@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.627"
+VERSION = "3.5.628"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22568,6 +22568,16 @@ def _map_first_answer(msg):
     line = line + (" (المصدر: %s%s)" % (who, ("، " + day) if day else ""))
     if _rate_age:
         line = _rate_age + line
+    # 3.5.628 (Main 11:04): declare the source the way the fuel route does. Live, the map
+    # fetched the bank's row (the diagnostic ring recorded `cbe`, rows 1) and the response went
+    # out with `sources: []`, so every guard that reads sources believed a correctly sourced
+    # answer was unsourced and one of them put the refusal in its place. The fuel path registers
+    # its row here; the map path did not, and a card returned only in the function's own tuple
+    # is not the same bookkeeping.
+    try:
+        _prov_add(str(r.get("url") or ""), str(r.get("title") or "")[:90], day)
+    except Exception as _pae:  # noqa: BLE001 - provenance never costs an answer
+        logging.getLogger("omega.core").info("map provenance skipped %r", _pae)
     logging.getLogger("omega.core").info(
         "source map answered kind=%s src=%s date=%s", kind, who, day or "-")
     return line, [{"title": str(r.get("title") or "")[:90], "url": str(r.get("url") or "")}]

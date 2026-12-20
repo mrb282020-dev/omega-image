@@ -54,6 +54,22 @@ next session starts here, not from a grep.
 - `urlopen` call sites: 107. Not 108.
 - `/robots.txt` and `/sitemap.xml` return 404 and there is no handler for either in `api.py`, while `FEATURE_REGISTRY` F-001 and `HANDOFF` both record them as 200. The registry is wrong; fix the registry. Do not invent handlers to make a document true.
 
+## How latency is measured, and what not to claim
+
+A question costs either about 2-6 seconds or about 10-18 seconds. Recency does not predict
+which: the same question measured 3.8s and then 14.1, 11.9, 11.3 and 12.6 minutes later, so
+it is not a warm-up curve and it must not be written down as one. Two populations.
+
+Consequence: one draw per question samples a mixture, and a p50 moves build to build with no
+product change. Judge a latency build on the **share of turns in the slow population**, and
+say how many draws that share came from. Eight draws is a coarse share, not a rate.
+
+## Routing notes
+
+- The fuel answer that does produce a figure answers a different question: «تكلفة تفويل 40
+  لترًا تصل إلى 1060 جنيهًا» is the cost of filling forty litres, not a price per litre. This
+  is a unit defect in the routing layer, not a fact-guard case.
+
 ## Lessons that changed the code
 
 - A field's name is a hypothesis. `last8`, `age_ms`, `convert_ms`, `decide_ms`, `stages`

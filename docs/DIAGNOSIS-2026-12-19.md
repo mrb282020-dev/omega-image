@@ -1,5 +1,38 @@
 # The loop-stall investigation — 19 December 2026
 
+> **Two instrument notes that replace a week of guessing, added 03:45.**
+>
+> **`loop_lag.last8` is a top-eight-by-lag ring, not a chronology.** A 3.4s block incremented
+> `count` and added no entry at all, and the stored entries are not in time order. Every claim of
+> the form "the blocks cluster at ..." was read off this field and is an artefact of which eight
+> samples survived: the :13-:19 hourly pattern and the 36-42 minute age clustering were both
+> withdrawn for this reason.
+>
+> **`loop_lag.last_at` is the timestamp of the most recent block**, and `last_task` rides with it.
+> It holds still while `count` is flat and jumps the moment `count` moves, so polling it gives a
+> block timeline at whatever resolution the poller can afford, without the ring at all. Measured
+> 03:36-03:40: `last_at` sat at 03:36:45 for two and a half minutes while `count` stayed at 137,
+> then moved again only when a new block landed.
+>
+> **The label gap.** The app sets `legs_probe` as the chat turn's own task label, and the biggest
+> blocks are stored with an empty `task`. So those blocks land outside the labelled section of the
+> turn - before it starts or after it ends - which is where the next stage mark belongs.
+>
+> **Ruled out from the code, so nobody re-checks them:** `keepalive.loop` pings `/health` every
+> 600s from its own thread and does nothing else; `_self_ping_loop` does the same at ~570s with a
+> 20s timeout; `/health` is a plain `def` reading only in-memory diagnostics, so FastAPI serves it
+> from the threadpool and it touches no store. `_visit_tick` - the only Neon write near a request -
+> is attached to the HTML page route alone, not to `/health` and not to `/api/webchat`. None of the
+> three can hold the loop, and there is no hourly timer in the process: the only `while True` loops
+> are the 1ms thread-gap watch, the 0.1s lag watch, the 6h legs probe and the 0.01s audit worker.
+>
+> **What the sampling showed anyway, with nothing but /health reads from this box:** 03:36:17
+> `count` 135, `blocked60` 21.6; 03:36:28 `count` 136, `blocked60` 25.7, `recent60` 4; 03:36:46
+> `count` 137. Then flat - `count` 137 and `blocked60` 0 from 03:37:50 to 03:40:31. Three turns
+> inside thirty seconds produced 25.7 seconds of blocked time in one minute, and then nothing for
+> two and a half minutes. Three turns in half a minute is not heavy load, which is why the fix is
+> the blocking call sites and not capacity.
+
 > **The finding of the day, added 23:26 at the top because it outranks everything below.**
 >
 > **92 blocking `urlopen(` call sites against 12 `run_in_executor` sites.** Counted on the 617 tree

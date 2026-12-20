@@ -100,6 +100,68 @@ that flips per call cannot be debugged by reading it. It has to be measured with
 draws and reported as a distribution, and any single reading of a routing question is a
 sample of that distribution, not a property of the code.
 
+## The fact path's ordering, written down before it is built
+
+Measured on 654, same build: advice turns 4.8 to 8.7 seconds; fact turns 10.1 to 22.4 seconds
+and they return nothing. The fact path generates a full answer and then throws it away, so the
+guard is deciding after the work is done.
+
+It should decide before. The predicate is question-side as of 654, so the product can know at
+the start of the turn that this is a fact question needing a source, and it does not need to
+generate first and discard second.
+
+The build: predicate matches at the start of the turn, search first with a four-second budget
+through `_in_exec` because `_web_search_multi` is synchronous, then answer from what came back
+or refuse. Not generate, detect, search, discard. That turns a fifteen-second refusal into a
+one-to-six second answer and removes the biggest cost on the fact path at the same time as it
+fixes the correctness.
+
+Two conditions. The advice path must gain none of it - advice is 4.8 to 8.7 and that number is
+to be protected, so if the advice median moves, the predicate is claiming advice questions
+again. And a search that misses must refuse at roughly what a refusal costs today, so a miss is
+never slower than the miss it replaces.
+
+## Two gates that are not the same gate
+
+`ci_guard` counts swallow patterns and duplicate definitions in the source text. `steps-price`
+imports the module and runs it. On 20 December `ci_guard` passed a module twice that would not
+start at all - `RuntimeError: duplicate top-level definitions` for `_tagged_unsourced` and again
+for `_ADVICE_ASK`, both of which are ordinary names that already existed elsewhere in a 60k-line
+file. Only the importing gate caught them.
+
+The ratchet measures a proxy: it counts how many swallowed exceptions and duplicate names are
+in the text, not whether the program starts. Both gates are worth keeping and they are not
+interchangeable. A build is not green until the module imports.
+
+## A wider predicate has to be tested against the right answers
+
+654 added "a figure of two digits or more is a claim", to catch years and prices. It caught
+every price: «سعر» matched _FACT_ASK, a price answer carries a figure, a price answer carries
+no card, so the guard refused all seven price questions and the product could not quote
+anything for one build.
+
+Every test of that rule used a broken answer. The furniture answer - correct, sourced, and
+honestly stale, «ده آخر سعر عندي، من 10 يونيو، مش سعر النهاردة» - was never in the set, and it
+was the first casualty. A rule that widens coverage is tested against the answers that are
+already right.
+
+And the deeper point: "a number with no card" is not "an unsourced claim". Prices carry their
+source and their staleness in the sentence and carry no card, so any rule keyed on cards
+misclassifies them. The guard's model of "sourced" is card-only, which is too narrow for a
+product whose most asked question is a price. The price branch needs three outcomes - current,
+stale, none - and the stale one keeps its answer with its date.
+
+## Report loop blocks as blocks
+
+`x-omega-ms` measures the time the application spent, not the time the customer waited: a
+frozen event loop is invisible to it. A 9.1-second "wire gap" on 20 December was an 11.9-second
+loop block inside the same turn, and there was a 6.177-second block at 18:32:18 that belonged to
+no test - a real request that froze the process for six seconds.
+
+So the capacity ceiling 639 was thought to have raised is still there, and every latency number
+quoted today understates the customer's wait by however long the loop was stopped. When a turn's
+time is reported, say whether the loop was blocked inside it.
+
 ## Lessons that changed the code
 
 - A field's name is a hypothesis. `last8`, `age_ms`, `convert_ms`, `decide_ms`, `stages`

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.654"
+VERSION = "3.5.655"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41502,9 +41502,22 @@ def _history_fact(msg, ans) -> bool:
     return all(y <= 2024 for y in years)
 
 
+# 3.5.655 (Main 18:28): the negative half of the predicate, written as an exclusion rather
+# than a decision. A question that asks how, or asks for an opinion, is not a fact question
+# whatever words it contains - «ازاي أقول لمديري إني محتاج أجازة» was answered «مش لاقي مصدر
+# لحظي دلوقتي», which tells a customer the product cannot help with the thing it is best at.
+# Advice has no source and never will. If this matches, the guard does not fire at all.
+_HOWTO_ASK = _re.compile(
+    r"إزاي|ازاي|أعمل\s+إيه|اعمل\s+ايه|أبدأ\s+إزاي|ابدا\s+ازاي|تنصحني|بتنصحني|"
+    r"إيه\s+رأيك|ايه\s+رايك|إيه\s+اللي\s+أعمله|ايه\s+اللي\s+اعمله|قولي\s+إيه|"
+    r"how\s+(?:do|can|should)\s+i|what\s+do\s+you\s+think", _re.I)
+
+
 def _unsourced_claim(msg, ans, sources) -> bool:
     """A present-tense factual claim with no source behind it."""
     try:
+        if _HOWTO_ASK.search(str(msg or "")):
+            return False
         text = str(ans or "").strip()
         if not text or _REFUSAL_SHAPE.search(text):
             return False
@@ -41548,7 +41561,12 @@ def _unsourced_claim(msg, ans, sources) -> bool:
         # has none of _CLAIM_SHAPE's verbs, which is why three wrong authors shipped. This is
         # the predicate the tag trigger could never reach: it read a tag that only appears
         # after this function has already said yes.
-        return bool(_TAG_NAME_SHAPE.search(text) or _TAG_DIGIT.search(text))
+        # 3.5.655 (Main 18:33): NOT a bare figure. _TAG_DIGIT here made every price answer a
+        # claim - «سعر» matched _FACT_ASK, the answer carried a figure, no card, so 7 of 7 price
+        # questions refused and the product could not quote anything. A figure is a claim only
+        # when the question is an attribution or the answer is a price claim _CLAIM_SHAPE can
+        # see; otherwise the price path owns it and its own guard decides.
+        return bool(_TAG_NAME_SHAPE.search(text))
     except Exception:  # noqa: BLE001 - the guard never fails a reply
         return False
 
@@ -49433,7 +49451,12 @@ def _stage_flush() -> None:
         # 3.5.649 (Main 15:17): the ring used to hold bare stage tables, so a reader could not
         # tell whether the last row was the turn they just made or somebody else's. Each row now
         # carries the turn it belongs to and when it ended, so a row is attributable.
-        _STAGE_RING.append(_cur["ev"])
+        # 3.5.655 (Main 18:35): the turn id, in a shape every reader already understands. It has
+        # been lost in two rebuilds, so it is part of the standard build from here: without it
+        # every stage row is matched by nearest total, which is how half of today's confusion
+        # started. Two extra pairs at the end, so a reader that walks pairs is unaffected.
+        _STAGE_RING.append(_cur["ev"] + [["#turn", str(_cur.get("turn") or "")],
+                                         ["#at", int(_time.time() * 1000)]])
         if len(_STAGE_RING) > 8:
             del _STAGE_RING[0]
     except Exception:  # noqa: BLE001 - a diagnostic never costs a body
@@ -49458,7 +49481,7 @@ def _stage(name: str) -> None:
         _now = _time.perf_counter()
         _cur = _STAGE_T.get()
         if _cur is None:
-            _cur = {"last": "", "at": _now, "ev": []}
+            _cur = {"last": "", "at": _now, "ev": [], "turn": secrets.token_hex(3)}
             _STAGE_T.set(_cur)
         else:
             _cur["ev"].append([_cur.get("last") or "start",

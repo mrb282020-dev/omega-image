@@ -1,5 +1,24 @@
 # The loop-stall investigation — 19 December 2026
 
+> **On the `/ready` number, and the health-check risk - added 08:37.**
+>
+> **Every route in the process waits behind a blocked loop; `/ready` is just the one that is
+> measured.** Its 2.799s during a 7.781s chat block is not a slow readiness check, it is a slow
+> everything. `/ready` is already off the store (`run_in_executor` with a capped wait) and already
+> caches its verdict, so there is nothing in the handler to make faster - a single-process ASGI app
+> cannot serve any route while the loop is held.
+>
+> **The health-check risk, argued from survival and not from the config.** 3.5.617 ran eleven hours
+> and took blocks of 7-15 seconds throughout, five of them in 48 seconds at 08:34 from a real
+> client. A health check with a timeout near three seconds would have restarted the process during
+> that night. So either no health check is configured, or its timeout tolerates what we see. **This
+> is an inference from survival, not a reading** - the configured path and timeout live in the
+> Render dashboard and no Render API key is present on this box (`/home/sandbox/.vault/` has an
+> empty `render-api-key-omega-598a46/` directory). It goes to Omar as one line, and the inference is
+> replaced by the actual value when he gives it.
+
+# The loop-stall investigation — 19 December 2026
+
 > **Two rules from 20 December, written down because both were learned the hard way.**
 >
 > **Gate before push, not after.** 3.5.618 went to main at 08:16:50 with a fix whose own gate had

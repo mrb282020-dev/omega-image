@@ -11,6 +11,23 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.627
+
+Base: 0116403 (3.5.626). Files: `app/omega/source_map.py`, `app/omega/api.py`, `Dockerfile`, this file.
+
+**The public decision ring carries the decision, not the person.** `/diag/sources` is public and its
+entries held a ten-character sha1 of the question and the question's length. The hash added exactly
+one thing: the power to confirm that a specific question had been asked recently. That is a fact
+about a customer, not about the system, and a stable identifier per question is the thing that
+becomes a leak when someone adds a feature. Both fields are gone; the entry keeps the timestamp, the
+kind, the source names and row counts, the verdict and the milliseconds, which is everything the ring
+was used for today.
+
+Reach check on the tree: a remembered entry now has keys `at, kind, ms, sources, verdict` and no `q`
+or `qlen`. Twelve gates GREEN, `ci_guard` PASSED.
+
+---
+
 ## 20 December 2026 — 3.5.626
 
 Base: b5e7c94 (3.5.625). Files: `app/omega/api.py`, `Dockerfile`, this file.

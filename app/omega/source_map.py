@@ -517,8 +517,11 @@ def fetch(kind, q, n=5):
         if rows:
             LOG.info("sourcemap %s/%s rows=%d ms=%d", kind, name, len(rows),
                      int((time.time() - t0) * 1000))
-            _remember({"at": int(time.time()), "q": hashlib.sha1(str(q).encode("utf-8")).hexdigest()[:10],
-                       "qlen": len(str(q)), "kind": kind, "sources": _tried,
+            # 3.5.627 (Main 10:48): the decision, not the person. The question's hash and its
+            # length are gone from the public ring: the hash added exactly one thing - the power
+            # to confirm that a specific question was asked recently - and that is a fact about a
+            # customer. The timestamp already correlates a turn with the ring.
+            _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
                        "verdict": "rows", "ms": int((time.time() - t0) * 1000)})
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
@@ -527,8 +530,7 @@ def fetch(kind, q, n=5):
     # the same sentence answered both.
     LOG.info("sourcemap %s exhausted sources=%s rows=0 ms=%d q=%r", kind,
              [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
-    _remember({"at": int(time.time()), "q": hashlib.sha1(str(q).encode("utf-8")).hexdigest()[:10],
-               "qlen": len(str(q)), "kind": kind, "sources": _tried,
+    _remember({"at": int(time.time()), "kind": kind, "sources": _tried,
                "verdict": "empty", "ms": int((time.time() - t0) * 1000)})
     return []
 

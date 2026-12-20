@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.649"
+VERSION = "3.5.650"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -15217,6 +15217,14 @@ def _answer_has_content(a) -> bool:
         return bool(_w)
     except Exception:  # noqa: BLE001 - a content check never costs a reply
         return True
+
+
+# 3.5.650 (Main 16:35): the sentence a checkable claim with no source now gets instead of a
+# hedge. Main's wording, byte for byte. It says what the customer gets and offers a real next
+# step, and it is deliberately different from the give-up line - a customer who sees the same
+# string for "no source" and "provider failed" learns to ignore both.
+_UNSOURCED_REFUSAL = ("ملقتش مصدر أقدر أتأكد منه، ومش هديك معلومة مش متأكد منها. "
+                      "لو عندك مصدر أو تحبني أحاول بطريقة تانية، قولي.")
 
 
 def _hedge_answer(a) -> str:
@@ -41225,15 +41233,18 @@ async def _webchat_route_inner(request: Request):
                 and not _turn_prov \
                 and _unsourced_claim(
                 _msg_txt, resp.get("answer"), resp.get("sources")):
-            # 3.5.426: an answer with content keeps it and says what it is worth. The refusal
-            # is for an answer that carries nothing - the rule this guard now shares with
-            # every other one in this pass.
+            # 3.5.650 (Main 16:23, reversing 3.5.426): a hedge is not a caveat. The guard used
+            # to keep a checkable claim and append «من معرفتي، مش من بحث لحظي.» to it, which
+            # labelled a wrong name and shipped it - three draws of «مين مؤلف كتاب الأيام؟»
+            # named the wrong author with our own disclaimer attached. Detection was never the
+            # problem; the policy was. A claim with no source behind it now refuses.
             if _answer_has_content(resp.get("answer")):
                 logging.getLogger("omega.webchat").warning(
-                    "unsourced claim kept and hedged at the exit %s",
-                    _evt("unsourced_hedged", "WC011"))
-                _note_replace(resp, "unsourced_hedged")
-                resp["answer"] = _hedge_answer(str(resp.get("answer")))
+                    "unsourced claim refused at the exit %s",
+                    _evt("unsourced_refused", "WC011"))
+                _note_replace(resp, "unsourced_refused")
+                resp["answer"] = _UNSOURCED_REFUSAL
+                resp["sources"] = []
             else:
                 logging.getLogger("omega.webchat").warning(
                     "unsourced claim replaced at the exit %s", _evt("unsourced_exit", "WC011"))

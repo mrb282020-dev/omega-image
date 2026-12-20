@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.628"
+VERSION = "3.5.629"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22514,6 +22514,14 @@ def _map_first_answer(msg):
             return None, []
         rows = _SM.fetch(kind, msg, 3) or []
     except Exception:  # noqa: BLE001 - the map never breaks a turn
+        # 3.5.629: an outage is a different fact from an empty search, and the exit guard reads
+        # this flag to say so. It never blocks the turn.
+        try:
+            _t5 = _TURN.get()
+        except Exception:  # noqa: BLE001 - a flag never costs a turn
+            _t5 = None
+        if isinstance(_t5, dict):
+            _t5["map_failed"] = True
         return None, []
     if not rows:
         return None, []
@@ -23121,6 +23129,15 @@ def _host_of(r) -> str:
 # existed for a price question with no row - the model was free to refuse in its own words, and
 # a refusal in the model's voice is one prompt change away from a confident wrong number.
 _NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية.")
+# 3.5.629 (Main 11:36, approved wording): three facts, three sentences. One string used to mean
+# "we could not reach the page", "we found the answer and threw it away", and "that is not in our
+# list", so a reader could not tell an outage from a guard eating a correct answer, and neither
+# could we. These two are new; the third keeps `_PRICE_UNKNOWN`'s words.
+_SRC_UNREACHABLE_LINE = "مش قادر أوصل للمصدر دلوقتي، فمش هخمّن رقم. جرّب تسألني بعد شوية."
+# This one is an alarm, not an answer: if a customer ever reads it, we found something and
+# discarded it, which is a defect even though the sentence is honest. It is logged distinctly so
+# the style trainer can count it.
+_GUARD_DISCARD_LINE = "لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن."
 
 
 def _price_guard(ans, results):
@@ -23129,7 +23146,7 @@ def _price_guard(ans, results):
            if any(w in " ".join(str(r.get(k) or "") for k in ("title", "url", "snippet")).lower()
                   for w in _PRICE_SRC_WORDS)]
     if results and not rel:
-        return _NO_PRICE_ROW_LINE
+        return _GUARD_DISCARD_LINE
     figs = [(_fig_of(str(r.get("title") or "") + " " + str(r.get("snippet") or "")),
              _host_of(r)) for r in rel[:5]]
     figs = [f for f in figs if f[0] > 0]
@@ -28472,7 +28489,7 @@ def _answer_net(msg, ans, results=None, n_sources: int = 0):
         if a and _UNSOURCED_RANGE.search(a) and not _sourced_figures(results):
             logging.getLogger("omega.webchat").warning(
                 "unsourced range claim refused %s", _evt("price_unsourced", "WC019"))
-            a = _PRICE_NO_SOURCE
+            a = _GUARD_DISCARD_LINE
         # 3.5.085 (Main 10:56): the seven overclaim guards - a file, a stored order, a site
         # opened, a job or code change, a memory, and the studios - used to run in the chat
         # route only. They run here now, so no door can promise an artifact it did not make.
@@ -41086,8 +41103,25 @@ async def _webchat_route_inner(request: Request):
                     "unsourced price replaced at the exit %s",
                     _evt("unsourced_price", "WC037"))
                 _note_replace(resp, "price_exit")
-                resp["answer"] = (_NO_PRICE_ROW_LINE if _price_word(_own_msg)
-                                  else _NO_SOURCE_LINE)
+                # 3.5.629: an answer was produced and a guard threw it away - that is the
+                # alarm sentence, logged so it can be counted, not the outage sentence.
+                _map_failed = False
+                try:
+                    _map_failed = bool((_TURN.get() or {}).get("map_failed"))
+                except Exception:  # noqa: BLE001 - an unreadable flag is not an outage
+                    _map_failed = False
+                if _map_failed:
+                    resp["answer"] = _SRC_UNREACHABLE_LINE
+                    logging.getLogger("omega.webchat").warning(
+                        "price answer refused after an unreachable source %s",
+                        _evt("src_unreachable", "WC052"))
+                elif _price_word(_own_msg):
+                    resp["answer"] = _GUARD_DISCARD_LINE
+                    logging.getLogger("omega.webchat").warning(
+                        "guard discarded a price answer at the exit %s",
+                        _evt("guard_discard", "WC051"))
+                else:
+                    resp["answer"] = _NO_SOURCE_LINE
         except Exception:  # noqa: BLE001 - a guard never fails a reply
             _guard_err("webchat:price_exit")
         # w3-02: a dead end is a sentence, not a constant. Every guard in this pass may end a

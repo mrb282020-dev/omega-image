@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 20 December 2026 — 3.5.629
+
+Base: baeba42 (3.5.628). Files: `app/omega/api.py`, `Dockerfile`, this file.
+
+**Three facts, three sentences.** One string used to mean "we could not reach the page", "we found
+the answer and threw it away", and "that is not in our list", so a customer could not tell an outage
+from a guard eating a correct answer - and neither could the style trainer, which scored a guard
+swallow as an outage this morning. Approved wording, three constants:
+
+- `_SRC_UNREACHABLE_LINE`: «مش قادر أوصل للمصدر دلوقتي، فمش هخمّن رقم. جرّب تسألني بعد شوية.» Used by
+  the exit guard when the map recorded a failed fetch on the turn (`map_failed`).
+- `_GUARD_DISCARD_LINE`: «لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن.» Used where an answer was
+  produced and discarded - `_price_guard`, `_answer_net`, and the exit guard's price branch - and
+  logged as `guard_discard` so it can be counted. It is an alarm, not an answer.
+- `_PRICE_UNKNOWN` unchanged: «مش معايا أسعار الخدمات دي من قايمة الشغل. قولي محتاج إيه بالظبط؟»
+
+Reach gate, tree /tmp/t629: five distinct strings; each of the three emitters carries its own
+constant read from the source; the discard is logged distinctly; and a raised map fetch sets the
+outage flag on the turn. Six of six. Twelve gates GREEN, `ci_guard` PASSED after the first attempt
+failed on one new swallowed exception in the flag write - the baseline is a ratchet and the swallow
+came out.
+
+---
+
 ## 20 December 2026 — 3.5.628
 
 Base: 14e5d92 (3.5.627). Files: `app/omega/api.py`, `Dockerfile`, this file.

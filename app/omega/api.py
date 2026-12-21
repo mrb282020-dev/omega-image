@@ -8679,6 +8679,9 @@ def _inflight_paths(limit: int = 3):
         return [], 0
 
 
+_TASK_LOCAL = threading.local()  # 3.5.656: which loop marked, per thread, not per process
+
+
 def _task_mark(name: str) -> None:
     """Say which background loop is running, so an idle-process block can name its task.
 
@@ -8687,8 +8690,11 @@ def _task_mark(name: str) -> None:
     what turns twelve anonymous stalls into one suspect.
     """
     try:
-        _CUR_ROUTE["task"] = str(name or "")[:40]
-        _CUR_ROUTE["since"] = _time.time()
+        # 3.5.656 (Main 21 Dec 04:38): the mark was a process global, so whichever loop marked
+        # last owned every block after it - `legs_probe` labelled blocks for six hours. A
+        # thread-local names the loop that is actually running on THIS thread.
+        _TASK_LOCAL.name = str(name or "")[:40]
+        _TASK_LOCAL.since = _time.time()
     except Exception as exc:  # noqa: BLE001 - a label never costs a loop
         logging.getLogger("omega.loop").info("task mark skipped %r", exc)
 
@@ -8703,10 +8709,13 @@ _TASK_MARK_FRESH_MS = 5000
 def _task_name_now(width: int = 40) -> str:
     """The marked task while its mark is fresh, and an empty string once it has gone stale."""
     try:
-        _age = (_time.time() - float(_CUR_ROUTE.get("since") or 0.0)) * 1000.0
+        _name = str(getattr(_TASK_LOCAL, "name", "") or "")
+        if not _name:
+            return ""
+        _age = (_time.time() - float(getattr(_TASK_LOCAL, "since", 0.0) or 0.0)) * 1000.0
         if _age > _TASK_MARK_FRESH_MS:
             return ""
-        return str(_CUR_ROUTE.get("task") or "")[:width]
+        return _name[:width]
     except Exception:  # noqa: BLE001 - a label never costs a block record
         return ""
 
@@ -8722,9 +8731,9 @@ def _task_wrap(name: str, fn):
             # the next block. The freshness gate covers the loops that never return. Two dict
             # assignments cannot raise, so this needs no handler - and the CI ratchet counts
             # every silent one, which is the rule that keeps them from accumulating.
-            if str(_CUR_ROUTE.get("task") or "") == str(name or "")[:40]:
-                _CUR_ROUTE["task"] = ""
-                _CUR_ROUTE["since"] = _time.time()
+            if str(getattr(_TASK_LOCAL, "name", "") or "") == str(name or "")[:40]:
+                _TASK_LOCAL.name = ""
+                _TASK_LOCAL.since = _time.time()
     return _run
 
 

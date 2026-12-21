@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.689"
+VERSION = "3.5.690"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -4201,7 +4201,36 @@ def _model_refuse_line() -> str:
 # 3.4.202: the answer path hands the model call to a worker thread, and a context variable
 # set in the request does not follow it there, so every charge landed on "anon". The chat
 # handler now names the identity here for the length of the turn.
-_QUOTA_NOW = {"cid": ""}
+# 3.5.690 (Main 22:52, item 4): this was one module dict, so two turns in flight at the same
+# time charged each other - a signed-in client's model call could be written under another
+# client's id, and their page then read 0 used while the cap counted elsewhere. A ContextVar is
+# per turn, and _in_exec already copies the context into its worker, so the identity follows the
+# turn into the thread instead of the process.
+class _QuotaNow:
+    """Per-turn quota identity: reads and writes behave like the dict it replaces."""
+
+    __slots__ = ("_v",)
+
+    def __init__(self):
+        self._v = _ctxvars.ContextVar("omega_quota_cid", default="")
+
+    def get(self, key="cid", default=""):
+        return self._v.get() if str(key) == "cid" else default
+
+    def __getitem__(self, key):
+        if str(key) != "cid":
+            raise KeyError(key)
+        return self._v.get()
+
+    def __setitem__(self, key, value):
+        if str(key) == "cid":
+            self._v.set(str(value or "")[:120])
+
+    def __contains__(self, key):
+        return str(key) == "cid" and bool(self._v.get())
+
+
+_QUOTA_NOW = _QuotaNow()
 
 
 def _quota_set(cid) -> None:

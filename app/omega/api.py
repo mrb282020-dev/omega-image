@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.658"
+VERSION = "3.5.659"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -5701,6 +5701,53 @@ One request per second, at most 30 requests per scan, and any address inside our
 or a cloud metadata endpoint is refused before a single packet goes out.
 """
 import http.client
+
+# 3.5.659 (Main 10:06 and 10:27): the connect, not the request. Four connects of 2872-2923ms
+# appeared on /api/webchat on 656/657/658 and each was followed by a 3.6-7.9s block; a healthy
+# connect is 20-100ms, so those are burned timeouts and one host is doing it. This records host
+# and connect time for EVERY urlopen in the tree, without touching any of the 91 call sites.
+# Success and failure are kept apart on purpose: a host that is slow and works is a different
+# defect from a host that is slow and fails, and only the second one belongs out of the chain.
+_CONN_DIAG = {"n": 0, "fail": 0, "ring": []}
+_CONN_DIAG_LOCK = threading.Lock()
+_ORIG_CONNECT = http.client.HTTPConnection.connect
+
+
+def _timed_connect(self, *a, **k):
+    _h = str(getattr(self, "host", "") or "")[:80]
+    _t0 = _time.time()
+    _ok = True
+    try:
+        return _ORIG_CONNECT(self, *a, **k)
+    except BaseException:
+        _ok = False
+        raise
+    finally:
+        _ms = round((_time.time() - _t0) * 1000.0, 1)
+        try:
+            with _CONN_DIAG_LOCK:
+                _CONN_DIAG["n"] = int(_CONN_DIAG.get("n") or 0) + 1
+                if not _ok:
+                    _CONN_DIAG["fail"] = int(_CONN_DIAG.get("fail") or 0) + 1
+                _ring = list(_CONN_DIAG.get("ring") or [])
+                _ring.append({"host": _h, "ms": _ms, "ok": _ok, "at": int(_time.time())})
+                _CONN_DIAG["ring"] = _ring[-60:]
+        except Exception as _cde:  # noqa: BLE001 - a reading never costs a request
+            logging.getLogger("omega.loop").debug("conn timing skipped %r", _cde)
+
+
+http.client.HTTPConnection.connect = _timed_connect
+_TURNS_DONE = {"n": 0}
+
+
+def _conn_slow_public() -> list:
+    """The slowest connects since boot, host and milliseconds only."""
+    try:
+        _r = list(_CONN_DIAG.get("ring") or [])
+        _r.sort(key=lambda e: float(e.get("ms") or 0.0), reverse=True)
+        return _r[:10]
+    except Exception:  # noqa: BLE001
+        return []
 import ipaddress
 import json
 import re
@@ -8993,6 +9040,8 @@ async def _loop_lag_watch() -> None:
                               "n_flight": int(_n_flight),
                               "route": _route_now,
                               "paths": _paths,
+                              "thread": str(threading.current_thread().name)[:40],
+                              "is_loop": bool(threading.current_thread() is threading.main_thread()),
                               "age_ms": _in_app, "at": int(_time.time())})
                 # 3.5.597 (Main 17:35): `in_app_ms` was removed from the ring. It carried the
                 # same number as age_ms under a name that claimed to be a different measurement -
@@ -9017,7 +9066,13 @@ async def _loop_lag_watch() -> None:
                              "n_flight": int(_n_flight), "route": _route_now,
                              "paths": _paths[:4], "task": _task_name_now(24),
                              "stage": str(_BUSY_LOG.get("stage") or "")[:40],
-                             "park": str(_park.get("sig") or "")[:60]})
+                             "park": str(_park.get("sig") or "")[:60],
+                             # 3.5.659 (Main 10:27): the record never said WHICH thread was
+                             # blocked, so a worker-thread park and a loop park read the same and
+                             # the same contradiction came back twice. The name and the is-loop
+                             # flag settle it at the moment of the block, not afterwards.
+                             "thread": str(threading.current_thread().name)[:40],
+                             "is_loop": bool(threading.current_thread() is threading.main_thread())})
                 _LOOP_LAG["blocks"] = _all[-24:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
@@ -9254,6 +9309,17 @@ def health(request: Request):
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              # 3.5.656: the last 24 blocks in order, not the eight largest.
                              "blocks_recent": list(_LOOP_LAG.get("blocks") or []),
+                             # 3.5.659 (Main 10:36): blocks per 100 turns is a ratio, and the
+                             # denominator has to come from inside the process - the outside
+                             # monitor's turn count was 41% on 656 and 100% on 658, so two builds
+                             # could not be compared at all. A plain process counter, no identity.
+                             "turns_done": int(_TURNS_DONE.get("n") or 0),
+                             # 3.5.659 (Main 10:06): every HTTPS connect this process made, with
+                             # the host and the connect time alone. A ~3000ms entry is a burned
+                             # timeout, and the host that repeats it is the one to remove.
+                             "conn_n": int(_CONN_DIAG.get("n") or 0),
+                             "conn_fail": int(_CONN_DIAG.get("fail") or 0),
+                             "conn_slow": _conn_slow_public(),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              # 3.5.656: the turn's slowest statement and whether the connection
@@ -40593,6 +40659,12 @@ async def webchat(request: Request):
         except Exception as _tse:  # noqa: BLE001 - a lost write never breaks the reply
             logging.getLogger("omega.mem").warning("turn save off loop failed %r", _tse)
         _stage("save_done")
+        # 3.5.659: one completed turn, counted where the turn ends, so the ratio's denominator
+        # is measured and not estimated.
+        try:
+            _TURNS_DONE["n"] = int(_TURNS_DONE.get("n") or 0) + 1
+        except Exception as _tde:  # noqa: BLE001 - a counter never costs a reply
+            logging.getLogger("omega.loop").debug("turn count skipped %r", _tde)
         _stage_flush()
 
 

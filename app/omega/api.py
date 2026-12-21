@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.704"
+VERSION = "3.5.705"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -7154,6 +7154,8 @@ def _usage_diag_public() -> dict:
                 "read_kind": str(_USAGE_DIAG.get("read_kind") or ""),
                 "read_hash": str(_USAGE_DIAG.get("read_hash") or ""),
                 "turn_hash": str(_USAGE_DIAG.get("turn_hash") or ""),
+                "entry_hash": str(_USAGE_DIAG.get("entry_hash") or ""),
+                "entry_kind": str(_USAGE_DIAG.get("entry_kind") or ""),
                 "tls_hash": str(_USAGE_DIAG.get("tls_hash") or ""),
                 "last_hash": str(_USAGE_DIAG.get("last_hash") or ""),
                 "at": int(_USAGE_DIAG.get("at") or 0)}
@@ -41260,6 +41262,14 @@ async def _webchat_route_inner(request: Request):
         # message, so the id this turn is written under is the id the cookie carries back.
         _sub0, _sid0 = await _in_exec(_mem_ident, request, _body0)
         request.scope["omega_sub"] = str(_sub0 or "")[:80]
+        # 3.5.705 (Main 00:02): the counter showed a turn whose identity resolved to nothing
+        # while the account page read the same session fine. This says which half fails.
+        try:
+            _USAGE_DIAG["entry_hash"] = hashlib.sha256(str(_sub0 or "").encode("utf-8")).hexdigest()[:8]
+            _USAGE_DIAG["entry_kind"] = ("empty" if not _sub0 else
+                                         ("visitor" if str(_sub0).startswith("v:") else "client"))
+        except Exception as _ee:  # noqa: BLE001 - a label never costs a turn
+            logging.getLogger("omega.model").debug("entry label failed %r", _ee)
         request.scope["omega_sid"] = str(_sid0 or "")[:120]
         _STORE_DIAG["me_sub"] = str(_sub0 or "")[:80]
         _STORE_DIAG["sid"] = str(_sid0 or "")[:120]

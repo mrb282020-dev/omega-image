@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.679"
+VERSION = "3.5.680"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41264,7 +41264,14 @@ async def _webchat_route_inner(request: Request):
                     # 3.4.503 (Main 21:34): the last words check, on every path that can
                     # reach the page - no promise to look something up later, no price
                     # opening a how-to answer.
-                    _a = await _in_exec(_content_guard, str(_turn.get("msg") or ""), _a)  # 3.5.667 (Main 15:56): the guard makes blocking model calls; it ran on the loop
+                    if isinstance(resp, dict) and resp.get("pay_final"):
+                        # 3.5.680 (Main 21:59): this guard is a model rewrite. Running it on
+                        # the owner's money sentence is what turned «السعر لسه ما اتفقناش عليه»
+                        # into a hotline number (16421 / 19190) at 22:04 - a generated answer
+                        # to a question nobody asked. The sentence is final; it is not edited.
+                        _a = str(resp.get("answer") or "")
+                    else:
+                        _a = await _in_exec(_content_guard, str(_turn.get("msg") or ""), _a)  # 3.5.667 (Main 15:56): the guard makes blocking model calls; it ran on the loop
                     _a = _strip_plumbing(_a)
                     _a = _strip_search_offer(_a)
                     if _a and _HANDOFF_RE.search(_a) and not _handoff_ok(_turn.get("msg") or "", _a):
@@ -41971,15 +41978,19 @@ async def _webchat_route_inner(request: Request):
             resp["seconds"] = round(_time.time() - _t0, 2)
     except Exception:  # noqa: BLE001 - timing never fails a reply
         pass
-    _pay_trace("final_return", _turn.get("msg") if isinstance(_turn, dict) else None,
-               (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.678: outside the handler
     try:
         if isinstance(resp, dict):
-            # 3.5.679 (Main 21:59): an internal marker never reaches the customer's JSON.
-            resp.pop("pay_final", None)
-            resp.pop("pay_route", None)
-    except Exception as _pe2:  # noqa: BLE001 - a tidy-up never costs a reply
-        logging.getLogger("omega.core").debug("pay flag strip skipped %r", _pe2)
+            # 3.5.680 (Main 21:59): the money sentence leaves byte for byte, and no internal
+            # marker reaches the customer's JSON.
+            if resp.get("pay_final") and resp.get("pay_answer"):
+                resp["answer"] = resp.pop("pay_answer")
+                resp["sources"] = []
+            for _k in ("pay_final", "pay_answer", "pay_route"):
+                resp.pop(_k, None)
+    except Exception as _pe3:  # noqa: BLE001 - a tidy-up never costs a reply
+        logging.getLogger("omega.core").debug("pay flag strip skipped %r", _pe3)
+    _pay_trace("final_return", _turn.get("msg") if isinstance(_turn, dict) else None,
+               (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.678: outside the handler
     return resp
 
 
@@ -44312,7 +44323,8 @@ async def _webchat_impl_inner(request: Request):
                     _tnm["pay_route"] = True
             except Exception as _pe:  # noqa: BLE001 - a mark never costs a reply
                 logging.getLogger("omega.core").debug("pay route mark skipped %r", _pe)
-            return {"answer": _pra, "sources": [], "seconds": 0, "pay_final": True}
+            return {"answer": _pra, "sources": [], "seconds": 0, "pay_final": True,
+                    "pay_answer": _pra}  # 3.5.680: the sentence itself rides along
     # 3.4.411 (Main 13:20): a request to upgrade is its own intent, answered here. A plan is a
     # product Omar sells: it is never a service price, never a discount, never "free" to
     # someone trying to pay, and it never reaches the price table, the store or the model.

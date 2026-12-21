@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.700"
+VERSION = "3.5.701"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1552,7 +1552,11 @@ async def _security_middleware(request: Request, call_next):
         _ms = {}
     if _ms:
         try:
-            _owed = _mfa_required(_ms)
+            # 3.5.701 (Main 23:45): this ran a store read on the event loop for the first request
+            # of every signed-in client after a cache expiry, and the twelve-frame stack named it:
+            # _security_middleware -> _mfa_required -> _mfa_enabled -> _mfa_store -> init ->
+            # _neon_sql -> getresponse. Off the loop, same answer, same refusal on doubt.
+            _owed = await _in_exec(_mfa_required, _ms)
         except Exception:  # noqa: BLE001 - unknown refuses rather than opens
             _guard_err("middleware:mfa_gate")
             _owed = True
@@ -8694,6 +8698,7 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_task_wrap("auth_store_warm", _auth_store_warm), daemon=True).start()
         threading.Thread(target=_task_wrap("visits_warm", _visits_ready_warm), daemon=True).start()
         threading.Thread(target=_task_wrap("roles_warm", _roles_store_warm), daemon=True).start()
+        threading.Thread(target=_task_wrap("mfa_warm", _mfa_store_warm), daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
         from . import providers as _pv_or_loop
@@ -12570,6 +12575,15 @@ def _visit_tick(request) -> None:
                   [day, str(vid)[:64], bucket])
     except Exception:  # noqa: BLE001 - a visit that cannot be counted never reaches the page
         pass
+
+
+def _mfa_store_warm() -> None:
+    """Open the second-factor store at boot, so the first request does not."""
+    try:
+        _mfa_store()
+        logging.getLogger("omega.auth").info("mfa store warmed at boot")
+    except Exception as _me:  # noqa: BLE001 - a failed warm is a slower first request
+        logging.getLogger("omega.auth").warning("mfa store warm failed: %r", _me)
 
 
 def _roles_store_warm() -> None:

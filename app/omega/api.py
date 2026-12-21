@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.699"
+VERSION = "3.5.700"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8693,6 +8693,7 @@ def _jobs_on_startup() -> None:
         # instead, before any client arrives.
         threading.Thread(target=_task_wrap("auth_store_warm", _auth_store_warm), daemon=True).start()
         threading.Thread(target=_task_wrap("visits_warm", _visits_ready_warm), daemon=True).start()
+        threading.Thread(target=_task_wrap("roles_warm", _roles_store_warm), daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
         from . import providers as _pv_or_loop
@@ -12569,6 +12570,15 @@ def _visit_tick(request) -> None:
                   [day, str(vid)[:64], bucket])
     except Exception:  # noqa: BLE001 - a visit that cannot be counted never reaches the page
         pass
+
+
+def _roles_store_warm() -> None:
+    """Open the roles/audit store at boot: the first sign-in used to pay for it on the loop."""
+    try:
+        _roles_store()
+        logging.getLogger("omega.auth").info("roles store warmed at boot")
+    except Exception as _re:  # noqa: BLE001 - a failed warm is a slower first sign-in
+        logging.getLogger("omega.auth").warning("roles store warm failed: %r", _re)
 
 
 def _visits_ready_warm() -> None:
@@ -65286,7 +65296,7 @@ async def auth_signup(request: Request):
     # 3.5.009 (Main 05:41): verification is not on the critical path, so the account stands
     # whether or not a mail went out, and the person signs in now instead of waiting for a
     # link that may never come. No session cookie: they asked for an account, not a session.
-    _audit("signup", request, {"sub": str(row["id"]), "email": email},
+    await _in_exec(_audit, "signup", request, {"sub": str(row["id"]), "email": email},
            subject=str(row["id"])[:12])
     logging.getLogger("omega.auth").info(
         "signup ok id=%s email=%s verify=not_required mail=%s",
@@ -65365,8 +65375,12 @@ async def auth_login(request: Request):
     _dest = "/" if _next_ok else "/verify-pending"
     if _next_ok and _nx:
         _dest = _nx[:200]
-    _audit("signin.email", request, {"sub": str(row["id"]), "email": row.get("email")},
-           subject=str(row["id"])[:12])
+    # 3.5.700 (Main 23:45): the audit write opened the roles store on the event loop, and the
+    # twelve-frame stack named it exactly: auth_login -> _audit -> _roles_store -> init ->
+    # _neon_sql -> getresponse, 1.14s of the loop per sign-in.
+    await _in_exec(_audit, "signin.email", request,
+                   {"sub": str(row["id"]), "email": row.get("email")},
+                   subject=str(row["id"])[:12])
     resp = _auth_json({"ok": True, "email_verified": bool(row.get("email_verified")),
                        "next": _dest})
     return _auth_session_cookie(resp, _auth_email_session(row), request)

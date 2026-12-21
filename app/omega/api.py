@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.670"
+VERSION = "3.5.671"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8539,7 +8539,10 @@ def _legtest_once() -> None:
         qs = ["سعر ايفون 15 في مصر", "صيدلية مفتوحة في اسكندرية"]
         legs = [
             ("bing_rss", lambda q: "https://www.bing.com/search?q=%s&format=rss" % urllib.parse.quote(q)),
-            ("mojeek_rss", lambda q: "https://www.mojeek.com/search?q=%s&fmt=rss" % urllib.parse.quote(q)),
+            # 3.5.671 (Main 18:43): mojeek is out of the leg test. It answers 403 to a plain
+            # request and timed out after 12.1s on the worker, twice, for no result. It is not in
+            # the answering chain (only this test and the manual leg endpoint use it), so the cost
+            # was the test itself; removing it keeps the test honest about what works.
             ("yahoo_html", lambda q: "https://search.yahoo.com/search?p=%s" % urllib.parse.quote(q)),
             ("startpage_html", lambda q: "https://www.startpage.com/sp/search?query=%s" % urllib.parse.quote(q)),
         ]

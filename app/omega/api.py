@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.693"
+VERSION = "3.5.694"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -18053,7 +18053,7 @@ def account_page(request: Request):
 
 
 @app.get("/api/account")
-def api_account(request: Request):
+async def api_account(request: Request):
     """3.4.371 (Main 06:27): what the account page needs, and nothing else.
 
     Signed out: 401 {"error":"login_required"}. Signed in: {"google": bool, "email": str|null}.
@@ -18086,8 +18086,12 @@ def api_account(request: Request):
     _used = 0
     try:
         _day = _cairo_now().date().isoformat()
-        _r = _neon_sql("SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
-                       "WHERE day=$1::date AND client_id=$2", [_day, sub])
+        # 3.5.694 (Main 23:23): this was a synchronous store call inside the handler, so a
+        # signed-in client reading their own page froze the event loop for the length of a
+        # network round trip - the read:1116 family, on the page every customer opens first.
+        _r = await _in_exec(_neon_sql,
+                            "SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
+                            "WHERE day=$1::date AND client_id=$2", [_day, sub])
         _calls = int(((_r or {}).get("rows") or [{}])[0].get("n") or 0)
         _used = int(round(_calls / float(CALLS_PER_MESSAGE)))
     except Exception:  # noqa: BLE001 - an unreadable counter is "0 used", never a 500
@@ -65171,17 +65175,19 @@ async def auth_signup(request: Request):
         return _auth_too_many("signup_ip")
     try:
         store = _auth_store()
-        if store.user_by_email(email):
+        # 3.5.694 (Main 23:23): the auth handlers are async and called the store directly, so a
+        # sign-up or a sign-in blocked the loop for a network round trip (1.813s measured).
+        if await _in_exec(store.user_by_email, email):
             return _auth_json({"ok": False, "error": "email_taken"}, 409)
         row = {"id": "em_" + secrets.token_hex(16), "email": email, "email_lc": email,
                "pass_hash": await _in_exec(_auth_hash_password, pw), "google_sub": None, "name": "",  # 3.5.669
                "email_verified": False, "pv": 1}
         try:
-            store.create_user(row)
+            await _in_exec(store.create_user, row)
         except _AuthDup:
             return _auth_json({"ok": False, "error": "email_taken"}, 409)
         raw, digest = _auth_token_new()
-        store.token_issue("verify", row["id"], digest, _AUTH_VERIFY_TTL)
+        await _in_exec(store.token_issue, "verify", row["id"], digest, _AUTH_VERIFY_TTL)
     except _AuthUnavailable:
         return _auth_json({"ok": False, "error": "auth_unavailable"}, 503)
     except Exception:  # noqa: BLE001
@@ -65196,7 +65202,7 @@ async def auth_signup(request: Request):
             # which kind of no it was so the person retries instead of watching a page that
             # will never send anything.
             try:
-                store.delete_user(str(row["id"]))
+                await _in_exec(store.delete_user, str(row["id"]))
             except Exception:  # noqa: BLE001 - a rollback that fails is logged, never raised
                 _guard_err("auth_signup_rollback")
             err = str(sent.get("error") or "")
@@ -65255,7 +65261,8 @@ async def auth_login(request: Request):
         # window whatever address the next attempt arrives from.
         return _auth_too_many("login_addr")
     try:
-        row = _auth_store().user_by_email(email)
+        _st_l = _auth_store()
+        row = await _in_exec(_st_l.user_by_email, email)
     except _AuthUnavailable:
         return _auth_json({"ok": False, "error": "auth_unavailable"}, 503)
     except Exception:  # noqa: BLE001
@@ -65272,7 +65279,7 @@ async def auth_login(request: Request):
         _auth_throttle("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
     try:
-        _auth_store().touch_login(str(row["id"]))
+        await _in_exec(_auth_store().touch_login, str(row["id"]))
     except Exception:  # noqa: BLE001 - a failed timestamp never blocks a sign-in
         pass
     _AUTH_LIVE_CACHE.pop(str(row["id"]), None)

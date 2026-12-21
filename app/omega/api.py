@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.682"
+VERSION = "3.5.683"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9437,6 +9437,9 @@ def health(request: Request):
                              "conn_on_loop": int(_CONN_DIAG.get("on_loop") or 0),
                              # 3.5.674: the chat path, in order, for the numbers defect.
                              "pay_trace": list(_PAY_TRACE[-40:]),
+                             # 3.5.683 (Main 22:29): every dated statistic we state, with its
+                             # age, so a line past 90 days is visible before a customer sees it.
+                             "stat_facts": _stat_facts_public(),
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),
@@ -15839,9 +15842,12 @@ SERVICE_CATALOG = (
      "line": "الـ CV مجاني على أي خطة.",
      "words": ("سيرة ذاتية", "سيره ذاتيه", "cv", "resume", "السيرة الذاتية", "السيره الذاتيه",
                "السي في", "سي في"), "order": "عايز سيرة ذاتية", "kind": "free"},
-    {"name": "موقع شركة", "price_text": "السعر بيتحدد حسب المشروع.",
-     "line": "سعر موقع الشركة بيتحدد حسب المشروع، ومش ثابت. ابعتلي اللي محتاجه وأنا أرتّبلك "
-     "عرض سعر.",
+    # 3.5.683 (Main 22:29): an entry floor, not a fixed price. The catalogue ran 250-2000 and a
+    # site is the biggest thing on it, so the floor sits just above the top row: a number the
+    # customer can start from, and the details decide the rest.
+    {"name": "موقع شركة", "price_text": "موقع بسيط من 2500 جنيه، والسعر النهائي حسب المشروع.",
+     "line": "موقع بسيط من 2500 جنيه، والسعر النهائي حسب المشروع. ابعتلي اللي محتاجه وأنا "
+     "أرتّبلك عرض سعر.",
      "words": ("موقع شركة", "موقع للشركة", "موقع ويب", "الموقع", "موقع"), "order": "عايز موقع شركة",
      "kind": "quoted"},
     # 3.5.066 (Main 19:08): pulled from sale. 3.5.072 (Main 19:38): the reason changed, so
@@ -15933,8 +15939,8 @@ _CATALOG_LINE_EN = {
     "مراجعة لغوية": "Proofreading is inside the Pro or Business plan; there is no separate price "
                    "for the service.",
     "سيرة ذاتية": "The CV is free on any plan: the Free plan gets 500 messages a day, Pro 1,000.",
-    "موقع شركة": "A company website is quoted per project and the price is not fixed. Send me "
-                 "what you need and I'll put a quote together.",
+    "موقع شركة": "A simple site starts at 2,500 EGP; the final price depends on the project. "
+                 "Send me what you need and I'll put a quote together.",
     "بوت خدمة عملاء": "A customer-service bot for your website is part of the plan: it answers "
                      "your visitors from your catalogue and the questions you wrote, and it does "
                      "not invent an answer. Installation is one line of code on your site. Free "
@@ -16042,6 +16048,72 @@ def _catalog_price_answer(rows, low=""):
 # 250. The catalogue's own line is the answer, and its number is the number the customer sees.
 _ORDER_CUES = ("عايز", "عاوز", "محتاج", "مطلوب", "اطلب", "أطلب")
 _ORDER_WORK_ROWS = frozenset(("ترجمة", "مراجعة لغوية"))
+
+
+# 3.5.683 (Main 22:29): a statistic we state carries its period, its date and its source, and
+# says out loud when it is stale. A figure with no quarter is wrong three months later and
+# nobody notices it went out.
+_STAT_FACTS = {
+    "البطالة": {
+        "line": "نسبة البطالة 6.0% — الربع الثالث ٢٠٢٦، الجهاز المركزي للتعبئة العامة والإحصاء.",
+        "updated": "2026-12-21",
+        "source_title": "الجهاز المركزي للتعبئة العامة والإحصاء",
+        "source_url": "https://capmas.gov.eg/mediaLanding/news/13566",
+        "words": ("البطالة", "بطالة", "unemployment"),
+    },
+}
+_STAT_STALE_DAYS = 90
+
+
+def _stat_fact_age_days(row) -> int:
+    """Days since this line was last checked, or -1 when its date cannot be read."""
+    try:
+        _t = _time.mktime(_time.strptime(str(row.get("updated") or ""), "%Y-%m-%d"))
+        return int(max(0.0, (_time.time() - _t) / 86400.0))
+    except Exception as _ae:  # noqa: BLE001 - an unreadable date is reported, never guessed
+        logging.getLogger("omega.webchat").debug("stat fact age unreadable %r", _ae)
+        return -1
+
+
+def _stat_facts_public():
+    """The dated lines and their age, for /health: a stale figure must be visible from outside."""
+    out = {}
+    try:
+        for _name, _row in _STAT_FACTS.items():
+            _age = _stat_fact_age_days(_row)
+            out[_name] = {"updated": str(_row.get("updated") or ""), "age_days": _age,
+                          "stale": bool(_age < 0 or _age > _STAT_STALE_DAYS),
+                          "source": str(_row.get("source_url") or "")}
+    except Exception as _pe:  # noqa: BLE001 - a diagnostic never fails the endpoint
+        logging.getLogger("omega.webchat").debug("stat facts public failed %r", _pe)
+    return out
+
+
+def _stat_fact_answer(msg):
+    """(answer, sources) for a statistic we hold a dated line for, or None."""
+    try:
+        low = _rel_norm(msg)
+        if not low:
+            return None
+        for _name, _row in _STAT_FACTS.items():
+            if not any(_rel_norm(w) in low for w in (_row.get("words") or ())):
+                continue
+            _age = _stat_fact_age_days(_row)
+            _line = str(_row.get("line") or "")
+            if _age < 0 or _age > _STAT_STALE_DAYS:
+                logging.getLogger("omega.webchat").warning(
+                    "stat line is stale age=%s name=%s", _age, _name)
+                _line = ("الرقم اللي عندي عن %s قديم — آخر تحديث %s، ومش هقوله كأنه حالي. "
+                         "الأحدث على موقع الجهاز المركزي: %s"
+                         % (_name, str(_row.get("updated") or "؟"),
+                            str(_row.get("source_url") or "")))
+            return _line, [{"title": str(_row.get("source_title") or "")[:120],
+                            "url": str(_row.get("source_url") or "")}]
+        return None
+    except Exception as _fe:  # noqa: BLE001 - a statistic line never breaks a turn
+        _guard_err("stat_fact")
+        logging.getLogger("omega.webchat").debug("stat fact failed %r", _fe)
+        return None
 
 
 def _catalog_order_answer(msg):
@@ -44374,6 +44446,13 @@ async def _webchat_impl_inner(request: Request):
                 logging.getLogger("omega.core").debug("pay route mark skipped %r", _pe)
             return {"answer": _pra, "sources": [], "seconds": 0, "pay_final": True,
                     "pay_answer": _pra}  # 3.5.680: the sentence itself rides along
+    # 3.5.683 (Main 22:29): a statistic we hold a dated line for is answered from that line,
+    # with its period and its source card, and never from a model's memory of a figure.
+    if not _ft:
+        _sf = _stat_fact_answer(msg)
+        if _sf:
+            logging.getLogger("omega.webchat").info("stat fact answered len=%d", len(_sf[0]))
+            return {"answer": _sf[0], "sources": _sf[1], "seconds": 0}
     # 3.5.681 (Main 22:17): the price is said in the conversation. An order for a service we
     # sell is answered from the catalogue before the plan branch, the price table and the model.
     if not _ft:
@@ -48693,6 +48772,8 @@ def _is_own_price_sentence(s) -> bool:
     """True for one of the owner's own price sentences: a quote line, or the no-row line."""
     _s = str(s or "")
     return ("بيتحدد حسب المشروع" in _s or "عرض سعر لكل مشروع" in _s
+            # 3.5.683: the website row now carries an entry floor and still quotes the rest.
+            or "السعر النهائي حسب المشروع" in _s
             or _s.strip() in (_NO_ROW_PRICE_LINE, _IMAGE_GEN_LINE))
 
 
@@ -48719,7 +48800,8 @@ def _is_project_quote_answer(msg, ans) -> bool:
             return False
         if not any(w in _m for w in _PROJECT_PRICE_Q):
             return False
-        return "عرض سعر لكل مشروع" in _a or "بيتحدد حسب المشروع" in _a
+        return ("عرض سعر لكل مشروع" in _a or "بيتحدد حسب المشروع" in _a
+                or "السعر النهائي حسب المشروع" in _a)
     except Exception:  # noqa: BLE001 - a guard never fails a reply
         return False
 

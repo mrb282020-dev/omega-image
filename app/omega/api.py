@@ -8962,7 +8962,14 @@ async def _loop_lag_watch() -> None:
                 _route_now = (_paths[0] if _n_flight == 1
                               else ("concurrent(%d)" % _n_flight if _n_flight else ""))
                 _LOOP_LAG["last_route"] = _route_now
+                _park = (_LOOP_PARKED.get("ring") or [{}])[-1]
                 _ring.append({"lag": round(_lag, 3),
+                              # 3.5.656: the stage the process last marked, and the frame the
+                              # loop thread was parked in. Both are dict reads at the moment the
+                              # block is recorded; neither adds timing or state.
+                              "stage": str(_BUSY_LOG.get("stage") or "")[:40],
+                              "park": str(_park.get("sig") or "")[:60],
+                              "park_ms": _park.get("ms") or 0,
                               "task": _task_name_now(24),
                               # 3.5.610 (Main 20:25): the count as a number, not only inside a
                               # route string. The seven blocks at 20:13 could not be attributed
@@ -8987,6 +8994,16 @@ async def _loop_lag_watch() -> None:
                 # the worst case; evicting it by recency throws away the evidence it was built for.
                 _ring.sort(key=lambda _e: float(_e.get("lag") or 0.0), reverse=True)
                 _LOOP_LAG["last8"] = _ring[:8]
+                # 3.5.656 (Main 02:35): last8 keeps the eight LARGEST, so everything under about
+                # 2.8s is invisible - and those are most of the blocks. This ring keeps the last
+                # 24 in the order they happened, with the same fields, so the small ones survive.
+                _all = list(_LOOP_LAG.get("blocks") or [])
+                _all.append({"lag": round(_lag, 3), "at": int(_time.time()),
+                             "n_flight": int(_n_flight), "route": _route_now,
+                             "paths": _paths[:4], "task": _task_name_now(24),
+                             "stage": str(_BUSY_LOG.get("stage") or "")[:40],
+                             "park": str(_park.get("sig") or "")[:60]})
+                _LOOP_LAG["blocks"] = _all[-24:]
                 _marks = list(_LOOP_LAG.get("marks") or [])
                 _marks.append(_time.time())
                 _LOOP_LAG["marks"] = _marks[-200:]
@@ -9220,8 +9237,15 @@ def health(request: Request):
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
+                             # 3.5.656: the last 24 blocks in order, not the eight largest.
+                             "blocks_recent": list(_LOOP_LAG.get("blocks") or []),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
+                             # 3.5.656: the turn's slowest statement and whether the connection
+                             # lock was ever missed - the two readings that separate a slow SELECT
+                             # from a wait that never reached a query.
+                             "store_turn": {"slowest": dict(_STORE_DIAG.get("slowest") or {}),
+                                            "lock_missed": int(_STORE_DIAG.get("lock_missed") or 0)},
                              "store_wait": {
                                  "over250": int(_STORE_DIAG.get("wait_n") or 0),
                                  "max_ms": int(_STORE_DIAG.get("wait_max_ms") or 0),
@@ -37961,6 +37985,36 @@ _NEON_LOCK_WAIT = 2.0
 # already waited most of it is better served by a fast "unknown" than by another full wait.
 _NEON_TOTAL_WAIT = 5.0
 
+_NEON_LOCK_ACQ_WAIT = 2.0  # 3.5.656: the connection lock had no acquire timeout at all
+
+
+def _neon_lock_take(where: str) -> bool:
+    """3.5.656: take the connection lock with a ceiling, and record the wait.
+
+    `_NEON_LOCK` guarded the connection cache with a plain blocking acquire, so a thread whose
+    connect or TLS handshake hung held every other store call in the process with no ceiling
+    and no record. The wait is now bounded and counted in the same ring as the cycle wait, so
+    "the store was idle" can no longer be said while callers were queued here.
+    """
+    _t0 = _time.time()
+    _got = _NEON_LOCK.acquire(timeout=_NEON_LOCK_ACQ_WAIT)
+    try:
+        _wms = int((_time.time() - _t0) * 1000.0)
+        if _wms >= 250 or not _got:
+            _wr = list(_STORE_DIAG.get("wait_who") or [])
+            _wr.append({"who": ("lock:" + str(where or "?"))[:80], "ms": _wms,
+                        "at": int(_time.time())})
+            _STORE_DIAG["wait_who"] = _wr[-8:]
+            _STORE_DIAG["wait_n"] = int(_STORE_DIAG.get("wait_n") or 0) + 1
+            _STORE_DIAG["wait_max_ms"] = max(int(_STORE_DIAG.get("wait_max_ms") or 0), _wms)
+            if not _got:
+                _STORE_DIAG["lock_missed"] = int(_STORE_DIAG.get("lock_missed") or 0) + 1
+    except Exception:  # noqa: BLE001 - the wait is a reading, the lock is the work
+        pass
+    return bool(_got)
+
+
+
 
 class _StoreBusy(RuntimeError):
     """The cycle lock was not free inside _NEON_LOCK_WAIT seconds.
@@ -37982,7 +38036,9 @@ def _neon_conn(host):
     lock, rebuilt only when a call actually fails.
     """
     import http.client as _httpc
-    with _NEON_LOCK:
+    if not _neon_lock_take("_neon_conn"):
+        raise _StoreBusy("connection lock held longer than %.1fs" % _NEON_LOCK_ACQ_WAIT)
+    try:
         if _NEON_CONN.get("host") != host or _NEON_CONN.get("conn") is None:
             _old = _NEON_CONN.get("conn")
             if _old is not None:
@@ -37998,11 +38054,18 @@ def _neon_conn(host):
             # response; one means the socket is reused and the remaining cost is distance.
             _NEON_CONN["built"] = int(_NEON_CONN.get("built") or 0) + 1
         return _NEON_CONN["conn"]
+    finally:
+        try:
+            _NEON_LOCK.release()
+        except Exception:  # noqa: BLE001 - releasing a lock we hold cannot fail loudly
+            pass
 
 
 def _neon_drop(host, conn):
     """Forget a connection that failed, so the next statement opens a fresh one."""
-    with _NEON_LOCK:
+    if not _neon_lock_take("_neon_drop"):
+        return  # 3.5.656: dropping is best effort; waiting forever to drop is not
+    try:
         if _NEON_CONN.get("conn") is conn:
             try:
                 conn.close()
@@ -38011,6 +38074,11 @@ def _neon_drop(host, conn):
                     "store connection drop ignored %s", _evt("neon_drop", "KV002"))
             _NEON_CONN["conn"] = None
             _NEON_CONN["host"] = ""
+    finally:
+        try:
+            _NEON_LOCK.release()
+        except Exception:  # noqa: BLE001 - releasing a lock we hold cannot fail loudly
+            pass
 
 
 # 3.5.338 (Main 11:34): the store keeps its own verdict for the turn, so a broken store
@@ -38023,12 +38091,29 @@ _STORE_DIAG = {"ops": 0, "fails": 0, "last_key": "", "last_err": "", "set_ok": N
 _HIST_CTX = _ctxvars.ContextVar("omega_hist_ctx", default=("", ""))
 
 
+def _store_diag_turn_reset() -> None:
+    """3.5.656 (Main 21 Dec 07:03): a turn resets ITS OWN fields, not the counters that outlive
+    a turn. Until now `_STORE_DIAG.clear()` at the start of every turn also wiped stmts,
+    wait_n, wait_max_ms, wait_who, busy_who and req_blocks - so store_wait read zero during
+    exactly the events it was built to catch, and a reader was told the store was never busy.
+    """
+    try:
+        for _k in ("ops", "fails", "last_key", "last_err", "set_ok", "get_rows",
+                   "hist_key", "hist", "slowest", "lock_missed"):
+            _STORE_DIAG.pop(_k, None)
+        _STORE_DIAG.update({"ops": 0, "fails": 0, "last_key": "", "last_err": "",
+                            "set_ok": None, "get_rows": -1, "hist_key": "", "hist": {},
+                            "slowest": {}, "lock_missed": 0})
+    except Exception:  # noqa: BLE001 - a diagnostic never costs a turn
+        pass
+
+
+
+
 def _sd_begin_turn(request, sess=None):
     """3.5.345: one turn reports one turn, and its identity lives on the request."""
     try:
-        _STORE_DIAG.clear()
-        _STORE_DIAG.update({"ops": 0, "fails": 0, "last_key": "", "last_err": "",
-                            "set_ok": None, "get_rows": -1, "hist_key": "", "hist": {}})
+        _store_diag_turn_reset()  # 3.5.656: per-turn fields only; the counters survive
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -38139,6 +38224,12 @@ def _store_time(kind, ms, ok):
     try:
         _STORE_DIAG["ms"] = round(float(_STORE_DIAG.get("ms") or 0.0) + float(ms), 1)
         _STORE_DIAG["n"] = int(_STORE_DIAG.get("n") or 0) + 1
+        # 3.5.656 (Main 07:33): the turn's slowest statement, so a 3001 in `pre` can be read
+        # as "a SELECT under it" or "no statement at all, so it was the lock".
+        _cur_slow = _STORE_DIAG.get("slowest") or {}
+        if float(ms or 0) > float(_cur_slow.get("ms") or 0):
+            _STORE_DIAG["slowest"] = {"kind": str(kind or "?")[:16], "ms": int(float(ms or 0)),
+                                      "ok": bool(ok), "at": int(_time.time())}
     except Exception:  # noqa: BLE001 - a counter never costs a statement
         logging.getLogger("omega.mem").info("store timing counter skipped %s", _evt("store_time", "KV003"))
     if ms >= 200.0 or not ok:
@@ -44035,9 +44126,7 @@ async def _webchat_impl_inner(request: Request):
     # 3.5.344: one turn reports one turn. The diagnostic used to carry the previous
     # request's keys, which is why a load key from a readiness probe appeared here.
     try:
-        _STORE_DIAG.clear()
-        _STORE_DIAG.update({"ops": 0, "fails": 0, "last_key": "", "last_err": "",
-                            "set_ok": None, "get_rows": -1, "hist_key": "", "hist": {}})
+        _store_diag_turn_reset()  # 3.5.656: per-turn fields only; the counters survive
     except Exception:  # noqa: BLE001 - a diagnostic never costs an answer
         pass
     # 3.5.336 (Main 11:22): a guest has a conversation too. Without this, both the

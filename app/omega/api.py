@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.701"
+VERSION = "3.5.702"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9552,6 +9552,8 @@ def health(request: Request):
                              # 3.5.693 (Main 23:19): did the cap actually count today? A field
                              # that reads zero here means the limit is not being enforced at all.
                              "usage_writes": _usage_diag_public(),
+                             # 3.5.702: the password hash, timed on its own.
+                             "scrypt": dict(_SCRYPT_DIAG),
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),
@@ -64756,6 +64758,33 @@ def _auth_throttle(kind: str, request, email: str = "", record: bool = True) -> 
         return False
 
 
+# 3.5.702 (Main 23:57): the login takes ~2.4s and the loop is free while it does, so the cost is
+# the password hash itself. This times it, so "it is scrypt" is a reading and not a theory. The
+# cost parameter stays exactly as it is: a faster login bought with a weaker hash is not a fix.
+_SCRYPT_DIAG = {"n": 0, "last_ms": 0, "max_ms": 0, "avg_ms": 0}
+
+
+def _scrypt_note(ms: float) -> None:
+    try:
+        _SCRYPT_DIAG["n"] = int(_SCRYPT_DIAG.get("n") or 0) + 1
+        _SCRYPT_DIAG["last_ms"] = round(float(ms), 1)
+        _SCRYPT_DIAG["max_ms"] = round(max(float(_SCRYPT_DIAG.get("max_ms") or 0.0), float(ms)), 1)
+        _prev = float(_SCRYPT_DIAG.get("avg_ms") or 0.0)
+        _n = int(_SCRYPT_DIAG["n"])
+        _SCRYPT_DIAG["avg_ms"] = round((_prev * (_n - 1) + float(ms)) / float(_n), 1)
+    except Exception as _se:  # noqa: BLE001 - a counter never costs a login
+        logging.getLogger("omega.auth").debug("scrypt note failed %r", _se)
+
+
+async def _scrypt_run(fn, *args):
+    """Run a password hash off the loop, and record how long the hash itself took."""
+    _t0 = _time.time()
+    try:
+        return await _in_exec(fn, *args)
+    finally:
+        _scrypt_note((_time.time() - _t0) * 1000.0)
+
+
 async def _auth_throttle_a(kind: str, request, email: str = "", record: bool = True) -> bool:
     """3.5.697 (Main 23:34): the throttle counter is a store round trip, and it ran on the event
     loop - three of them per sign-in, which is where read:1116 came from on /api/auth/login.
@@ -65355,11 +65384,11 @@ async def auth_login(request: Request):
         return _auth_json({"ok": False, "error": "auth_unavailable"}, 503)
     stored = str((row or {}).get("pass_hash") or "")
     if not stored:
-        await _in_exec(_auth_dummy_verify, pw)  # 3.5.669: the same work as a real verify, still off the loop
+        await _scrypt_run(_auth_dummy_verify, pw)  # 3.5.669: the same work as a real verify, still off the loop
         await _auth_throttle_a("login_email", request, email)
         await _auth_throttle_a("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
-    if not await _in_exec(_auth_verify_password, pw, stored):  # 3.5.669
+    if not await _scrypt_run(_auth_verify_password, pw, stored):  # 3.5.669, timed in 3.5.702
         await _auth_throttle_a("login_email", request, email)
         await _auth_throttle_a("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)

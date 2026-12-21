@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.691"
+VERSION = "3.5.692"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -18011,12 +18011,16 @@ def api_account(request: Request):
     if not user:
         return JSONResponse({"error": "login_required"}, status_code=401,
                             headers={"cache-control": "no-store"})
-    sub = _google_sub(request)
+    # 3.5.692 (Main 22:52, item 4): this read the GOOGLE sub, so a password account with no
+    # Google connection asked the counter for client_id="" and was told 0 used while the cap
+    # charged the session sub. The page now reads the identity the charge writes: the session's.
+    sub = str(user.get("sub") or user.get("email") or "")[:120]
+    gsub = _google_sub(request)
     g = _GOOGLE.get("obj")
     connected, email = False, None
-    if g is not None and sub:
+    if g is not None and gsub:
         try:
-            st = g.status(sub) or {}
+            st = g.status(gsub) or {}
             connected = bool(st.get("connected"))
             email = (str(st.get("email") or "") or None) if connected else None
         except Exception:  # noqa: BLE001 - an unreadable row is "not connected", never a 500

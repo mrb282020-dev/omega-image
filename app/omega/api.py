@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.661"
+VERSION = "3.5.662"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -40736,6 +40736,16 @@ async def webchat(request: Request):
         resp = await _webchat_route_inner(request)
         return resp
     finally:
+        # 3.5.662 (Main 11:29): counted FIRST, before any await. The counter used to sit after
+        # `_turn_save_finally`, so a store write that hung stopped the denominator while the
+        # turn had plainly finished - turns_done read 4 while two turns completed. A counter
+        # whose increment can be skipped is worse than no counter: the ratio built on it looks
+        # confident and is wrong. A turn that failed, was refused or was cut is still a turn the
+        # customer waited for, so it counts here, on every exit.
+        try:
+            _TURNS_DONE["n"] = int(_TURNS_DONE.get("n") or 0) + 1
+        except Exception as _tde:  # noqa: BLE001 - a counter never costs a reply
+            logging.getLogger("omega.loop").debug("turn count skipped %r", _tde)
         _stage("req_out")
         # 3.5.596 (Main 17:15): the turn write is a store round trip and it ran on the loop.
         try:
@@ -40743,12 +40753,6 @@ async def webchat(request: Request):
         except Exception as _tse:  # noqa: BLE001 - a lost write never breaks the reply
             logging.getLogger("omega.mem").warning("turn save off loop failed %r", _tse)
         _stage("save_done")
-        # 3.5.659: one completed turn, counted where the turn ends, so the ratio's denominator
-        # is measured and not estimated.
-        try:
-            _TURNS_DONE["n"] = int(_TURNS_DONE.get("n") or 0) + 1
-        except Exception as _tde:  # noqa: BLE001 - a counter never costs a reply
-            logging.getLogger("omega.loop").debug("turn count skipped %r", _tde)
         _stage_flush()
 
 

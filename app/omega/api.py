@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.668"
+VERSION = "3.5.669"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -18466,7 +18466,7 @@ async def _acct_delete_post(request: Request):
     stored = str((row or {}).get("pass_hash") or "")
     if stored:
         try:
-            good = bool(_auth_verify_password(pw, stored))
+            good = bool(await _in_exec(_auth_verify_password, pw, stored))  # 3.5.669: scrypt off the loop
         except Exception:  # noqa: BLE001
             good = False
     else:
@@ -64555,7 +64555,7 @@ async def auth_signup(request: Request):
         if store.user_by_email(email):
             return _auth_json({"ok": False, "error": "email_taken"}, 409)
         row = {"id": "em_" + secrets.token_hex(16), "email": email, "email_lc": email,
-               "pass_hash": _auth_hash_password(pw), "google_sub": None, "name": "",
+               "pass_hash": await _in_exec(_auth_hash_password, pw), "google_sub": None, "name": "",  # 3.5.669
                "email_verified": False, "pv": 1}
         try:
             store.create_user(row)
@@ -64644,11 +64644,11 @@ async def auth_login(request: Request):
         return _auth_json({"ok": False, "error": "auth_unavailable"}, 503)
     stored = str((row or {}).get("pass_hash") or "")
     if not stored:
-        _auth_dummy_verify(pw)
+        await _in_exec(_auth_dummy_verify, pw)  # 3.5.669: the same work as a real verify, still off the loop
         _auth_throttle("login_email", request, email)
         _auth_throttle("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
-    if not _auth_verify_password(pw, stored):
+    if not await _in_exec(_auth_verify_password, pw, stored):  # 3.5.669
         _auth_throttle("login_email", request, email)
         _auth_throttle("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
@@ -64809,10 +64809,12 @@ async def auth_password_change(request: Request):
         _guard_err("auth_password")
         return _auth_json({"ok": False, "error": "auth_unavailable"}, 503)
     stored = str((row or {}).get("pass_hash") or "")
-    if not row or not stored or not _auth_verify_password(cur_pw, stored):
+    _cur_ok = bool(row and stored and await _in_exec(_auth_verify_password, cur_pw, stored))  # 3.5.669
+    if not _cur_ok:
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
     try:
-        store.set_password(uid, _auth_hash_password(pw), verify=False)
+        _nh = await _in_exec(_auth_hash_password, pw)  # 3.5.669
+        store.set_password(uid, _nh, verify=False)
         store.sess_revoke_all(uid, keep_sid=cur)
         fresh = store.user_by_id(uid) or row
     except _AuthUnavailable:
@@ -64891,7 +64893,8 @@ async def auth_reset(request: Request):
         uid = store.token_consume("reset", _auth_sha(tok))
         if not uid:
             return _auth_json({"ok": False, "error": "bad_token"}, 410)
-        store.set_password(str(uid), _auth_hash_password(pw), verify=True)
+        _nh2 = await _in_exec(_auth_hash_password, pw)  # 3.5.669
+        store.set_password(str(uid), _nh2, verify=True)
         # 3.5.525: a reset ends every session, including any the owner of the inbox cannot see.
         try:
             store.sess_revoke_all(str(uid))

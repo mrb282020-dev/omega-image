@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.662"
+VERSION = "3.5.663"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8882,24 +8882,28 @@ def _loop_park_sample() -> None:
             _ring[-1]["ms"] = round(_ms, 1)
             _ring[-1]["at"] = int(_now)
         else:
+            # 3.5.663 (Main 11:44): walk UP from the read point and keep the chain.
+            # `read:1116` is inside socket.py - it says the process is stopped reading a socket
+            # and says nothing about WHO is reading. Six frames up, as bare tuples turned into
+            # short names, costs a fraction of a millisecond; formatting the whole ASGI stack to
+            # reach the same frame was the expensive way and it is gone.
             _stack = ""
             try:
-                if not _INSTR_ON:
-                    raise _InstrOff()
-                # 3.5.661 (Main 11:02): once every five seconds, not on every park. Five seconds
-                # still catches a two-second block, and the formatting stops being a tax on the
-                # loop that is being measured.
-                if (_now - float(_LOOP_PARKED.get("stack_at") or 0.0)) < 5.0:
-                    raise _InstrOff()
-                _LOOP_PARKED["stack_at"] = _now
-                import traceback as _tb  # noqa: PLC0415
-                # 3.5.658 (Main 09:24): format_stack returns OUTERMOST first, so keeping the
-                # tail threw away the app frames - the only ones that name the caller. Keep the
-                # head, and walk far enough out to get past urllib's own twelve frames.
-                _stack = "".join(_tb.format_stack(_f, limit=40))[:1800]
-            except _InstrOff:
-                _stack = ""
-            except Exception:  # noqa: BLE001 - a missing stack is a missing detail
+                _chain = []
+                _fr = _f
+                _n = 0
+                while _fr is not None and _n < 6:
+                    _co = getattr(_fr, "f_code", None)
+                    if _co is not None:
+                        _fn2 = str(getattr(_co, "co_filename", "") or "")
+                        _fn2 = _fn2.rsplit("/", 1)[-1][:32]
+                        _chain.append("%s:%d:%s" % (_fn2, int(getattr(_fr, "f_lineno", 0)),
+                                                    str(getattr(_co, "co_name", ""))[:32]))
+                    _fr = getattr(_fr, "f_back", None)
+                    _n += 1
+                _stack = " <- ".join(_chain)[:600]
+            except Exception as _fce:  # noqa: BLE001 - a missing chain is a missing detail
+                logging.getLogger("omega.loop").debug("frame chain skipped %r", _fce)
                 _stack = ""
             _ring.append({"sig": _sig, "ms": round(_ms, 1), "at": int(_now), "stack": _stack})
         _LOOP_PARKED["ring"] = _ring[-8:]

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.690"
+VERSION = "3.5.691"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -48164,6 +48164,13 @@ def _content_guard(msg, ans):
                 return _yv
         except Exception:  # noqa: BLE001 - a type check never costs a reply
             _guard_err("content_guard:year")
+        # 3.5.691 (Main 22:59): a free promise on a paid service, and a sales step inside advice.
+        try:
+            _sa = _sale_in_advice_guard(msg, _a)
+            if _sa != _a:
+                _a = _sa
+        except Exception:  # noqa: BLE001 - never costs a reply
+            _guard_err("content_guard:sale")
         _a = _strip_narration(_a)
         # 3.4.506: a disclaimer that implies the answer was checked has no place on a general
         # answer that never touched a source («خد بالك إن المصادر ممكن تكون مش من النهاردة»).
@@ -48790,6 +48797,71 @@ _TYPE_YEAR_REFUSAL = ("السؤال بيسأل عن سنة، واللي عندي
                       "فيه السنة.")
 _TYPE_YEAR_UNSOURCED = ("السؤال بيسأل عن سنة، واللي عندي من غير مصدر. مش هخمّن — محتاج مصدر "
                         "فيه السنة.")
+
+
+# 3.5.691 (Main 22:59 and 23:00): two promises the product must not make in prose.
+# (1) A service that has a price, or sits in a paid plan, is never «مجاني» in any phrasing. The
+# live defect was «الخدمات دي مجانية على أي خطة بتختارها» sitting next to the correct sentence,
+# and a reader takes the first and skips the second.
+# (2) An advice answer does not sell. «اختار خطة من خدماتنا عشان نبدأ» is a sales step wearing
+# a step number, and «ابعتلي عينة من شغلك» is an intake form wearing advice.
+_FREE_WORD = _re.compile(r"(مجاني|مجانى|مجانا|مجانًا|مجانية|مجانيه|ببلاش|\bfree\b)", _re.I)
+_FREE_PROMISE = _re.compile(
+    r"مجان\S*\s+(?:على|مع|فى|في|ضمن)\s+(?:أي|اى|أى|كل)\s+(?:خطة|خطه|باقة|باقه|اشتراك)")
+_ADVICE_Q_WORDS = ("نصيحة", "نصيحه", "تنصحني", "تنصحنى", "أبدأ إزاي", "ابدأ ازاي", "أبدأ ازاي",
+               "ابدأ إزاي", "أفكار", "افكار", "مشروع", "بماذا تنصح")
+_SELL_STEPS = ("اختار خطة", "اختار خطه", "اختار الخطة", "اختار باقه", "اختار باقة",
+              "اشترك", "عشان نبدأ", "عشان نبدا", "من خدماتنا", "خدماتنا", "خطتنا",
+              "ابعتلنا عشان", "ابعتلي عينة", "ابعتلي عينه", "كلمنا عشان")
+_FREE_TRUTH_LINE = "استخدام أوميجا مجاني، والخدمات اللي في قايمة الأسعار بفلوس."
+
+
+def _sale_in_advice_guard(msg, ans):
+    """The answer with a false free promise, or a sales step inside advice, taken out."""
+    try:
+        _a = str(ans or "")
+        if not _a.strip():
+            return ans
+        _low_msg = _rel_norm(msg)
+        _advice = any(_rel_norm(w) in _low_msg for w in _ADVICE_Q_WORDS)
+        _rows = _catalog_hits(_rel_norm(_a))
+        _paid = [r for r in _rows
+                 if str(r.get("kind") or "") != "free"
+                 and not str(r.get("price_text") or "").startswith("مجاني")]
+        _sent = [x for x in _re.split(r"(?<=[.!؟?\n])\s*|\n+", _a) if str(x).strip()]
+        _kept = []
+        _dropped = 0
+        _lines = [str(r.get("line") or "").strip() for r in _rows]
+        for _x in _sent:
+            _bad = False
+            # the catalogue's own line is the truth, even when it says «مجاني جوه أي باكج»
+            if any(_l and _l in _x for _l in _lines):
+                _kept.append(_x)
+                continue
+            if _FREE_PROMISE.search(_x):
+                _bad = True
+            elif _FREE_WORD.search(_x) and _paid and any(
+                    str(r.get("name") or "") in _x for r in _paid):
+                _bad = True
+            elif _advice and any(w in _x for w in _SELL_STEPS):
+                _bad = True
+            if _bad:
+                _dropped += 1
+                continue
+            _kept.append(_x)
+        if not _dropped:
+            return ans
+        out = " ".join(x.strip() for x in _kept).strip()
+        # a numbered step whose text was dropped leaves its number behind
+        out = _re.sub(r"(?:^|\s)\d{1,2}\.\s*(?=\s|$)", " ", out).strip()
+        out = _re.sub(r"\s{2,}", " ", out).strip()
+        logging.getLogger("omega.style").warning(
+            "sale or false free promise dropped from the answer %s dropped=%d advice=%s",
+            _evt("sale_in_advice", "WC031"), _dropped, bool(_advice))
+        return out or _FREE_TRUTH_LINE
+    except Exception:  # noqa: BLE001 - this guard never costs a reply
+        _guard_err("sale_in_advice")
+        return ans
 
 
 def _year_type_guard(msg, ans, sources=None):

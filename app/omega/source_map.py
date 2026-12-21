@@ -44,7 +44,10 @@ KINDS = {
 
 
 BROWSER = os.environ.get("OMEGA_BROWSER_URL") or "https://omega-browser.onrender.com"
-BROWSER_BUDGET_S = float(os.environ.get("OMEGA_BROWSER_BUDGET_S") or 50.0)
+# 3.5.664 (Main 12:37): 50 was the whole turn's patience, and the comment below records one
+# read that took 50.6 seconds. Twelve is enough for an awake instance and short enough that a
+# sleeping one cannot hold a customer.
+BROWSER_BUDGET_S = float(os.environ.get("OMEGA_BROWSER_BUDGET_S") or 12.0)
 
 
 def _browser_read(url, ms=None):
@@ -56,13 +59,20 @@ def _browser_read(url, ms=None):
     """
     ms = float(ms or BROWSER_BUDGET_S)
     t0 = time.time()
+    # 3.5.664 (Main 12:37): the warm-up used to fail and CARRY ON, and `max(6.0, ...)` then
+    # guaranteed six more seconds of read against a service that had just refused. A sleeping
+    # free-tier instance cost 8 + 6 seconds at best and 50 at worst, on the loop thread, in the
+    # answer path. The ping is two seconds and a failed ping RETURNS: an awake instance answers
+    # /health in well under a second, and one that does not is not going to serve a page read.
     try:
         urllib.request.urlopen(urllib.request.Request(BROWSER + "/health",
                                                       headers={"user-agent": "omega-map"}),
-                               timeout=8).read()
-    except Exception:  # noqa: BLE001 - a warm-up that fails is not the read
-        pass
-    left = max(6.0, ms - (time.time() - t0))
+                               timeout=2).read()
+    except Exception as exc:  # noqa: BLE001 - a warm-up that fails ends this leg
+        LOG.info("browser warm-up failed in %dms, not reading: %r",
+                 int((time.time() - t0) * 1000), exc)
+        return 0, ""
+    left = min(max(4.0, ms - (time.time() - t0)), 8.0)
     try:
         u = BROWSER + "/read?" + urllib.parse.urlencode({"url": url})
         with urllib.request.urlopen(urllib.request.Request(u, headers=HDRS), timeout=left) as r:

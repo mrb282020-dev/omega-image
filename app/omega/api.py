@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.669"
+VERSION = "3.5.670"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -5726,6 +5726,28 @@ _CONN_DIAG_LOCK = threading.Lock()
 _ORIG_CONNECT = http.client.HTTPConnection.connect
 
 
+def _conn_caller() -> list:
+    """3.5.670 (Main 15:56): the frames that opened this connection.
+
+    `park` and `route` are readings, not answers - a socket on the loop thread was blamed on
+    `_content_guard` only after a static walk of the whole file, and the login scrypt was found
+    the same way. The name belongs in the record, so the next one is read instead of inferred.
+    Three frames, with the plumbing left out: the caller of urlopen is what a person needs.
+    """
+    out = []
+    try:
+        f = _sys_mod._getframe(2)
+        while f is not None and len(out) < 3:
+            _fn = f.f_code.co_filename.rsplit("/", 1)[-1]
+            if _fn not in ("http.py", "client.py", "socket.py", "connection.py",
+                           "request.py", "response.py", "urllib.py"):
+                out.append("%s:%d %s" % (_fn, f.f_lineno, f.f_code.co_name))
+            f = f.f_back
+    except Exception:  # noqa: BLE001 - a reading never costs a request
+        return []
+    return out
+
+
 def _timed_connect(self, *a, **k):
     _h = str(getattr(self, "host", "") or "")[:80]
     _t0 = _time.time()
@@ -5753,7 +5775,9 @@ def _timed_connect(self, *a, **k):
                 _ring.append({"host": _h, "ms": _ms, "ok": _ok, "at": int(_time.time()),
                               "thread": str(threading.current_thread().name)[:40],
                               "is_loop": bool(threading.current_thread() is threading.main_thread()),
-                              "route": _conn_route()})
+                              "route": _conn_route(),
+                              # 3.5.670: who opened it, not just which route was in flight.
+                              "caller": _conn_caller()})
                 _CONN_DIAG["ring"] = _ring[-120:]
         except Exception as _cde:  # noqa: BLE001 - a reading never costs a request
             logging.getLogger("omega.loop").debug("conn timing skipped %r", _cde)

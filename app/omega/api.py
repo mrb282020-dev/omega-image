@@ -8455,6 +8455,11 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_agents_start, daemon=True).start()
         threading.Thread(target=_task_wrap("legs_probe", _legs_probe_loop), daemon=True).start()
         threading.Thread(target=_legtest_once, daemon=True).start()
+        try:
+            # 3.5.656: this hook runs on the event loop, so this is the loop thread's ident.
+            _LOOP_IDENT["ident"] = int(threading.get_ident())
+        except Exception as _lid:  # noqa: BLE001 - no ident is a missing reading, not a failed boot
+            logging.getLogger("omega.loop").info("loop ident skipped %r", _lid)
         _thread_gap_start()  # 3.5.600: the host-starvation probe, started with the other threads
         threading.Thread(target=_boot_record, daemon=True).start()  # 3.5.601
         threading.Thread(target=_warm_turn, daemon=True).start()  # 3.5.613
@@ -8731,6 +8736,73 @@ def _task_wrap(name: str, fn):
 # decides between "buy more CPU" and "find the blocking call".
 _THREAD_GAP = {"worst_ms": 0.0, "n": 0, "last_ms": 0.0}
 
+# 3.5.656 (Main 21 Dec 07:49): the one fact missing all night is WHERE the loop thread was
+# parked when it stopped running. `thread_gap` proved no other thread held the interpreter,
+# which means the loop thread was waiting - on a lock or a socket - rather than computing.
+# A blocked thread still has frames, and another thread can read them, so this samples the
+# loop thread's innermost frame from the thread that is already sleeping 1ms, and keeps the
+# signatures that persist. The stack is formatted once per new park, never on the loop.
+_LOOP_IDENT = {"ident": 0}
+_LOOP_PARKED = {"sig": "", "since": 0.0, "ring": []}
+_LOOP_IDLE_FRAMES = ("_run_once", "run_forever", "_run", "select", "select_selector")
+
+
+def _loop_park_sample() -> None:
+    """One frame read of the loop thread. Cheap, never raises, never touches the loop."""
+    try:
+        _ident = int(_LOOP_IDENT.get("ident") or 0)
+        if not _ident:
+            return
+        _f = _sys_mod._current_frames().get(_ident)
+        if _f is None:
+            return
+        _code = _f.f_code
+        _fn = str(getattr(_code, "co_filename", "") or "")
+        if "/asyncio/" in _fn or str(_code.co_name) in _LOOP_IDLE_FRAMES:
+            # The loop is idle in its own selector: that is not a park, it is a wait for work.
+            _LOOP_PARKED["sig"] = ""
+            _LOOP_PARKED["since"] = 0.0
+            return
+        _sig = "%s:%d" % (str(_code.co_name), int(_f.f_lineno))
+        _now = _time.time()
+        if _sig != str(_LOOP_PARKED.get("sig") or ""):
+            _LOOP_PARKED["sig"] = _sig
+            _LOOP_PARKED["since"] = _now
+            return
+        _ms = (_now - float(_LOOP_PARKED.get("since") or _now)) * 1000.0
+        if _ms < 500.0:
+            return
+        _ring = list(_LOOP_PARKED.get("ring") or [])
+        if _ring and _ring[-1].get("sig") == _sig:
+            _ring[-1]["ms"] = round(_ms, 1)
+            _ring[-1]["at"] = int(_now)
+        else:
+            _stack = ""
+            try:
+                import traceback as _tb  # noqa: PLC0415
+                _stack = "".join(_tb.format_stack(_f, limit=12))[-1800:]
+            except Exception:  # noqa: BLE001 - a missing stack is a missing detail
+                _stack = ""
+            _ring.append({"sig": _sig, "ms": round(_ms, 1), "at": int(_now), "stack": _stack})
+        _LOOP_PARKED["ring"] = _ring[-8:]
+    except Exception:  # noqa: BLE001 - a sample that raises must never kill the sleeper
+        return
+
+
+def _loop_park_public() -> dict:
+    """The parked signatures, newest last. `sig` is function:line, never a file path."""
+    try:
+        _ring = list(_LOOP_PARKED.get("ring") or [])
+        return {"cur": str(_LOOP_PARKED.get("sig") or ""),
+                "since_ms": round((_time.time() - float(_LOOP_PARKED.get("since") or 0.0)) * 1000.0, 1)
+                if _LOOP_PARKED.get("since") else 0.0,
+                "last8": [{"sig": str(e.get("sig") or ""), "ms": e.get("ms"), "at": e.get("at")}
+                          for e in _ring],
+                "stacks": [str(e.get("stack") or "")[-600:] for e in _ring[-2:]]}
+    except Exception:  # noqa: BLE001 - a reading never costs the health body
+        return {"cur": "", "since_ms": 0.0, "last8": [], "stacks": []}
+
+
 
 def _thread_gap_loop() -> None:
     while True:
@@ -8742,6 +8814,10 @@ def _thread_gap_loop() -> None:
             if _ms > float(_THREAD_GAP.get("worst_ms") or 0.0):
                 _THREAD_GAP["worst_ms"] = round(_ms, 1)
             _THREAD_GAP["n"] = int(_THREAD_GAP.get("n") or 0) + 1
+            # 3.5.656: every twentieth 1ms wake (about 20ms) also reads the loop thread's
+            # innermost frame, so a park longer than 500ms leaves a name behind.
+            if int(_THREAD_GAP["n"]) % 20 == 0:
+                _loop_park_sample()
         except Exception:  # noqa: BLE001 - a sleeper that dies proves nothing
             _time.sleep(0.05)
 
@@ -9143,6 +9219,7 @@ def health(request: Request):
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
+                             "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              "store_wait": {

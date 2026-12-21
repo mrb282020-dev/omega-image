@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.683"
+VERSION = "3.5.684"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -43797,22 +43797,28 @@ async def _webchat_impl(request: Request):
                 _guard_err("webchat:exit_shape")
             # 3.5.386 (Main 21:03): a date the visitor gave is their sentence, quoted. It
             # replaces whatever the reply said about it, because a quote cannot invent a month.
+            # 3.5.684 (Main 22:35): the flag said the guard ran, and a reader took it to mean a
+            # date was checked. It is true only when a date actually came from the visitor's own
+            # words or from a source. A guard that lies about itself is worse than none.
+            _dg_verified = False
             try:
                 _rq = _recall_date_answer(_msg, _hist)
                 if _rq:
                     _dg = _rq
+                    _dg_verified = bool(_dg_hit(_DG_DATE_PATS, str(_rq or "")))
             except Exception:  # noqa: BLE001
                 _guard_err("webchat:recall_date")
             try:
                 _dv = _dv_guard(_dg, _hist, _dg_src)
                 if _dv != _dg:
                     _dg = _dv
+                    _dg_verified = _dg_verified or bool(_dg_hit(_DG_DATE_PATS, str(_dv or "")))
             except Exception:  # noqa: BLE001
                 _guard_err("webchat:date_verbatim")
             if _dg != res["answer"]:
                 res = dict(res)
                 res["answer"] = _dg
-                res["date_guard"] = True
+                res["date_guard"] = bool(_dg_verified)
     except Exception:  # noqa: BLE001 - the guard never fails a turn
         _guard_err("webchat:date_guard")
     # 3.5.377 (Main 17:40): whatever path wrote the reply, it does not send the client to a
@@ -45681,6 +45687,27 @@ async def _webchat_impl_inner(request: Request):
                     answer, sources = ((_memo[0] if _memo else _NO_SOURCE_LINE)), []
         except Exception:  # noqa: BLE001 - the boundary never blocks a reply
             _guard_err("webchat:number_boundary")
+        # 3.5.684 (Main 22:35): the answer must carry the KIND of value the question asked for.
+        # «برج القاهرة اتبنى سنة كام؟» was answered «حوالي ٥ سنين» - a duration where a year was
+        # asked - and «متى اتبنى برج القاهرة؟» with the architect and the height. The subject was
+        # right every time; the dimension was wrong. A year question needs a four-digit year or
+        # the honest line, and the line says which piece is missing.
+        try:
+            _yt = _year_type_guard(msg, answer)
+            if _yt != answer:
+                logging.getLogger("omega.webchat").warning(
+                    "year question answered without a year %s msg_len=%d",
+                    _evt("year_type", "WC027"), len(str(msg or "")))
+                answer, sources = _yt, []
+        except Exception:  # noqa: BLE001 - a type check never blocks a reply
+            _guard_err("webchat:year_type")
+        # 3.5.684 (Main 22:35): an empty reply is a fault, not a refusal. It went out as HTTP 200
+        # with no text at all, and the visitor could not tell it from a broken page.
+        if not str(answer or "").strip():
+            logging.getLogger("omega.webchat").warning(
+                "empty answer at the boundary %s msg_len=%d",
+                _evt("empty_boundary", "WC028"), len(str(msg or "")))
+            answer, sources = _EMPTY_REPLY, []
         return {"answer": answer[:4000], "sources": sources}
     except Exception as exc:  # noqa: BLE001 - one plain retry, then an honest line
         _guard_err("_webchat_impl:9156")
@@ -48663,6 +48690,33 @@ def _stat_attribution_strip(txt):
         out = _re.sub(_pat, "", out)
     out = out.strip()
     return out, (out != t.strip())
+
+
+# 3.5.684 (Main 22:35): a year question answered with a duration, a height or an architect.
+# The model keeps the subject and slides to a neighbouring fact, so the check is on the value's
+# type, not on whether the sentence sounds like history.
+_YEAR_ASK = ("سنة كام", "سنه كام", "عام كام", "في أي سنة", "فى اى سنة", "في أنهي سنة",
+             "امتى اتبنى", "إمتى اتبنى", "متى اتبنى", "امتى اتأسس", "متى اتأسس",
+             "امتى اتولد", "متى اتولد", "when was", "what year", "which year",
+             "سنة الإنشاء", "سنة التأسيس", "سنه الانشاء")
+_YEAR_IN_ANS = _re.compile(r"(?<!\d)(1[0-9]{3}|20[0-9]{2})(?!\d)")
+_TYPE_YEAR_REFUSAL = ("السؤال بيسأل عن سنة، واللي عندي مفيهوش سنة. مش هخمّن — محتاج مصدر "
+                      "فيه السنة.")
+
+
+def _year_type_guard(msg, ans):
+    """The answer, or the honest line when a year question got anything but a year."""
+    try:
+        low = _rel_norm(msg)
+        if not low or not any(_rel_norm(w) in low for w in _YEAR_ASK):
+            return ans
+        _a = str(ans or "").translate(_AR2EN)
+        if _YEAR_IN_ANS.search(_a):
+            return ans
+        return _TYPE_YEAR_REFUSAL
+    except Exception:  # noqa: BLE001 - a type check never blocks a reply
+        _guard_err("year_type")
+        return ans
 
 
 def _payment_gate(ans, history, current="") -> str:

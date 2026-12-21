@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.685"
+VERSION = "3.5.686"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -45693,7 +45693,7 @@ async def _webchat_impl_inner(request: Request):
         # right every time; the dimension was wrong. A year question needs a four-digit year or
         # the honest line, and the line says which piece is missing.
         try:
-            _yt = _year_type_guard(msg, answer)
+            _yt = _year_type_guard(msg, answer, sources)
             if _yt != answer:
                 logging.getLogger("omega.webchat").warning(
                     "year question answered without a year %s msg_len=%d",
@@ -48715,18 +48715,28 @@ _YEAR_ASK = ("سنة كام", "سنه كام", "عام كام", "في أي سن�
 _YEAR_IN_ANS = _re.compile(r"(?<!\d)(1[0-9]{3}|20[0-9]{2})(?!\d)")
 _TYPE_YEAR_REFUSAL = ("السؤال بيسأل عن سنة، واللي عندي مفيهوش سنة. مش هخمّن — محتاج مصدر "
                       "فيه السنة.")
+_TYPE_YEAR_UNSOURCED = ("السؤال بيسأل عن سنة، واللي عندي من غير مصدر. مش هخمّن — محتاج مصدر "
+                        "فيه السنة.")
 
 
-def _year_type_guard(msg, ans):
-    """The answer, or the honest line when a year question got anything but a year."""
+def _year_type_guard(msg, ans, sources=None):
+    """The answer, or the honest line when a year question got anything but a year.
+
+    3.5.686 (Main 22:35): a year is a fact, not an estimate. «برج القاهرة اتبنى سنة كام؟» came
+    back «سنة تقريبًا 1965» - a well-formed year, the wrong one, and no card under it, because
+    «تقريبًا» let it through the hedge allowance meant for statistics. With the sources known and
+    empty, a year question gets the line that says the source is what is missing.
+    """
     try:
         low = _rel_norm(msg)
         if not low or not any(_rel_norm(w) in low for w in _YEAR_ASK):
             return ans
         _a = str(ans or "").translate(_AR2EN)
-        if _YEAR_IN_ANS.search(_a):
-            return ans
-        return _TYPE_YEAR_REFUSAL
+        if not _YEAR_IN_ANS.search(_a):
+            return _TYPE_YEAR_REFUSAL
+        if sources is not None and not sources:
+            return _TYPE_YEAR_UNSOURCED
+        return ans
     except Exception:  # noqa: BLE001 - a type check never blocks a reply
         _guard_err("year_type")
         return ans

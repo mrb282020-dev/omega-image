@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.688"
+VERSION = "3.5.689"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -44421,11 +44421,25 @@ async def _webchat_impl_inner(request: Request):
             logging.getLogger("omega.capture").warning("delete phrase: store did not answer")
             return {"answer": _CAP_NOTHING_MSG, "sources": [], "seconds": 0,
                     "deleted": 0, "notice": _CAP_NOTICE, "notice_version": _CAP_VERSION}
+        # 3.5.689 (Main 22:52): «مفيش محادثة محفوظة» was true and still read as a lie, because
+        # the same assistant went on to answer «اسمك طارق» from the facts store. The notice
+        # separates the two on the privacy page; the reply has to separate them too, or the
+        # client hears a wipe that did nothing.
+        _facts_left = 0
+        try:
+            _fr = _mem_report_rows(str(_mid or "")[:120])
+            _facts_left = len(_fr or []) if _fr else 0
+        except Exception as _fe:  # noqa: BLE001 - a count never blocks the reply
+            logging.getLogger("omega.capture").debug("delete facts count failed %r", _fe)
+        _facts_note = ""
+        if _facts_left > 0:
+            _facts_note = (" لسه فاكر حاجات عنك (%s) — دي بتتشال بكلمة «امسح اللي فاكراه عني»."
+                           % _mem_plural(_facts_left, "حاجة واحدة", "حاجتين", "حاجات", "حاجة"))
         if _n_del == 0:
             # Rows and history together: nothing was there, so nothing was deleted.
-            return {"answer": _CAP_NOTHING_MSG, "sources": [], "seconds": 0,
+            return {"answer": _CAP_NOTHING_MSG + _facts_note, "sources": [], "seconds": 0,
                     "deleted": 0, "notice": _CAP_NOTICE, "notice_version": _CAP_VERSION}
-        return {"answer": _CAP_DELETE_MSG, "sources": [], "seconds": 0,
+        return {"answer": _CAP_DELETE_MSG + _facts_note, "sources": [], "seconds": 0,
                 "deleted": _n_del, "notice": _CAP_NOTICE, "notice_version": _CAP_VERSION}
     _ft = str(body.get("file_text") or "").strip()
     # 3.5.098 (Main 11:44, audit item 4): a reminder request is a reminder, whatever else the

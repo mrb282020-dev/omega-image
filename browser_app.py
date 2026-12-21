@@ -33,6 +33,16 @@ MAX_BUDGET_S = 120
 MEM_CAP_MB = int(os.environ.get("MEM_CAP_MB") or 420)
 MAX_PAGES = 12
 MAX_ROWS_PER_PAGE = 50
+VERSION = "1.5.0"
+# 1.5.0: what a page complained about is evidence, so it comes back with the page. Capped so a
+# noisy site cannot turn one read into a megabyte.
+CONSOLE_CAP = 50
+FAILED_CAP = 30
+BAD_STATUS_CAP = 30
+# Only these count as a failed request worth reporting: a page, a script, or a call the page made.
+# The light router aborts images, fonts, media and stylesheets on purpose, and those aborts are
+# ours, not the site's fault.
+FAILED_TYPES = ("document", "script", "xhr", "fetch")
 
 BLOCK_WORDS = ("request rejected", "access denied", "attention required",
                "just a moment", "cf-error", "captcha")
@@ -116,6 +126,53 @@ async def _new_page(browser, light=True, width=1280, shots=False):
     return await ctx.new_page()
 
 
+def _wire(page, state=None):
+    """Collect what the page complained about. Call before goto, or the load is missed.
+
+    Returns three lists the caller owns and may clear between pages: console messages,
+    failed requests, and responses that came back 400 or worse.
+
+    `state` carries a generation counter for a caller that reuses one page for several urls
+    (/collect). An event that lands after the next navigation is stamped with the older
+    generation, so it can be dropped instead of blamed on the next page. A finding attributed
+    to the wrong page is worse than a missing finding.
+    """
+    con, failed, bad = [], [], []
+
+    def stamp(item):
+        if state is not None:
+            item["gen"] = state.get("gen", 0)
+        return item
+
+    def on_console(msg):
+        try:
+            if len(con) < CONSOLE_CAP:
+                con.append(stamp({"type": msg.type, "text": (msg.text or "")[:300]}))
+        except Exception:  # noqa: BLE001 - evidence must never break the read
+            pass
+
+    def on_failed(req):
+        try:
+            if len(failed) < FAILED_CAP and req.resource_type in FAILED_TYPES:
+                failed.append(stamp({"url": req.url[:300], "type": req.resource_type,
+                                     "failure": str(req.failure or "")[:200]}))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def on_response(resp):
+        try:
+            if len(bad) < BAD_STATUS_CAP and resp.status >= 400:
+                bad.append(stamp({"url": resp.url[:300], "status": resp.status,
+                                  "type": resp.request.resource_type}))
+        except Exception:  # noqa: BLE001
+            pass
+
+    page.on("console", on_console)
+    page.on("requestfailed", on_failed)
+    page.on("response", on_response)
+    return con, failed, bad
+
+
 # Monitoring asks a page on a schedule, so the same url is not fetched more often than this.
 MIN_FETCH_INTERVAL_S = int(os.environ.get("MIN_FETCH_INTERVAL_S") or 600)
 FETCH_LOG = {}
@@ -168,12 +225,13 @@ async def _light(route):
 
 async def _open(browser, url, light=True, width=1280, shots=False):
     page = await _new_page(browser, light=light, width=width, shots=shots)
-    await page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+    con, failed, bad = _wire(page)
+    resp = await page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
     try:
         await page.wait_for_load_state("load", timeout=3000)
     except Exception:
         pass
-    return page
+    return page, (resp.status if resp is not None else None), con, failed, bad
 
 
 async def _read(page, t0, shot=False):
@@ -244,7 +302,7 @@ async def lab_guard(key: str = ""):
 
 @APP.get("/health")
 async def health():
-    return {"ok": True, "service": "omega-browser", "version": "1.4.0",
+    return {"ok": True, "service": "omega-browser", "version": VERSION,
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
 
 
@@ -272,16 +330,17 @@ async def fingerprint(url: str, force: int = 0, since: str = ""):
                     "--disable-gpu", "--no-zygote",
                 ])
                 try:
-                    page = await _open(browser, url, light=True)
+                    page, status, con, failed, bad_resp = await _open(browser, url, light=True)
                     title = await page.title()
                     text = await page.evaluate("document.body ? document.body.innerText : ''")
                     norm = " ".join((text or "").split())
                     sha = hashlib.sha256(norm.encode("utf-8")).hexdigest()
                     return {"ok": True, "url": page.url, "title": title, "sha256": sha,
                             "changed": (None if not since else sha != since),
-                            "since": since or None,
+                            "since": since or None, "status": status,
                             "chars": len(norm), "ms": int((time.time() - t0) * 1000),
-                            "mem_mb": _mem_mb()}
+                            "console": con, "failed_requests": failed,
+                            "bad_responses": bad_resp, "mem_mb": _mem_mb()}
                 finally:
                     await browser.close()
         except Exception as exc:  # noqa: BLE001
@@ -304,8 +363,13 @@ async def read(url: str, light: int = 1):
                     "--disable-gpu", "--no-zygote",
                 ])
                 try:
-                    page = await _open(browser, url, light=bool(light))
+                    page, status, con, failed, bad_resp = await _open(browser, url, light=bool(light))
                     out, _ = await _read(page, t0)
+                    # 1.5.0: a read that hides the status code cannot be used as evidence.
+                    out["status"] = status
+                    out["console"] = con
+                    out["failed_requests"] = failed
+                    out["bad_responses"] = bad_resp
                     return out
                 finally:
                     await browser.close()
@@ -344,14 +408,21 @@ async def collect(req: Request):
             ])
             try:
                 page = await _new_page(browser, light=bool(body.get("light", 1)))
+                state = {"gen": 0}
+                con, failed, bad_resp = _wire(page, state)
                 for url in urls:
                     left = budget - (time.time() - t0)
                     if left < 8:
                         pages.append({"url": url, "error": "skipped: time budget", "rows": 0})
                         continue
                     p0 = time.time()
+                    state["gen"] += 1
+                    gen = state["gen"]
+                    con.clear()
+                    failed.clear()
+                    bad_resp.clear()
                     try:
-                        await asyncio.wait_for(
+                        resp = await asyncio.wait_for(
                             page.goto(url, wait_until="domcontentloaded", timeout=TIMEOUT_MS),
                             timeout=left)
                         try:
@@ -372,6 +443,10 @@ async def collect(req: Request):
                             rows.append(r)
                         pages.append({"url": url, "final_url": page.url, "title": title,
                                       "blocked": blocked, "rows": len(got or []),
+                                      "status": (resp.status if resp is not None else None),
+                                      "console": _this_gen(con, gen),
+                                      "failed_requests": _this_gen(failed, gen),
+                                      "bad_responses": _this_gen(bad_resp, gen),
                                       "ms": int((time.time() - p0) * 1000)})
                     except Exception as exc:  # noqa: BLE001 - one dead page does not kill the table
                         pages.append({"url": url, "error": repr(exc)[:200], "rows": 0,
@@ -391,6 +466,71 @@ PAY_HARD = ("إتمام الشراء", "اتمام الشراء", "إتمام ا
 CART_WORDS = ("أضف للسلة", "اضف للسلة", "أضف إلى السلة", "أضف الي السلة", "اشتري الآن",
               "اشتري الان", "اشتر الآن", "أضف للعربة", "add to cart", "buy now", "اطلب الآن")
 FIELD_WORDS = ("card", "cvc", "cvv", "بطاقة", "كارت", "رقم البطاقة", "expiry", "انتهاء")
+
+
+STEP_OPS = ("click", "fill", "press", "select", "wait_for", "wait_gone", "scroll", "extract")
+STEP_META_KEYS = ("effect", "submit", "timeout_ms")
+
+
+def _step_problems(steps):
+    """Reject a script before the browser opens, naming the step and the op.
+
+    1.5.0: a step the service does not understand used to come back as
+    {"action": "unknown"} inside an ok:true response, so a mistyped op read as a pass while
+    nothing was tested. A script runs only when every step is one we can execute.
+    """
+    if not isinstance(steps, list):
+        return [{"index": None, "problem": "steps must be a list", "allowed_ops": list(STEP_OPS)}]
+    out = []
+    for i, st in enumerate(steps):
+        if not isinstance(st, dict):
+            out.append({"index": i, "problem": "step must be an object", "got": repr(st)[:120]})
+            continue
+        ops = [k for k in st if k in STEP_OPS]
+        unknown = [k for k in st if k not in STEP_OPS and k not in STEP_META_KEYS]
+        if not ops:
+            out.append({"index": i, "problem": "no known op",
+                        "unknown_keys": unknown[:6], "allowed_ops": list(STEP_OPS)})
+            continue
+        if len(ops) > 1:
+            out.append({"index": i, "problem": "more than one op in one step", "ops": ops})
+            continue
+        op = ops[0]
+        val = st[op]
+        if op in ("click", "wait_for", "wait_gone", "press"):
+            if not isinstance(val, str) or not val.strip():
+                out.append({"index": i, "problem": op + " needs a non-empty string",
+                            "got": repr(val)[:80]})
+        elif op == "scroll":
+            if not isinstance(val, int) or isinstance(val, bool):
+                out.append({"index": i, "problem": "scroll needs an integer", "got": repr(val)[:80]})
+        elif op in ("fill", "select"):
+            if not isinstance(val, dict) or not str(val.get("sel") or "").strip():
+                out.append({"index": i, "problem": op + " needs {sel, value}",
+                            "got": repr(val)[:80]})
+            elif "value" not in val:
+                out.append({"index": i,
+                            "problem": op + " needs a value (an empty string is allowed)",
+                            "got": repr(val)[:80]})
+        elif op == "extract":
+            if not isinstance(val, dict):
+                out.append({"index": i, "problem": "extract needs an object", "got": repr(val)[:80]})
+        if unknown:
+            out.append({"index": i, "problem": "unknown key in step", "unknown_keys": unknown[:6],
+                        "ops": [op]})
+    return out
+
+
+def _this_gen(items, gen):
+    """Only the events stamped for this page, with the stamp removed."""
+    out = []
+    for it in items:
+        if it.get("gen", gen) != gen:
+            continue
+        it = dict(it)
+        it.pop("gen", None)
+        out.append(it)
+    return out
 
 
 async def _step(page, st, allow_effects=False):
@@ -472,7 +612,8 @@ async def _step(page, st, allow_effects=False):
                                                "maxRows": min(int(spec.get("max_rows") or 25),
                                                               MAX_ROWS_PER_PAGE)})
         return {"action": "extract", "rows": got}
-    return {"action": "unknown", "step": st}
+    # Unreachable when the script passed _step_problems. Kept as a hard error, never a pass.
+    return {"action": "unknown", "step": st, "error": "unknown step op"}
 
 
 @APP.post("/act")
@@ -487,6 +628,11 @@ async def act(req: Request):
     steps = body.get("steps") or []
     if not url or not isinstance(steps, list):
         return JSONResponse({"ok": False, "error": "url and steps required"}, status_code=400)
+    problems = _step_problems(steps)
+    if problems:
+        return JSONResponse({"ok": False, "error": "invalid step",
+                             "problems": problems, "allowed_ops": list(STEP_OPS)},
+                            status_code=400)
     budget = min(int(body.get("budget_seconds") or 60), MAX_BUDGET_S)
     shots_at = {int(i) for i in (body.get("shots") or [])}
     bad = await _precheck(url)
@@ -514,9 +660,11 @@ async def act(req: Request):
             try:
                 # A screenshot asked for mid-script needs the images: measured 13 Dec, a light
                 # page shot came back at 5 KB, which is a page with its pictures missing.
-                page = await _new_page(browser, light=bool(body.get("light", 1)), shots=bool(shots_at))
-                await asyncio.wait_for(page.goto(url, wait_until="domcontentloaded",
-                                                 timeout=TIMEOUT_MS), timeout=budget)
+                page = await _new_page(browser, light=bool(body.get("light", 1)),
+                                       shots=bool(shots_at))
+                con, failed, bad_resp = _wire(page)
+                resp = await asyncio.wait_for(page.goto(url, wait_until="domcontentloaded",
+                                                        timeout=TIMEOUT_MS), timeout=budget)
                 try:
                     await page.wait_for_load_state("load", timeout=3000)
                 except Exception:
@@ -543,7 +691,9 @@ async def act(req: Request):
                 low = (text or "").lower()
                 blocked = any(w in low for w in BLOCK_WORDS) and len(text or "") < 1500
                 return {"ok": True, "url": page.url, "title": title, "blocked": blocked,
+                        "status": (resp.status if resp is not None else None),
                         "steps": log, "shots": shots, "text": (text or "")[:6000],
+                        "console": con, "failed_requests": failed, "bad_responses": bad_resp,
                         "seconds": round(time.time() - t0, 1), "mem_mb": _mem_mb()}
             except Exception as exc:  # noqa: BLE001
                 return {"ok": False, "url": url, "error": repr(exc)[:300], "steps": log,
@@ -568,7 +718,7 @@ async def pdf(url: str):
                     "--disable-gpu", "--no-zygote",
                 ])
                 try:
-                    page = await _open(browser, url, light=False)
+                    page, _status, _con, _failed, _bad = await _open(browser, url, light=False)
                     await page.emulate_media(media="print")
                     data = await page.pdf(format="A4", print_background=False,
                                           margin={"top": "10mm", "bottom": "10mm",
@@ -603,7 +753,8 @@ async def shot(url: str, full: int = 0, width: int = 1280):
                     "--disable-gpu", "--no-zygote",
                 ])
                 try:
-                    page = await _open(browser, url, light=False, width=max(320, min(width, 1600)))
+                    page, _status, _con, _failed, _bad = await _open(
+                        browser, url, light=False, width=max(320, min(width, 1600)))
                     png = await page.screenshot(full_page=bool(full))
                     title = await page.title()
                     return Response(content=png, media_type="image/png",

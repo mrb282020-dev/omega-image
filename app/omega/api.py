@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.697"
+VERSION = "3.5.698"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -65336,10 +65336,14 @@ async def auth_login(request: Request):
         # if the last one is older than the cooldown. 3.5.009: only when there is a sender to
         # send with - otherwise every sign-in mints a token nobody can use.
         try:
-            last = _auth_store().token_last_created(str(row["id"]), "verify")
+            # 3.5.698 (Main 23:34): the unverified-email path re-issues a verification token on
+            # every sign-in, and both store calls ran on the event loop - two more round trips
+            # per login, on top of the throttles. Off the loop like the rest.
+            last = await _in_exec(_auth_store().token_last_created, str(row["id"]), "verify")
             if _time.time() - float(last or 0) > _AUTH_RESEND_COOLDOWN:
                 raw, digest = _auth_token_new()
-                _auth_store().token_issue("verify", str(row["id"]), digest, _AUTH_VERIFY_TTL)
+                await _in_exec(_auth_store().token_issue, "verify", str(row["id"]), digest,
+                               _AUTH_VERIFY_TTL)
                 _auth_send_verify(request, row, raw)
         except Exception:  # noqa: BLE001
             _guard_err("auth_login_resend")

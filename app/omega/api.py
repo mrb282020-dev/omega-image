@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.664"
+VERSION = "3.5.665"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -630,6 +630,9 @@ _ROUTE_DECL = {
     ("GET", "/studio"): ("session", 120),
     ("GET", "/studio/run/{rid}"): ("session", 240),
     ("POST", "/studio/decide"): ("session", 30),
+    # 3.5.665 (Main 11:55): the page's way into the one executor - the button a run
+    # needs after a decision. Same class as decide: a session, thirty a minute.
+    ("POST", "/studio/step"): ("session", 30),
     # 3.5.576 (Main 13:33): starting a run from the page. Same class as the decide route - a
     # signed-in session, and a small bucket so a form cannot be used to spin up runs in a loop.
     ("POST", "/studio/new"): ("session", 30),
@@ -18831,8 +18834,14 @@ def _studio_step(run: dict, index: int, action: str, args: dict, who: str,
             out = runner(decl["action"], args)
         else:
             out = {"ok": True, "note": "no runner wired"}
-        st["status"] = "done"
+        # 3.5.665 (Main 11:55): the runner's own answer sets the status. `no_page` or `no_runner`
+        # is the runner saying it did not do the work; printing "done" over that is a badge that
+        # contradicts the line under it, and the badge is the word a person reads.
+        _ran_ok = not (isinstance(out, dict) and out.get("ok") is False)
+        st["status"] = "done" if _ran_ok else "failed"
         st["result"] = str(out)[:400] if not isinstance(out, dict) else out
+        if not _ran_ok:
+            run["state"] = "failed"
     except Exception as exc:  # noqa: BLE001 - a failed step is a state, never a 500
         st["status"] = "failed"
         st["error"] = repr(exc)[:200]
@@ -19039,6 +19048,10 @@ async def api_studio_decide(request: Request):
         return JSONResponse({"error": "not_found"}, status_code=404)
     if res.get("error"):
         return JSONResponse(res, status_code=409)
+    if approve:
+        # 3.5.665 (Main 11:55): the decision is not the work. Approving executes the step the
+        # person approved, in this same request, through the same gate every other run uses.
+        res = _studio_advance(res, idx, who)
     return JSONResponse(_studio_view(res), headers={"cache-control": "no-store"})
 
 
@@ -19079,6 +19092,32 @@ def _studio_runner(action, args) -> dict:
         out["v"] = v
         return out
     return {"ok": False, "error": "no_runner", "action": a[:40]}
+
+
+def _studio_advance(run: dict, index: int, who: str) -> dict:
+    """3.5.665 (Main 11:55): run the step that was just approved, then let the next one ask.
+
+    The gap this closes: _studio_decide wrote "approved" and returned, and nothing in the
+    process ever called _studio_step - the only executor - so an approval had no effect and the
+    run sat there for good. This is the missing call. It runs only the step that was just
+    approved, and after a step that actually ran it declares the next one, so the next step can
+    ask for its own approval: a plan is linear and every step is gated, and a run must not stall
+    on a step nobody was ever asked about.
+    """
+    steps = run.get("steps") or []
+    if not (0 <= int(index) < len(steps)):
+        return run
+    st = dict(steps[int(index)] or {})
+    run = _studio_step(run, int(index), str(st.get("action") or ""),
+                       dict(st.get("args") or {}), who, runner=_studio_runner)
+    steps = run.get("steps") or []
+    nxt = int(index) + 1
+    if (str((steps[int(index)] or {}).get("status")) == "done"
+            and str(run.get("state")) == "running" and 0 <= nxt < len(steps)):
+        ns = dict(steps[nxt] or {})
+        run = _studio_step(run, nxt, str(ns.get("action") or ""),
+                           dict(ns.get("args") or {}), who, runner=_studio_runner)
+    return run
 
 
 @app.post("/api/studio/step")
@@ -19341,6 +19380,16 @@ def studio_run_page(request: Request, rid: str):
                          "<button class=\"ok\" name=\"approve\" value=\"1\">وافق</button>"
                          "<button class=\"no\" name=\"approve\" value=\"0\">ارفض</button>"
                          "</form>" % (str(v.get("id") or ""), int(st.get("index") or 0)))
+        # 3.5.665 (Main 11:55): an approved step that never ran, or one whose runner failed, had
+        # no control on the page at all. This is it, and it posts to the one executor.
+        if str(st.get("status")) in ("approved", "failed"):
+            parts.append("<form method=\"post\" action=\"/studio/step\">"
+                         "<input type=\"hidden\" name=\"id\" value=\"%s\">"
+                         "<input type=\"hidden\" name=\"step\" value=\"%d\">"
+                         "<button class=\"ok\" type=\"submit\">%s</button></form>" % (
+                             _esc(str(v.get("id") or "")), int(st.get("index") or 0),
+                             "نفّذ الخطوة الموافق عليها" if str(st.get("status")) == "approved"
+                             else "حاول تاني"))
         parts.append("</div>")
     rows = _studio_chain_rows(str(v.get("id") or ""))
     parts.append("<h2>سجل التشغيل</h2>")
@@ -19415,7 +19464,51 @@ async def studio_decide_form(request: Request):
     except Exception:  # noqa: BLE001
         return RedirectResponse("/studio", status_code=303)
     approve = str(form.get("approve") or "") == "1"
-    _studio_decide(rid, idx, approve, who, sub)
+    run = _studio_decide(rid, idx, approve, who, sub)
+    # 3.5.665 (Main 11:55): the page's وافق now executes the step it approved. Before this the
+    # button only wrote "approved" and the run stopped there, which is what a person measured
+    # live: state approved, step pending, the log ending at approval.decided, no control left.
+    if approve and run and not run.get("error"):
+        _studio_advance(run, idx, who)
+    return RedirectResponse("/studio/run/" + urllib.parse.quote(rid), status_code=303)
+
+
+@app.post("/studio/step")
+async def studio_step_form(request: Request):
+    """3.5.665 (Main 11:55): the run page's one control that moves a step.
+
+    Two jobs, both the same call into _studio_step, the only place a run's action is executed:
+      * a step that is "approved" and never ran - every run approved before this route existed
+        is in exactly that state - runs now, spending the approval it already carries;
+      * a step whose runner failed is asked for again (a fresh approval, because a failed
+        runner may still have changed something, and an approval that burned stays burned).
+    """
+    sess = _read_session(request) or {}
+    sub = str(sess.get("sub") or "").strip()
+    who = str(sess.get("email") or sub)[:120]
+    if not sub:
+        return RedirectResponse("/login?next=%2Fstudio", status_code=302)
+    form = await _form_body(request)
+    rid = str(form.get("id") or "")[:80]
+    try:
+        idx = int(form.get("step"))
+    except Exception:  # noqa: BLE001
+        return RedirectResponse("/studio", status_code=303)
+    run = _studio_load(rid)
+    if not run or str(run.get("sub") or "") != sub:
+        return RedirectResponse("/studio", status_code=303)
+    steps = run.get("steps") or []
+    if not (0 <= idx < len(steps)):
+        return RedirectResponse("/studio/run/" + urllib.parse.quote(rid), status_code=303)
+    st = steps[idx] or {}
+    # _studio_step refuses to touch a run in a terminal state. That is the right default and the
+    # wrong answer for a retry, so a run that stopped on a failed step is reopened here first.
+    if str(run.get("state")) == "failed" and str(st.get("status")) == "failed":
+        run["state"] = "running"
+        run.pop("error", None)
+        _studio_save(run)
+    _studio_step(run, idx, str(st.get("action") or ""), dict(st.get("args") or {}),
+                 who, runner=_studio_runner)
     return RedirectResponse("/studio/run/" + urllib.parse.quote(rid), status_code=303)
 
 

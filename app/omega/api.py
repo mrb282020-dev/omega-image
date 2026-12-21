@@ -38018,8 +38018,8 @@ def _neon_lock_take(where: str) -> bool:
             _STORE_DIAG["wait_max_ms"] = max(int(_STORE_DIAG.get("wait_max_ms") or 0), _wms)
             if not _got:
                 _STORE_DIAG["lock_missed"] = int(_STORE_DIAG.get("lock_missed") or 0) + 1
-    except Exception:  # noqa: BLE001 - the wait is a reading, the lock is the work
-        pass
+    except Exception as _lwe:  # noqa: BLE001 - the wait is a reading, the lock is the work
+        logging.getLogger("omega.mem").debug("lock wait not recorded %r", _lwe)
     return bool(_got)
 
 
@@ -38066,8 +38066,8 @@ def _neon_conn(host):
     finally:
         try:
             _NEON_LOCK.release()
-        except Exception:  # noqa: BLE001 - releasing a lock we hold cannot fail loudly
-            pass
+        except Exception as _lre:  # noqa: BLE001 - a release that fails is still a release
+            logging.getLogger("omega.mem").debug("lock release skipped %r", _lre)
 
 
 def _neon_drop(host, conn):
@@ -38086,8 +38086,8 @@ def _neon_drop(host, conn):
     finally:
         try:
             _NEON_LOCK.release()
-        except Exception:  # noqa: BLE001 - releasing a lock we hold cannot fail loudly
-            pass
+        except Exception as _lre:  # noqa: BLE001 - a release that fails is still a release
+            logging.getLogger("omega.mem").debug("lock release skipped %r", _lre)
 
 
 # 3.5.338 (Main 11:34): the store keeps its own verdict for the turn, so a broken store
@@ -38113,8 +38113,8 @@ def _store_diag_turn_reset() -> None:
         _STORE_DIAG.update({"ops": 0, "fails": 0, "last_key": "", "last_err": "",
                             "set_ok": None, "get_rows": -1, "hist_key": "", "hist": {},
                             "slowest": {}, "lock_missed": 0})
-    except Exception:  # noqa: BLE001 - a diagnostic never costs a turn
-        pass
+    except Exception as _sdr:  # noqa: BLE001 - a diagnostic never costs a turn
+        logging.getLogger("omega.mem").debug("turn reset skipped %r", _sdr)
 
 
 

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.702"
+VERSION = "3.5.703"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -39007,6 +39007,19 @@ def _neon_sql(query: str, params=None):
         return None
 
 
+def _exec_clear_quota(fn, *args, **kwargs):
+    """3.5.703 (Main 00:02): a worker thread is reused, and _QUOTA_TLS.cid outlives the request
+    that set it. It is read before the per-turn ContextVar, so a turn could be charged to the
+    previous client who ran on that thread - which is exactly what /health showed: the written
+    hash and the page's hash were both "client" and different. Cleared at entry; a worker that
+    names its own identity still sets it after this line."""
+    try:
+        _QUOTA_TLS.cid = ""
+    except Exception as _qe:  # noqa: BLE001 - a failed clear must not stop the call
+        logging.getLogger("omega.model").debug("quota local clear failed %r", _qe)
+    return fn(*args, **kwargs)
+
+
 async def _in_exec(fn, *args, **kwargs):
     """3.5.538 patch 419 (Main 18 Dec 18:32): run a blocking store call off the event loop.
 
@@ -39024,7 +39037,7 @@ async def _in_exec(fn, *args, **kwargs):
     # three times. A fresh copy per call keeps the turn visible inside the thread, and a copy
     # per call is what makes it safe: one Context object can only be entered by one thread.
     _ctx = _ctxvars.copy_context()
-    _call = _functools.partial(_ctx.run, _functools.partial(fn, *args, **kwargs))
+    _call = _functools.partial(_ctx.run, _functools.partial(_exec_clear_quota, fn, *args, **kwargs))
     # 3.5.538 patch 419 (Main 19:37): the six claim flags are ContextVars, and _ctx
     # carries them into the worker - no hand-carried copy, and nothing to bleed between
     # concurrent turns.

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.692"
+VERSION = "3.5.693"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -7099,6 +7099,37 @@ def _note_caller(cid, provider) -> None:
         pass
 
 
+# 3.5.693 (Main 23:19): the charge either writes a row or it does not, and nothing outside could
+# tell which. A silent failed write is worse than no write: the reader of the log assumes the cap
+# is counting while a free client spends the owner's money with no ceiling. The counters below are
+# the answer, and /health carries them.
+_USAGE_DIAG = {"attempted": 0, "ok": 0, "failed": 0, "last_error": "", "at": 0}
+
+
+def _usage_note(ok: bool, err: str = "") -> None:
+    try:
+        _USAGE_DIAG["attempted"] = int(_USAGE_DIAG.get("attempted") or 0) + 1
+        if ok:
+            _USAGE_DIAG["ok"] = int(_USAGE_DIAG.get("ok") or 0) + 1
+        else:
+            _USAGE_DIAG["failed"] = int(_USAGE_DIAG.get("failed") or 0) + 1
+            _USAGE_DIAG["last_error"] = str(err or "unknown")[:200]
+        _USAGE_DIAG["at"] = int(_time.time())
+    except Exception as _ue:  # noqa: BLE001 - a counter never costs a charge
+        logging.getLogger("omega.model").debug("usage note failed %r", _ue)
+
+
+def _usage_diag_public() -> dict:
+    try:
+        return {"attempted": int(_USAGE_DIAG.get("attempted") or 0),
+                "ok": int(_USAGE_DIAG.get("ok") or 0),
+                "failed": int(_USAGE_DIAG.get("failed") or 0),
+                "last_error": str(_USAGE_DIAG.get("last_error") or "")[:200],
+                "at": int(_USAGE_DIAG.get("at") or 0)}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _model_charge(provider: str = "model") -> bool:
     """One model call against today's quota. False means the chain must not call out."""
     try:
@@ -7106,6 +7137,8 @@ def _model_charge(provider: str = "model") -> bool:
         if _quota_cid() == _READY_CID:
             return True            # the deploy gate never spends a visitor's model allowance
         if not _tool_ddl():
+            # 3.5.693: this used to return quietly, which is exactly the shape Main called out.
+            _usage_note(False, "tool_ddl unavailable")
             return True            # a store we cannot read never takes the site down
         if _tool_flag("kill:model"):
             _MODEL_REFUSE["kind"] = "kill"
@@ -7203,11 +7236,28 @@ def _model_charge(provider: str = "model") -> bool:
             except Exception:  # noqa: BLE001 - a log line never blocks a refusal
                 pass
             return False
-        _neon_sql("INSERT INTO omega_model_usage(client_id,day,provider,calls) VALUES($1,$2::date,$3,1) "
-                  "ON CONFLICT (client_id,day,provider) DO UPDATE "
-                  "SET calls=omega_model_usage.calls+1", [cid, day, str(provider)[:20]])
+        if not str(cid or "").strip():
+            # 3.5.693: an empty identity used to be written as a row nobody could read back.
+            _usage_note(False, "empty cid provider=%s" % str(provider)[:20])
+            logging.getLogger("omega.model").warning(
+                "usage write skipped: empty client id provider=%s", str(provider)[:20])
+            return True
+        _w = _neon_sql("INSERT INTO omega_model_usage(client_id,day,provider,calls) VALUES($1,$2::date,$3,1) "
+                       "ON CONFLICT (client_id,day,provider) DO UPDATE "
+                       "SET calls=omega_model_usage.calls+1", [cid, day, str(provider)[:20]])
+        if _w is None:
+            _usage_note(False, "insert returned None cid_kind=%s provider=%s"
+                        % ("internal" if str(cid) == INTERNAL_CID else "client",
+                           str(provider)[:20]))
+            logging.getLogger("omega.model").warning(
+                "usage write FAILED provider=%s cid_kind=%s",
+                str(provider)[:20], "internal" if str(cid) == INTERNAL_CID else "client")
+        else:
+            _usage_note(True)
         return True
-    except Exception:  # noqa: BLE001 - counting never blocks an answer
+    except Exception as _exc:  # noqa: BLE001 - counting never blocks an answer
+        _usage_note(False, "exception %r" % (_exc,))
+        logging.getLogger("omega.model").warning("usage write raised: %r", _exc)
         return True
 
 
@@ -9469,6 +9519,9 @@ def health(request: Request):
                              # 3.5.683 (Main 22:29): every dated statistic we state, with its
                              # age, so a line past 90 days is visible before a customer sees it.
                              "stat_facts": _stat_facts_public(),
+                             # 3.5.693 (Main 23:19): did the cap actually count today? A field
+                             # that reads zero here means the limit is not being enforced at all.
+                             "usage_writes": _usage_diag_public(),
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),

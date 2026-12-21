@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.672"
+VERSION = "3.5.673"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9433,6 +9433,8 @@ def health(request: Request):
                              "conn_n": int(_CONN_DIAG.get("n") or 0),
                              "conn_fail": int(_CONN_DIAG.get("fail") or 0),
                              "conn_slow": _conn_slow_public(),
+                             # 3.5.673: how many sockets were opened on the event loop.
+                             "conn_on_loop": int(_CONN_DIAG.get("on_loop") or 0),
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),
@@ -48206,6 +48208,32 @@ def _rewrite_gemini_url(u):
         return u
 
 
+def _loop_open_note(url, caller) -> None:
+    """3.5.673 (Main 19:38): an outbound socket opened on the event loop.
+
+    The whole day went on this one shape: a blocking call on the loop freezes every other
+    visitor and never says so. `_content_guard` and the login scrypt were both found by walking
+    the file. From here the door reports: a warning with the caller frames, a counter in
+    /health, and a hard failure when OMEGA_STRICT_LOOP is set, so a new call site cannot be
+    added and stay invisible.
+
+    It does NOT move the call to a thread. Submitting to a thread and waiting from the loop
+    thread still blocks the loop for the same wall time - the GIL is released for other threads,
+    not for the loop's callbacks - so that hides the freeze instead of fixing it. A call moves
+    off the loop at its call site with `_in_exec`, as 667 and 669 did.
+    """
+    try:
+        with _CONN_DIAG_LOCK:
+            _CONN_DIAG["on_loop"] = int(_CONN_DIAG.get("on_loop") or 0) + 1
+    except Exception as _ce:  # noqa: BLE001 - a counter never costs a call
+        logging.getLogger("omega.loop").debug("on-loop count skipped %r", _ce)
+    logging.getLogger("omega.loop").warning(
+        "outbound call on the event loop host=%s caller=%s",
+        str(url or "")[:120], " <- ".join(caller or []))
+    if _os.environ.get("OMEGA_STRICT_LOOP"):
+        raise RuntimeError("outbound call on the event loop: %s" % (caller or []))
+
+
 def _install_gemini_name_guard() -> None:
     """Rewrite the retired name at the transport, once, and log every rewrite."""
     try:
@@ -48214,6 +48242,8 @@ def _install_gemini_name_guard() -> None:
             _orig_open = _ur.urlopen
 
             def _guarded_open(req, *a, **k):
+                if threading.current_thread() is threading.main_thread():
+                    _loop_open_note(getattr(req, "full_url", req), _conn_caller())
                 try:
                     if isinstance(req, str):
                         req = _rewrite_gemini_url(req)

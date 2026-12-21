@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.659"
+VERSION = "3.5.660"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -5708,7 +5708,7 @@ import http.client
 # and connect time for EVERY urlopen in the tree, without touching any of the 91 call sites.
 # Success and failure are kept apart on purpose: a host that is slow and works is a different
 # defect from a host that is slow and fails, and only the second one belongs out of the chain.
-_CONN_DIAG = {"n": 0, "fail": 0, "ring": []}
+_CONN_DIAG = {"n": 0, "fail": 0, "over500": 0, "ring": []}
 _CONN_DIAG_LOCK = threading.Lock()
 _ORIG_CONNECT = http.client.HTTPConnection.connect
 
@@ -5729,9 +5729,19 @@ def _timed_connect(self, *a, **k):
                 _CONN_DIAG["n"] = int(_CONN_DIAG.get("n") or 0) + 1
                 if not _ok:
                     _CONN_DIAG["fail"] = int(_CONN_DIAG.get("fail") or 0) + 1
+                if _ms > 500.0:
+                    _CONN_DIAG["over500"] = int(_CONN_DIAG.get("over500") or 0) + 1
                 _ring = list(_CONN_DIAG.get("ring") or [])
-                _ring.append({"host": _h, "ms": _ms, "ok": _ok, "at": int(_time.time())})
-                _CONN_DIAG["ring"] = _ring[-60:]
+                # 3.5.660 (Main 10:52): the thread is part of the reading. A socket on a
+                # worker thread releases the GIL and cannot freeze the loop; a socket on the
+                # loop thread freezes it. Mixing the two in one list made us blame a host
+                # twice today, so the record carries the thread, the is-loop flag and the
+                # route that was in flight.
+                _ring.append({"host": _h, "ms": _ms, "ok": _ok, "at": int(_time.time()),
+                              "thread": str(threading.current_thread().name)[:40],
+                              "is_loop": bool(threading.current_thread() is threading.main_thread()),
+                              "route": _conn_route()})
+                _CONN_DIAG["ring"] = _ring[-120:]
         except Exception as _cde:  # noqa: BLE001 - a reading never costs a request
             logging.getLogger("omega.loop").debug("conn timing skipped %r", _cde)
 
@@ -5740,13 +5750,42 @@ http.client.HTTPConnection.connect = _timed_connect
 _TURNS_DONE = {"n": 0}
 
 
+def _conn_route() -> str:
+    """The path in flight when a connect starts, so a slow connect can be placed."""
+    try:
+        _p = _inflight_paths()
+        if _p:
+            return str(_p[0])[:60]
+    except Exception as _cre:  # noqa: BLE001 - a label never costs a connect
+        logging.getLogger("omega.loop").debug("conn route skipped %r", _cre)
+    return ""
+
+
 def _conn_slow_public() -> list:
-    """The slowest connects since boot, host and milliseconds only."""
+    """The slowest connects since boot, thread-labelled.
+
+    3.5.660 (Main 10:52): the list is split by thread on purpose. Only a connect on the loop
+    thread can freeze the site; a worker-thread connect cannot, because socket calls release
+    the GIL. `conn_loop_slow` is therefore the evidence list, and `conn_slow` keeps the rest so
+    nothing is thrown away.
+    """
     try:
         _r = list(_CONN_DIAG.get("ring") or [])
         _r.sort(key=lambda e: float(e.get("ms") or 0.0), reverse=True)
-        return _r[:10]
-    except Exception:  # noqa: BLE001
+        return _r[:30]
+    except Exception as _cse:  # noqa: BLE001
+        logging.getLogger("omega.loop").debug("conn slow skipped %r", _cse)
+        return []
+
+
+def _conn_loop_slow_public() -> list:
+    """Only the loop-thread connects: the ones that can stall every visitor."""
+    try:
+        _r = [e for e in list(_CONN_DIAG.get("ring") or []) if e.get("is_loop")]
+        _r.sort(key=lambda e: float(e.get("ms") or 0.0), reverse=True)
+        return _r[:15]
+    except Exception as _cle:  # noqa: BLE001
+        logging.getLogger("omega.loop").debug("conn loop slow skipped %r", _cle)
         return []
 import ipaddress
 import json
@@ -9320,6 +9359,9 @@ def health(request: Request):
                              "conn_n": int(_CONN_DIAG.get("n") or 0),
                              "conn_fail": int(_CONN_DIAG.get("fail") or 0),
                              "conn_slow": _conn_slow_public(),
+                             # 3.5.660: the evidence list - loop-thread connects only.
+                             "conn_loop_slow": _conn_loop_slow_public(),
+                             "conn_over500": int(_CONN_DIAG.get("over500") or 0),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              # 3.5.656: the turn's slowest statement and whether the connection

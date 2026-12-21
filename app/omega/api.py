@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.665"
+VERSION = "3.5.667"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -18989,6 +18989,9 @@ async def api_studio_run(request: Request):
     if not isinstance(plan, list) or not plan:
         return JSONResponse({"error": "plan_required"}, status_code=422)
     run = _studio_new(sub, plan)
+    # 3.5.667 (Main 14:15): the page and the API ask the same way. A run created through the
+    # API was left with a pending first step too, so a client had no approval to answer.
+    run = _studio_first(run, str(sess.get("email") or sub)[:120])
     return JSONResponse(_studio_view(run), headers={"cache-control": "no-store"})
 
 
@@ -19092,6 +19095,22 @@ def _studio_runner(action, args) -> dict:
         out["v"] = v
         return out
     return {"ok": False, "error": "no_runner", "action": a[:40]}
+
+
+def _studio_first(run: dict, who: str) -> dict:
+    """3.5.667 (Main 14:15): a run that exists has to ask.
+
+    Step 1 was created "pending" with no control on the page at all, so a person could start a
+    run and then had nothing to approve - the same dead end as the approval that never ran, one
+    step earlier. Declaring parks the step for approval; declaring is not executing, and the
+    create route still runs nothing.
+    """
+    steps = run.get("steps") or []
+    if not steps:
+        return run
+    st = dict(steps[0] or {})
+    return _studio_step(run, 0, str(st.get("action") or ""), dict(st.get("args") or {}),
+                        who, runner=_studio_runner)
 
 
 def _studio_advance(run: dict, index: int, who: str) -> dict:
@@ -19336,6 +19355,13 @@ def studio_run_page(request: Request, rid: str):
     v = _studio_view(run)
     parts = ["<h1><bdi>%s</bdi></h1>" % str(v.get("id") or ""),
              "<p class=\"muted\">%s</p>" % str(v.get("state") or "")]
+    # 3.5.667 (Main 14:15): a run whose every step is still "pending" has nothing in flight and
+    # nothing waiting - it is stalled, and the page has to say so instead of printing "running"
+    # over a button. The state word is what a person trusts; it must not flatter the run.
+    _live = [s for s in (v.get("steps") or [])
+             if str(s.get("status")) in ("waiting_approval", "approved", "running")]
+    if str(v.get("state")) == "running" and not _live:
+        parts.append("<p>الرن واقف: مفيش خطوة شغالة ولا خطوة مستنية موافقة.</p>")
     if str(v.get("state")) == "waiting_approval":
         # 3.5.576 (Main 13:23): bidi. On an RTL page a bare number next to Arabic reorders:
         # «وبيخلص بعد 23 h 59 m» split 23 from its unit and the date ran into the countdown.
@@ -19382,14 +19408,15 @@ def studio_run_page(request: Request, rid: str):
                          "</form>" % (str(v.get("id") or ""), int(st.get("index") or 0)))
         # 3.5.665 (Main 11:55): an approved step that never ran, or one whose runner failed, had
         # no control on the page at all. This is it, and it posts to the one executor.
-        if str(st.get("status")) in ("approved", "failed"):
+        if str(st.get("status")) in ("approved", "failed", "pending"):
             parts.append("<form method=\"post\" action=\"/studio/step\">"
                          "<input type=\"hidden\" name=\"id\" value=\"%s\">"
                          "<input type=\"hidden\" name=\"step\" value=\"%d\">"
                          "<button class=\"ok\" type=\"submit\">%s</button></form>" % (
                              _esc(str(v.get("id") or "")), int(st.get("index") or 0),
                              "نفّذ الخطوة الموافق عليها" if str(st.get("status")) == "approved"
-                             else "حاول تاني"))
+                             else ("اطلب الموافقة" if str(st.get("status")) == "pending"
+                                   else "حاول تاني")))
         parts.append("</div>")
     rows = _studio_chain_rows(str(v.get("id") or ""))
     parts.append("<h2>سجل التشغيل</h2>")
@@ -19416,6 +19443,7 @@ async def studio_new_form(request: Request):
     """Start a run from the page. Same declarations, same refusal text as the JSON route."""
     sess = _read_session(request) or {}
     sub = str(sess.get("sub") or "").strip()
+    who = str(sess.get("email") or sub)[:120]
     if not sub:
         return RedirectResponse("/login?next=%2Fstudio", status_code=302)
     form = await _form_body(request)
@@ -19439,6 +19467,8 @@ async def studio_new_form(request: Request):
         return RedirectResponse("/studio?err=" + urllib.parse.quote("اختار خطوة واحدة على الأقل"),
                                 status_code=303)
     run = _studio_new(sub, plan)
+    # 3.5.667 (Main 14:15): the run asks before the page is read, not after a second click.
+    _studio_first(run, who)
     return RedirectResponse("/studio/run/" + urllib.parse.quote(str(run.get("id") or "")),
                             status_code=303)
 

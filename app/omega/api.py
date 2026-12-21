@@ -8807,7 +8807,10 @@ def _loop_park_public() -> dict:
                 if _LOOP_PARKED.get("since") else 0.0,
                 "last8": [{"sig": str(e.get("sig") or ""), "ms": e.get("ms"), "at": e.get("at")}
                           for e in _ring],
-                "stacks": [str(e.get("stack") or "")[-600:] for e in _ring[-2:]]}
+                # 3.5.657 (Main 08:30): the full stack, not its last 600 characters. The
+                # bottom of the chain named the syscall (ssl read, socket connect); the TOP
+                # names the caller, and that is the one fact still missing.
+                "stacks": [str(e.get("stack") or "")[-1800:] for e in _ring[-2:]]}
     except Exception:  # noqa: BLE001 - a reading never costs the health body
         return {"cur": "", "since_ms": 0.0, "last8": [], "stacks": []}
 
@@ -8825,7 +8828,7 @@ def _thread_gap_loop() -> None:
             _THREAD_GAP["n"] = int(_THREAD_GAP.get("n") or 0) + 1
             # 3.5.656: every twentieth 1ms wake (about 20ms) also reads the loop thread's
             # innermost frame, so a park longer than 500ms leaves a name behind.
-            if int(_THREAD_GAP["n"]) % 20 == 0:
+            if int(_THREAD_GAP["n"]) % 100 == 0:  # 3.5.657: about every 100ms, not every 20ms
                 _loop_park_sample()
         except Exception:  # noqa: BLE001 - a sleeper that dies proves nothing
             _time.sleep(0.05)

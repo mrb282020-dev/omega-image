@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.703"
+VERSION = "3.5.704"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -7131,6 +7131,13 @@ def _usage_note(ok: bool, err: str = "") -> None:
             else:
                 _USAGE_DIAG["last_kind"] = "empty"
             _USAGE_DIAG["last_hash"] = hashlib.sha256(_cid_now.encode("utf-8")).hexdigest()[:8]
+            try:
+                _turn_sub = str((_TURN.get() or {}).get("sub") or "")
+                _USAGE_DIAG["turn_hash"] = hashlib.sha256(_turn_sub.encode("utf-8")).hexdigest()[:8]
+                _USAGE_DIAG["tls_hash"] = hashlib.sha256(
+                    str(getattr(_QUOTA_TLS, "cid", "") or "").encode("utf-8")).hexdigest()[:8]
+            except Exception as _te:  # noqa: BLE001 - a label never costs a charge
+                logging.getLogger("omega.model").debug("turn label failed %r", _te)
         except Exception as _ke:  # noqa: BLE001 - a label never costs a charge
             logging.getLogger("omega.model").debug("usage kind failed %r", _ke)
     except Exception as _ue:  # noqa: BLE001 - a counter never costs a charge
@@ -7146,6 +7153,8 @@ def _usage_diag_public() -> dict:
                 "last_kind": str(_USAGE_DIAG.get("last_kind") or ""),
                 "read_kind": str(_USAGE_DIAG.get("read_kind") or ""),
                 "read_hash": str(_USAGE_DIAG.get("read_hash") or ""),
+                "turn_hash": str(_USAGE_DIAG.get("turn_hash") or ""),
+                "tls_hash": str(_USAGE_DIAG.get("tls_hash") or ""),
                 "last_hash": str(_USAGE_DIAG.get("last_hash") or ""),
                 "at": int(_USAGE_DIAG.get("at") or 0)}
     except Exception:  # noqa: BLE001

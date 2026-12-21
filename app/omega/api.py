@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.674"
+VERSION = "3.5.675"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41018,6 +41018,8 @@ async def _webchat_route_inner(request: Request):
         if _vimg:
             return await _vision_turn_answer(request, _body0, _vimg)
         resp = await _webchat_impl(request)
+        _pay_trace("impl_returned", _turn.get("msg") if isinstance(_turn, dict) else None,
+                   (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.675
         _stage("impl_done")
         # 3.5.434 (Main 07:34): the gave-up line was wired to two branches and missed the turn
         # that actually gave up. This is the one place the visitor's answer is final, so the
@@ -41097,6 +41099,8 @@ async def _webchat_route_inner(request: Request):
                 _HSTAT["served_at"] = _time.time()
         except Exception:  # noqa: BLE001 - a stat never blocks a reply
             pass
+        _pay_trace("pre_return", _turn.get("msg") if isinstance(_turn, dict) else None,
+                   (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.675
         _stage("pre_return")  # 3.5.384: what is left between the boundary and the handback
         # 3.4.818 (Main 04:38): the client measured 9.9s for a reply the news legs built in
         # 2.2s. The whole request is timed here so the gap is a number, not a guess.

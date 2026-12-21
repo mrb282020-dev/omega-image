@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.660"
+VERSION = "3.5.661"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -5708,6 +5708,12 @@ import http.client
 # and connect time for EVERY urlopen in the tree, without touching any of the 91 call sites.
 # Success and failure are kept apart on purpose: a host that is slow and works is a different
 # defect from a host that is slow and fails, and only the second one belongs out of the chain.
+# 3.5.661 (Main 11:02): the heavy capture runs inside the turn, so the customer pays for it.
+# OMEGA_INSTR=0 (the default) keeps the cheap counters and turns the stack capture off. Six big
+# blocks in 6m24s on 660 against 10 in 68.8 minutes on 658 says the instrument itself may be the
+# freeze, so the next build measures with it quiet rather than arguing about it.
+_INSTR_ON = str(_osx.environ.get("OMEGA_INSTR", "0") or "0").strip().lower() not in (
+    "0", "", "false", "off", "no")
 _CONN_DIAG = {"n": 0, "fail": 0, "over500": 0, "ring": []}
 _CONN_DIAG_LOCK = threading.Lock()
 _ORIG_CONNECT = http.client.HTTPConnection.connect
@@ -8842,6 +8848,10 @@ _LOOP_PARKED = {"sig": "", "since": 0.0, "ring": []}
 _LOOP_IDLE_FRAMES = ("_run_once", "run_forever", "_run", "select", "select_selector")
 
 
+class _InstrOff(Exception):
+    """Raised inside the park capture when the instrumentation is switched off or throttled."""
+
+
 def _loop_park_sample() -> None:
     """One frame read of the loop thread. Cheap, never raises, never touches the loop."""
     try:
@@ -8874,17 +8884,43 @@ def _loop_park_sample() -> None:
         else:
             _stack = ""
             try:
+                if not _INSTR_ON:
+                    raise _InstrOff()
+                # 3.5.661 (Main 11:02): once every five seconds, not on every park. Five seconds
+                # still catches a two-second block, and the formatting stops being a tax on the
+                # loop that is being measured.
+                if (_now - float(_LOOP_PARKED.get("stack_at") or 0.0)) < 5.0:
+                    raise _InstrOff()
+                _LOOP_PARKED["stack_at"] = _now
                 import traceback as _tb  # noqa: PLC0415
                 # 3.5.658 (Main 09:24): format_stack returns OUTERMOST first, so keeping the
                 # tail threw away the app frames - the only ones that name the caller. Keep the
                 # head, and walk far enough out to get past urllib's own twelve frames.
                 _stack = "".join(_tb.format_stack(_f, limit=40))[:1800]
+            except _InstrOff:
+                _stack = ""
             except Exception:  # noqa: BLE001 - a missing stack is a missing detail
                 _stack = ""
             _ring.append({"sig": _sig, "ms": round(_ms, 1), "at": int(_now), "stack": _stack})
         _LOOP_PARKED["ring"] = _ring[-8:]
     except Exception:  # noqa: BLE001 - a sample that raises must never kill the sleeper
         return
+
+
+def _park_slow_public() -> list:
+    """The slowest parks since boot, with the route and the millisecond count."""
+    try:
+        _b = list(_LOOP_LAG.get("blocks") or [])
+        _b.sort(key=lambda e: float(e.get("park_ms") or 0.0), reverse=True)
+        return [{"route": str(e.get("route") or "")[:60],
+                 "park_ms": e.get("park_ms") or 0,
+                 "lag": e.get("lag") or 0,
+                 "park": str(e.get("park") or "")[:60],
+                 "is_loop": bool(e.get("is_loop")),
+                 "at": e.get("at")} for e in _b[:10]]
+    except Exception as _pse:  # noqa: BLE001
+        logging.getLogger("omega.loop").debug("park slow skipped %r", _pse)
+        return []
 
 
 def _loop_park_public() -> dict:
@@ -9362,6 +9398,12 @@ def health(request: Request):
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),
+                             "instr_on": bool(_INSTR_ON),
+                             # 3.5.661 (Main 11:00): the block record carries park_ms and the
+                             # route already; this is the same pair as a short list, shaped like
+                             # conn_loop_slow, so "which route, which read, how many ms" is one
+                             # read instead of a walk through blocks_recent.
+                             "park_slow": _park_slow_public(),
                              "thread_gap_ms": float(_THREAD_GAP.get("worst_ms") or 0.0),
                              "thread_gap_n": int(_THREAD_GAP.get("n") or 0),
                              # 3.5.656: the turn's slowest statement and whether the connection

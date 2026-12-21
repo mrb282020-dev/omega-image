@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.696"
+VERSION = "3.5.697"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -64719,6 +64719,13 @@ def _auth_throttle(kind: str, request, email: str = "", record: bool = True) -> 
         return False
 
 
+async def _auth_throttle_a(kind: str, request, email: str = "", record: bool = True) -> bool:
+    """3.5.697 (Main 23:34): the throttle counter is a store round trip, and it ran on the event
+    loop - three of them per sign-in, which is where read:1116 came from on /api/auth/login.
+    The same check, off the loop; the sync version stays for the callers that are not async."""
+    return await _in_exec(_auth_throttle, kind, request, email, record)
+
+
 def _auth_too_many(kind: str):
     window, _ = _AUTH_LIMITS.get(kind, (3600, 10))
     return JSONResponse({"ok": False, "error": "too_many_requests",
@@ -65210,9 +65217,9 @@ async def auth_signup(request: Request):
     if _auth_verify_required() and not _auth_mail_ready() and not _auth_dev_link():
         # Only when verification is required does a missing sender strand an account.
         return _auth_json({"ok": False, "error": "mail_not_configured"}, 503)
-    if (not _auth_throttle("signup_ip", request)
-            or not _auth_throttle("signup_email", request, email)
-            or not _auth_throttle("signup_addr", request, email)):
+    if (not await _auth_throttle_a("signup_ip", request)
+            or not await _auth_throttle_a("signup_email", request, email)
+            or not await _auth_throttle_a("signup_addr", request, email)):
         return _auth_too_many("signup_ip")
     try:
         store = _auth_store()
@@ -65293,9 +65300,9 @@ async def auth_login(request: Request):
         _nx = ""
     if not _auth_email_ok(email) or not pw:
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
-    if (not _auth_throttle("login_ip", request)
-            or not _auth_throttle("login_email", request, email, record=False)
-            or not _auth_throttle("login_addr", request, email, record=False)):
+    if (not await _auth_throttle_a("login_ip", request)
+            or not await _auth_throttle_a("login_email", request, email, record=False)
+            or not await _auth_throttle_a("login_addr", request, email, record=False)):
         # 3.5.011 (Main 06:01): the pair ceiling cannot close this door alone, because the
         # source address rotates across the proxy fleet and the pair key carries it. The
         # address ceiling does not, so eight failed attempts close it for the rest of the
@@ -65312,12 +65319,12 @@ async def auth_login(request: Request):
     stored = str((row or {}).get("pass_hash") or "")
     if not stored:
         await _in_exec(_auth_dummy_verify, pw)  # 3.5.669: the same work as a real verify, still off the loop
-        _auth_throttle("login_email", request, email)
-        _auth_throttle("login_addr", request, email)
+        await _auth_throttle_a("login_email", request, email)
+        await _auth_throttle_a("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
     if not await _in_exec(_auth_verify_password, pw, stored):  # 3.5.669
-        _auth_throttle("login_email", request, email)
-        _auth_throttle("login_addr", request, email)
+        await _auth_throttle_a("login_email", request, email)
+        await _auth_throttle_a("login_addr", request, email)
         return _auth_json({"ok": False, "error": "bad_credentials"}, 401)
     try:
         await _in_exec(_auth_store().touch_login, str(row["id"]))

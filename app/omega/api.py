@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.686"
+VERSION = "3.5.687"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -49313,6 +49313,14 @@ def _stated_price_ask(msg):
         return ""
     if not _price_word(low):
         return ""
+    # 3.5.687 (Main 22:52): «كام» alone is a counting word, not a price word. «كام عدد سكان
+    # مصر ٢٠٢٦؟» was answered «الـ2026 مش رقم في قايمة الأسعار عندي. أنهي خدمة تقصد؟» - the
+    # question was read as a stated price because a bare «كام» plus any number looked like money.
+    # A price question either names a service we sell or carries a money word.
+    _money_word = any(w in low for w in ("سعر", "بكام", "بكم", "تكلفة", "تكلفه", "أسعار",
+                                         "اسعار", "price", "cost"))
+    if not _money_word and not _catalog_hits(_rel_norm(low)):
+        return ""
     if _is_write_request(low) or _is_build_request(low):
         return ""
     if any(any(w in low for w in words) for words, _line in _SERVICE_PRICES):
@@ -49347,6 +49355,9 @@ def _stated_price_ask(msg):
             r"|بلاستيشن|اكس بوكس|ايربودز|ماك بوك|جالاكسي|iphone|samsung|xiaomi|huawei|laptop"
             r"|ipad|playstation|xbox|airpods)\s*([0-9][0-9,]{0,3})", _en):
         _prodnum.add(_p.replace(",", ""))
+    # 3.5.687: a year in the question is a date, not a price. ٢٠٢٦ in «كام عدد سكان مصر ٢٠٢٦؟»
+    # was read as the stated amount and answered as a price.
+    _years = set(_re.findall(r"(?<!\d)((?:19|20)\d{2})(?!\d)", _en))
     nums = _re.findall(r"\d[\d,]*", _en)
     val = None
     for n in nums:
@@ -49355,7 +49366,8 @@ def _stated_price_ask(msg):
         except Exception:  # noqa: BLE001
             continue
         if v >= 10 and str(n).replace(",", "") not in _karat \
-                and str(n).replace(",", "") not in _prodnum:
+                and str(n).replace(",", "") not in _prodnum \
+                and str(n).replace(",", "") not in _years:
             val = v
             break
     if val is None:

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.705"
+VERSION = "3.5.706"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8706,10 +8706,6 @@ def _jobs_on_startup() -> None:
         # account store's connect on the event loop - 2.13s and 2.24s measured, both on the
         # first hit after boot, while /health answered in 0.089s. The connection is opened here
         # instead, before any client arrives.
-        threading.Thread(target=_task_wrap("auth_store_warm", _auth_store_warm), daemon=True).start()
-        threading.Thread(target=_task_wrap("visits_warm", _visits_ready_warm), daemon=True).start()
-        threading.Thread(target=_task_wrap("roles_warm", _roles_store_warm), daemon=True).start()
-        threading.Thread(target=_task_wrap("mfa_warm", _mfa_store_warm), daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
         from . import providers as _pv_or_loop

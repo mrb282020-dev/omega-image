@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.666"
+VERSION = "3.5.667"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -710,6 +710,10 @@ _ROUTE_DECL = {
     ("GET", "/lab"): ("public", 240),
     ("GET", "/leakwatch"): ("session", 120),
     ("GET", "/login"): ("public", 240),
+    # 3.5.667 (Main 16:08): the login form was a GET, so a browser with JS blocked or still
+    # loading submitted the password in the query string - history, Referer, access log. It is a
+    # POST now, and this handler re-renders the page without reading anything from the request.
+    ("POST", "/login"): ("public", 240),
     ("GET", "/mfa"): ("public", 240),
     ("GET", "/mfa/recover"): ("public", 240),
     ("GET", "/api/mfa/status"): ("session", 60),
@@ -19543,6 +19547,17 @@ def auth_logout():
     resp.delete_cookie(SESSION_COOKIE)
     resp.delete_cookie(STATE_COOKIE)
     return resp
+
+
+@app.post("/login")
+def login_post(request: Request):
+    """3.5.667 (Main 16:08): the fallback submit, now a POST.
+
+    The form is handled by JS and never reaches here in a normal browser; this exists so a
+    browser with JS blocked or still loading posts the body instead of putting the password
+    in the URL. Nothing is read from the request, so nothing can be logged or echoed.
+    """
+    return login_page(request)
 
 
 @app.get("/login")
@@ -41181,7 +41196,7 @@ async def _webchat_route_inner(request: Request):
                     # 3.4.503 (Main 21:34): the last words check, on every path that can
                     # reach the page - no promise to look something up later, no price
                     # opening a how-to answer.
-                    _a = _content_guard(str(_turn.get("msg") or ""), _a)
+                    _a = await _in_exec(_content_guard, str(_turn.get("msg") or ""), _a)  # 3.5.667 (Main 15:56): the guard makes blocking model calls; it ran on the loop
                     _a = _strip_plumbing(_a)
                     _a = _strip_search_offer(_a)
                     if _a and _HANDOFF_RE.search(_a) and not _handoff_ok(_turn.get("msg") or "", _a):
@@ -64179,7 +64194,7 @@ _AUTH_FORM_CSS = """
 
 # 3.5.000: the email form that sits above the Google button on /login. The Google
 # button and everything under it are untouched.
-_AUTH_LOGIN_FORM = """<form id="lf" class="form" novalidate>
+_AUTH_LOGIN_FORM = """<form id="lf" class="form" method="post" action="/login" novalidate>
       <label class="lbl" for="lem">الإيميل</label>
       <input id="lem" class="inp" type="email" name="email" inputmode="email"
              autocomplete="username" placeholder="name@example.com" required>

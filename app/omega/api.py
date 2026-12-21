@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.695"
+VERSION = "3.5.696"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -7140,6 +7140,8 @@ def _usage_diag_public() -> dict:
                 "failed": int(_USAGE_DIAG.get("failed") or 0),
                 "last_error": str(_USAGE_DIAG.get("last_error") or "")[:200],
                 "last_kind": str(_USAGE_DIAG.get("last_kind") or ""),
+                "read_kind": str(_USAGE_DIAG.get("read_kind") or ""),
+                "read_hash": str(_USAGE_DIAG.get("read_hash") or ""),
                 "last_hash": str(_USAGE_DIAG.get("last_hash") or ""),
                 "at": int(_USAGE_DIAG.get("at") or 0)}
     except Exception:  # noqa: BLE001
@@ -8685,6 +8687,11 @@ def _jobs_on_startup() -> None:
         threading.Thread(target=_boot_record, daemon=True).start()  # 3.5.601
         threading.Thread(target=_warm_turn, daemon=True).start()  # 3.5.613
         threading.Thread(target=_storetest_once, daemon=True).start()
+        # 3.5.696 (Main 23:28): the first /api/auth/* or /api/account request paid for the
+        # account store's connect on the event loop - 2.13s and 2.24s measured, both on the
+        # first hit after boot, while /health answered in 0.089s. The connection is opened here
+        # instead, before any client arrives.
+        threading.Thread(target=_task_wrap("auth_store_warm", _auth_store_warm), daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
         from . import providers as _pv_or_loop
@@ -18100,6 +18107,15 @@ async def api_account(request: Request):
     _tier = _tier_of(sub or "")
     _limit = _tier.get("daily_messages")
     _used = 0
+    # 3.5.696 (Main 23:28): the write side says which identity it charged; the read side says
+    # which identity it asked for. Same page, same day, two hashes - one comparison.
+    try:
+        _USAGE_DIAG["read_hash"] = hashlib.sha256(str(sub or "").encode("utf-8")).hexdigest()[:8]
+        _USAGE_DIAG["read_kind"] = ("empty" if not sub else
+                                    ("anon" if str(sub).startswith("anon:") else
+                                     ("visitor" if str(sub).startswith("v:") else "client")))
+    except Exception as _re:  # noqa: BLE001 - a label never costs the page
+        logging.getLogger("omega.model").debug("read label failed %r", _re)
     try:
         _day = _cairo_now().date().isoformat()
         # 3.5.694 (Main 23:23): this was a synchronous store call inside the handler, so a
@@ -64124,6 +64140,15 @@ class _PgAuthStore:
 
 
 _AUTH_STORE = {"obj": None, "err": "", "warned": False}
+
+
+def _auth_store_warm() -> None:
+    """Open the account store's connection at boot, so no first request pays for it."""
+    try:
+        _auth_store()
+        logging.getLogger("omega.auth").info("account store warmed at boot")
+    except Exception as _we:  # noqa: BLE001 - a warm-up that fails is a slower first request
+        logging.getLogger("omega.auth").warning("account store warm failed: %r", _we)
 
 
 def _auth_store():

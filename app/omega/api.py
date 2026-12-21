@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.657"
+VERSION = "3.5.658"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8789,7 +8789,10 @@ def _loop_park_sample() -> None:
             _stack = ""
             try:
                 import traceback as _tb  # noqa: PLC0415
-                _stack = "".join(_tb.format_stack(_f, limit=12))[-1800:]
+                # 3.5.658 (Main 09:24): format_stack returns OUTERMOST first, so keeping the
+                # tail threw away the app frames - the only ones that name the caller. Keep the
+                # head, and walk far enough out to get past urllib's own twelve frames.
+                _stack = "".join(_tb.format_stack(_f, limit=40))[:1800]
             except Exception:  # noqa: BLE001 - a missing stack is a missing detail
                 _stack = ""
             _ring.append({"sig": _sig, "ms": round(_ms, 1), "at": int(_now), "stack": _stack})
@@ -8810,7 +8813,7 @@ def _loop_park_public() -> dict:
                 # 3.5.657 (Main 08:30): the full stack, not its last 600 characters. The
                 # bottom of the chain named the syscall (ssl read, socket connect); the TOP
                 # names the caller, and that is the one fact still missing.
-                "stacks": [str(e.get("stack") or "")[-1800:] for e in _ring[-2:]]}
+                "stacks": [str(e.get("stack") or "")[:1800] for e in _ring[-2:]]}
     except Exception:  # noqa: BLE001 - a reading never costs the health body
         return {"cur": "", "since_ms": 0.0, "last8": [], "stacks": []}
 

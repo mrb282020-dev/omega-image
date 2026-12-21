@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.678"
+VERSION = "3.5.679"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41389,7 +41389,7 @@ async def _webchat_route_inner(request: Request):
                     # lookup either earns it a half-line or turns it into the honest statement.
                     # Never empties an answer, never refuses a turn, never adds a hedge.
                     try:
-                        if (_TURN.get() or {}).get("pay_route"):
+                        if resp.get("pay_final") or (_TURN.get() or {}).get("pay_route"):
                             # 3.5.677: the owner's money sentence is final; a generated
                             # rewrite of it is a different answer to a different question.
                             _ndrop, _a2 = False, resp.get("answer")
@@ -41973,6 +41973,13 @@ async def _webchat_route_inner(request: Request):
         pass
     _pay_trace("final_return", _turn.get("msg") if isinstance(_turn, dict) else None,
                (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.678: outside the handler
+    try:
+        if isinstance(resp, dict):
+            # 3.5.679 (Main 21:59): an internal marker never reaches the customer's JSON.
+            resp.pop("pay_final", None)
+            resp.pop("pay_route", None)
+    except Exception as _pe2:  # noqa: BLE001 - a tidy-up never costs a reply
+        logging.getLogger("omega.core").debug("pay flag strip skipped %r", _pe2)
     return resp
 
 
@@ -44305,7 +44312,7 @@ async def _webchat_impl_inner(request: Request):
                     _tnm["pay_route"] = True
             except Exception as _pe:  # noqa: BLE001 - a mark never costs a reply
                 logging.getLogger("omega.core").debug("pay route mark skipped %r", _pe)
-            return {"answer": _pra, "sources": [], "seconds": 0}
+            return {"answer": _pra, "sources": [], "seconds": 0, "pay_final": True}
     # 3.4.411 (Main 13:20): a request to upgrade is its own intent, answered here. A plan is a
     # product Omar sells: it is never a service price, never a discount, never "free" to
     # someone trying to pay, and it never reaches the price table, the store or the model.

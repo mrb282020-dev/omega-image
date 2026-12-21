@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.684"
+VERSION = "3.5.685"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -48078,6 +48078,19 @@ def _content_guard(msg, ans):
                 return _nf
         except Exception:  # noqa: BLE001 - a figure check never costs a reply
             _guard_err("content_guard:number")
+        # 3.5.685 (Main 22:35): the same rule as the figure check, for the value's type. This
+        # guard runs on every path that reaches the page, so a year question is caught here even
+        # when an earlier stage returned its own answer. «اتبنى سنة كام» answered with a duration,
+        # a height or an architect is an answer about the wrong dimension.
+        try:
+            _yv = _year_type_guard(msg, _a)
+            if _yv != _a:
+                logging.getLogger("omega.style").warning(
+                    "year question answered without a year at the content guard %s msg_len=%d",
+                    _evt("year_type_cg", "WC029"), len(str(msg or "")))
+                return _yv
+        except Exception:  # noqa: BLE001 - a type check never costs a reply
+            _guard_err("content_guard:year")
         _a = _strip_narration(_a)
         # 3.4.506: a disclaimer that implies the answer was checked has no place on a general
         # answer that never touched a source («خد بالك إن المصادر ممكن تكون مش من النهاردة»).

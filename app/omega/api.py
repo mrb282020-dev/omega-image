@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.673"
+VERSION = "3.5.674"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9435,6 +9435,8 @@ def health(request: Request):
                              "conn_slow": _conn_slow_public(),
                              # 3.5.673: how many sockets were opened on the event loop.
                              "conn_on_loop": int(_CONN_DIAG.get("on_loop") or 0),
+                             # 3.5.674: the chat path, in order, for the numbers defect.
+                             "pay_trace": list(_PAY_TRACE[-40:]),
                              # 3.5.660: the evidence list - loop-thread connects only.
                              "conn_loop_slow": _conn_loop_slow_public(),
                              "conn_over500": int(_CONN_DIAG.get("over500") or 0),
@@ -40158,6 +40160,7 @@ _EMPTY_REPLY = "الخدمة زحمة دلوقتي. استنى حوالي دقي
 @app.post("/api/webchat/stream")
 async def webchat_stream(request: Request):
     """3.5.331: the same turn as /api/webchat, delivered while it is being written.
+    _pay_trace("webchat_stream entry")
 
     Events: "chunk" as the model produces text, then one "final" carrying exactly what
     /api/webchat returns (answer, sources, job, deleted, error). A turn the guards answer
@@ -40891,6 +40894,7 @@ async def _vision_turn_answer(request, body, img):
 @app.post("/api/webchat")
 async def webchat(request: Request):
     """3.5.352: the handler runs inside a finally that writes the turn."""
+    _pay_trace("webchat entry")
     # 3.5.618 (Main 22:36 and 03:07): the stage table used to start at the turn and stop at
     # `impl_done`, and the biggest blocks carry an empty task label - they land outside it.
     # Two marks here close the window: `req_in` before the body is read, `req_out` on the way
@@ -40928,6 +40932,7 @@ async def webchat(request: Request):
 
 async def _webchat_route_inner(request: Request):
     """Every answer path persists, including the instant ones.
+    _pay_trace("_webchat_route_inner entry")
 
     Twelve of the thirteen returns inside the handler used to skip the store entirely, so a
     fact accepted with a friendly reply was never written down. The wrapper saves once, on
@@ -43568,6 +43573,7 @@ def _dg_guard(question, answer, has_source=False, history=None):
 
 async def _webchat_impl(request: Request):
     """3.5.165 (Main 06:30): «مش لاقي» never leaves the building.
+    _pay_trace("_webchat_impl entry")
 
     The net first sat inside the reply pipeline, after the answer was cleaned, and a live test
     still returned «مش لاقي مصدر موثوق للإجابة دي.» because that answer came from a layer that
@@ -43748,6 +43754,7 @@ async def _webchat_impl(request: Request):
 
 
 async def _webchat_impl_inner(request: Request):
+    _pay_trace("_webchat_impl_inner entry")
     # 3.4.320 (Main 10:44): a visitor can use the chat and the sale path without signing in.
     # _anon only marks the turn; every order and config route keeps its own session gate.
     _anon = not _read_session(request)
@@ -44274,6 +44281,7 @@ async def _webchat_impl_inner(request: Request):
     # checked here, above the plan branch, the price path and the model.
     if not _ft:
         _pra = _pay_route_answer(msg, body.get("history") or [])
+        _pay_trace("pay_route_answer", msg, _pra or "<empty>")  # 3.5.674
         if _pra:
             logging.getLogger("omega.core").info("pay route answered first len=%d", len(_pra))
             return {"answer": _pra, "sources": [], "seconds": 0}
@@ -48357,6 +48365,25 @@ _TRANSFER_NUM = "01032861841"
 _PAY_ASK_WORDS = ("أدفع", "ادفع", "الدفع", "دفع", "أحوّل", "احول", "التحويل", "تحويل",
                   "فيزا", "فودافون كاش", "فودافون", "انستاباي", "إنستاباي", "instapay",
                   "فودفون", "محفظة", "المحفظة", "كاش")
+
+
+# 3.5.674 (Main 21:36): a numbers-path trace, in memory, readable from /health.
+# Five builds went by without this path moving, and every attempt reasoned from the outside:
+# the answer was «تقريبًا 30», then «194», then an IBAN, and none of it said WHICH function saw
+# the message first. The ring records the entry of every chat function and the result of the
+# deterministic pay-route answer, so the next question is answered by a reading, not a theory.
+_PAY_TRACE = []
+
+
+def _pay_trace(where, msg=None, out=None) -> None:
+    """Record one step of the chat path. Never raises, never costs a turn."""
+    try:
+        _PAY_TRACE.append({"at": int(_time.time()), "where": str(where)[:40],
+                           "msg": str(msg or "")[:120], "out": str(out or "")[:160]})
+        if len(_PAY_TRACE) > 40:
+            del _PAY_TRACE[:-40]
+    except Exception as _te:  # noqa: BLE001 - a trace never costs a reply
+        logging.getLogger("omega.core").debug("pay trace skipped %r", _te)
 
 
 def _payment_ask(msg) -> bool:

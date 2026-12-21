@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.676"
+VERSION = "3.5.677"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41389,9 +41389,14 @@ async def _webchat_route_inner(request: Request):
                     # lookup either earns it a half-line or turns it into the honest statement.
                     # Never empties an answer, never refuses a turn, never adds a hedge.
                     try:
-                        _a2, _ndrop = await _in_exec(_claim_source_net, resp.get("answer"),
-                                                     _turn.get("msg") or "",
-                                                     resp.get("sources") or [])
+                        if (_TURN.get() or {}).get("pay_route"):
+                            # 3.5.677: the owner's money sentence is final; a generated
+                            # rewrite of it is a different answer to a different question.
+                            _ndrop, _a2 = False, resp.get("answer")
+                        else:
+                            _a2, _ndrop = await _in_exec(_claim_source_net, resp.get("answer"),
+                                                         _turn.get("msg") or "",
+                                                         resp.get("sources") or [])
                         if _ndrop and not _is_build_reply(resp):
                             resp["answer"] = _a2
                             # 3.5.556 (Main 09:11): the card rule above ran before this one, so a
@@ -44290,6 +44295,16 @@ async def _webchat_impl_inner(request: Request):
         _pay_trace("pay_route_answer", msg, _pra or "<empty>")  # 3.5.674
         if _pra:
             logging.getLogger("omega.core").info("pay route answered first len=%d", len(_pra))
+            # 3.5.677 (Main 21:49): this answer is final. It is the owner's own sentence,
+            # decided by the pay-route gate, and no later stage may rewrite it - the claim net
+            # below replaced it with a generated SWIFT/IBAN explanation twice, which is a
+            # different answer to a different question. The mark travels on the turn dict.
+            try:
+                _tnm = _TURN.get()
+                if isinstance(_tnm, dict):
+                    _tnm["pay_route"] = True
+            except Exception as _pe:  # noqa: BLE001 - a mark never costs a reply
+                logging.getLogger("omega.core").debug("pay route mark skipped %r", _pe)
             return {"answer": _pra, "sources": [], "seconds": 0}
     # 3.4.411 (Main 13:20): a request to upgrade is its own intent, answered here. A plan is a
     # product Omar sells: it is never a service price, never a discount, never "free" to

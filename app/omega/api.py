@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.694"
+VERSION = "3.5.695"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -7103,7 +7103,8 @@ def _note_caller(cid, provider) -> None:
 # tell which. A silent failed write is worse than no write: the reader of the log assumes the cap
 # is counting while a free client spends the owner's money with no ceiling. The counters below are
 # the answer, and /health carries them.
-_USAGE_DIAG = {"attempted": 0, "ok": 0, "failed": 0, "last_error": "", "at": 0}
+_USAGE_DIAG = {"attempted": 0, "ok": 0, "failed": 0, "last_error": "", "at": 0,
+               "last_kind": "", "last_hash": ""}
 
 
 def _usage_note(ok: bool, err: str = "") -> None:
@@ -7115,6 +7116,19 @@ def _usage_note(ok: bool, err: str = "") -> None:
             _USAGE_DIAG["failed"] = int(_USAGE_DIAG.get("failed") or 0) + 1
             _USAGE_DIAG["last_error"] = str(err or "unknown")[:200]
         _USAGE_DIAG["at"] = int(_time.time())
+        try:
+            _cid_now = str(_quota_cid() or "")
+            if _cid_now == INTERNAL_CID:
+                _USAGE_DIAG["last_kind"] = "internal"
+            elif _cid_now.startswith("anon:"):
+                _USAGE_DIAG["last_kind"] = "anon"
+            elif _cid_now:
+                _USAGE_DIAG["last_kind"] = "client"
+            else:
+                _USAGE_DIAG["last_kind"] = "empty"
+            _USAGE_DIAG["last_hash"] = hashlib.sha256(_cid_now.encode("utf-8")).hexdigest()[:8]
+        except Exception as _ke:  # noqa: BLE001 - a label never costs a charge
+            logging.getLogger("omega.model").debug("usage kind failed %r", _ke)
     except Exception as _ue:  # noqa: BLE001 - a counter never costs a charge
         logging.getLogger("omega.model").debug("usage note failed %r", _ue)
 
@@ -7125,6 +7139,8 @@ def _usage_diag_public() -> dict:
                 "ok": int(_USAGE_DIAG.get("ok") or 0),
                 "failed": int(_USAGE_DIAG.get("failed") or 0),
                 "last_error": str(_USAGE_DIAG.get("last_error") or "")[:200],
+                "last_kind": str(_USAGE_DIAG.get("last_kind") or ""),
+                "last_hash": str(_USAGE_DIAG.get("last_hash") or ""),
                 "at": int(_USAGE_DIAG.get("at") or 0)}
     except Exception:  # noqa: BLE001
         return {}

@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.675"
+VERSION = "3.5.676"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41966,6 +41966,8 @@ async def _webchat_route_inner(request: Request):
             resp["seconds"] = round(_time.time() - _t0, 2)
     except Exception:  # noqa: BLE001 - timing never fails a reply
         pass
+        _pay_trace("final_return", _turn.get("msg") if isinstance(_turn, dict) else None,
+                   (resp or {}).get("answer") if isinstance(resp, dict) else resp)  # 3.5.676
     return resp
 
 

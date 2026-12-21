@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.687"
+VERSION = "3.5.688"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -44365,21 +44365,51 @@ async def _webchat_impl_inner(request: Request):
     # here in the chat, not only through an endpoint.
     if _cap_is_delete(_rmsg):
         _sess_d = _read_session(request) or {}
-        _cid_d = str(_sess_d.get("sub") or _sess_d.get("email") or "")[:120]
         _sid_d = str(body.get("session_id") or "").strip()[:120]
+        # 3.5.688 (Main 22:52, item 3): the delete looked only at a signed-in subject, so a
+        # signed-out client was told «مفيش محادثة محفوظة عندنا للمسح» while the next question was
+        # answered from the conversation they had just asked us to forget. Three writers key the
+        # same person three ways - the session subject, the visitor identity the history uses, and
+        # the allowance bucket the capture rows use - so the wipe covers all three.
+        _ids = []
+        _sub_d = str(_sess_d.get("sub") or _sess_d.get("email") or "")[:120]
+        try:
+            _mid = str(_mem_ident(request, body)[0] or "")[:120]
+        except Exception as _ie:  # noqa: BLE001 - an identity that cannot be read is skipped
+            logging.getLogger("omega.capture").warning("delete identity failed %r", _ie)
+            _mid = ""
+        try:
+            _ccid = str(_cap_cid(request) or "")[:120]
+        except Exception as _ce:  # noqa: BLE001
+            logging.getLogger("omega.capture").warning("delete cap id failed %r", _ce)
+            _ccid = ""
+        for _i in (_sub_d, _mid, _ccid):
+            if _i and _i not in _ids:
+                _ids.append(_i)
         _n_del = -1
         _n_fb = 0
-        # 3.4.157: the client id is the scope now; a page that sent no session id still gets
-        # a real delete instead of "nothing was there".
-        if _cid_d:
-            _n_del = await _in_exec(_cap_delete, _cid_d)
-            # The promise is the whole session, history included: the next message must not
-            # answer from the conversation the client asked us to forget.
-            if _n_del >= 0:
-                _hist_gone = await _in_exec(_neon_sql, "DELETE FROM omega_kv WHERE k = $1 RETURNING k",
-                                       [_HIST_KEY + _cid_d[:80]])
+        if _ids:
+            _n_del = 0
+            for _cid_d in _ids:
+                _one = await _in_exec(_cap_delete, _cid_d)
+                if _one >= 0:
+                    _n_del += _one
+                # The promise is the whole session, history included: the next message must not
+                # answer from the conversation the client asked us to forget.
+                _hist_gone = await _in_exec(
+                    _neon_sql, "DELETE FROM omega_kv WHERE k = $1 RETURNING k",
+                    [_hist_key(_cid_d, _sid_d)])
                 _n_del += len((_hist_gone or {}).get("rows") or [])
-                _n_fb = _feedback_sweep(_cid_d)
+                # 3.5.688: the usage rows are part of the same person's record.
+                try:
+                    _tu = await _in_exec(
+                        _neon_sql,
+                        "DELETE FROM omega_tool_usage WHERE client_id=$1 RETURNING tool",
+                        [_cid_d])
+                    _n_del += len((_tu or {}).get("rows") or [])
+                except Exception as _te:  # noqa: BLE001 - a failed sub-delete is said below
+                    logging.getLogger("omega.capture").warning("delete usage failed %r", _te)
+                _n_fb += _feedback_sweep(_cid_d)
         logging.getLogger("omega.capture").warning(
             "delete phrase: signed=%s session=%s deleted=%d feedback=%d",
             bool(_cid_d), bool(_sid_d), _n_del, _n_fb)

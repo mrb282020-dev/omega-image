@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.680"
+VERSION = "3.5.681"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -15901,7 +15901,8 @@ SERVICE_CATALOG = (
      "price_text": "250 جنيه للفحص، أو 10 فحوصات بـ2,000 جنيه.",
      "line": "فحص الفيديو أو الصورة 250 جنيه، أو 10 فحوصات بـ2,000 جنيه. ده غير تصوير الفيديو، "
              "اللي هو 200 جنيه للفيديو الواحد.",
-     "words": ("فاحص المحتوى", "فحص فيديو", "فحص الفيديو", "فحص صورة", "فحص المحتوى"),
+     "words": ("فاحص المحتوى", "فاحص محتوى", "فحص فيديو", "فحص الفيديو", "فحص صورة",
+               "فحص المحتوى", "فحص محتوى", "فحص محتوي", "فحص محتوى الفيديو"),
      "order": "عايز فحص محتوى", "kind": "priced"},
 )
 
@@ -16033,6 +16034,39 @@ def _catalog_price_answer(rows, low=""):
     _lines = [str(r.get("line") or r.get("price_text") or "").strip() for r in rows[:3]]
     return ("فيه أكتر من حاجة بالاسم ده، وكل واحدة سعرها مختلف: " + " | ".join(_lines)
             + " تحب أنهي واحدة؟")
+
+
+# 3.5.681 (Main 22:17): an order that names a service we sell is a price question even when it
+# carries no price word. «عايز فحص محتوى بـ٢٥٠» reached the model and came back «فحص الثغرات
+# 2000 جنيه» - a service pulled in 3.5.066, at a figure deleted then, while the catalogue says
+# 250. The catalogue's own line is the answer, and its number is the number the customer sees.
+_ORDER_CUES = ("عايز", "عاوز", "محتاج", "مطلوب", "اطلب", "أطلب")
+_ORDER_WORK_ROWS = frozenset(("ترجمة", "مراجعة لغوية"))
+
+
+def _catalog_order_answer(msg):
+    """The catalogue's own line for an order that names one of our services, or ""."""
+    try:
+        low = _rel_norm(msg)
+        if not low:
+            return ""
+        if not any(_rel_norm(w) in low for w in _ORDER_CUES):
+            return ""
+        # Only a row that carries a price or a quote answers here: a plan or free row has no
+        # number of its own, and «عايز ترجمة» is work, not a purchase.
+        # «عايز ترجمة» is a request to translate, not to buy: the work rows are named but
+        # never answered with their price line here.
+        rows = [r for r in _catalog_hits(low)
+                if str(r.get("kind") or "") in ("priced", "quoted")
+                and str(r.get("name") or "") not in _ORDER_WORK_ROWS]
+        if not rows:
+            return ""
+        if _is_write_request(msg) or _is_build_request(msg):
+            return ""
+        return _catalog_price_answer(rows, low)
+    except Exception:  # noqa: BLE001 - a table lookup never breaks a reply
+        _guard_err("catalog_order")
+        return ""
 
 
 def _self_price_answer(msg):
@@ -27940,6 +27974,9 @@ def _is_press_url(url: str) -> bool:
 # 3.4.917: one question, one estimate. The memo keeps the first hedged figure a question
 # produced so a later turn repeats it instead of inventing a second one.
 _EST_MEMO = {}
+# 3.5.681: words that ask the question, not words that name its subject.
+_Q_STOP = frozenset(("كام", "كم", "ايه", "إيه", "نسبه", "نسبة", "دلوقتي", "حاليا", "حاليًا",
+                     "الان", "الآن", "في", "من", "عن", "هو", "هي", "يعني", "قد"))
 _EST_MEMO_MAX = 400
 
 _SEARCH_BUDGET_SECONDS = 12.0
@@ -44325,6 +44362,19 @@ async def _webchat_impl_inner(request: Request):
                 logging.getLogger("omega.core").debug("pay route mark skipped %r", _pe)
             return {"answer": _pra, "sources": [], "seconds": 0, "pay_final": True,
                     "pay_answer": _pra}  # 3.5.680: the sentence itself rides along
+    # 3.5.681 (Main 22:17): the price is said in the conversation. An order for a service we
+    # sell is answered from the catalogue before the plan branch, the price table and the model.
+    if not _ft:
+        _coa = _catalog_order_answer(msg)
+        if _coa:
+            logging.getLogger("omega.price").info("catalog order answered len=%d", len(_coa))
+            try:
+                _tnc = _TURN.get()
+                if isinstance(_tnc, dict):
+                    _tnc["price_row"] = True
+            except Exception as _ce:  # noqa: BLE001 - a mark never costs a reply
+                logging.getLogger("omega.core").debug("catalog mark skipped %r", _ce)
+            return {"answer": _coa, "sources": [], "seconds": 0, "price_row": True}
     # 3.4.411 (Main 13:20): a request to upgrade is its own intent, answered here. A plan is a
     # product Omar sells: it is never a service price, never a discount, never "free" to
     # someone trying to pay, and it never reaches the price table, the store or the model.
@@ -45503,9 +45553,23 @@ async def _webchat_impl_inner(request: Request):
                     r"(حوالي|حوالى|حوالين|تقريب|تقدير|إحصائي|احصائي|أكثر من|اكثر من|"
                     r"أقل من|اقل من|بين .{0,12}و|about|around|roughly|approximately|"
                     r"more than|less than|estimate)", _ans_txt))
-                _key = _rel_norm(_q_txt)[:120]
+                # 3.5.681: the memo key drops the question words, so two phrasings of one
+                # question share one estimate. «نسبة البطالة في مصر كام؟» and «إيه نسبة البطالة
+                # في مصر؟» produced 7.3 and 6.5 on one day under two different keys.
+                _key = " ".join(_w for _w in _rel_norm(_q_txt).split()
+                                if _w not in _Q_STOP)[:120]
                 _memo = _EST_MEMO.get(_key)
                 if _hedged:
+                    # 3.5.681 (Main 22:17): the hedge stays, the authority's name goes.
+                    _stat_txt, _stat_gone = _stat_attribution_strip(_ans_txt)
+                    if _stat_gone:
+                        logging.getLogger("omega.webchat").warning(
+                            "unsourced estimate dropped its official attribution %s msg_len=%d",
+                            _evt("stat_attribution", "WC026"), len(_q_txt))
+                        if "تقدير" not in _stat_txt:
+                            _stat_txt = _stat_txt.rstrip(". ") + ". ده تقدير مش رقم رسمي."
+                        _ans_txt = _stat_txt
+                        answer = _ans_txt
                     # keep the first estimate this question produced, and reuse it from now
                     # on, so the same question cannot answer ten million today and twenty
                     # tomorrow.
@@ -48482,6 +48546,32 @@ def _pay_route_answer(msg, history) -> str:
                 "وبعد ما توافق عليه أديك رقم التحويل.")
     except Exception:  # noqa: BLE001 - a money answer never breaks a turn
         return ""
+
+
+# 3.5.681 (Main 22:17, item 3): an estimate with no source may not wear an official name.
+# «نسبة البطالة في مصر كام؟» came back «تقريبًا 6.5% حسب آخر البيانات الرسمية المعلنة من
+# الجهاز المركزي للتعبئة العامة والإحصاء» with no card at all - a hedge around a figure the
+# answer then attributed to a body that never said it. The figure may stay an estimate; the
+# authority's name may not, and the sentence has to say it is an estimate.
+_STAT_ATTRIB = (
+    r"\s*حسب\s+آخر\s+البيانات[^.،\n]*",
+    r"\s*حسب\s+أحدث\s+البيانات[^.،\n]*",
+    r"\s*حسب\s+(?:ال)?بيانات\s+الرسمية[^.،\n]*",
+    r"\s*وفق[اً]?\s+(?:ال)?بيانات[^.،\n]*",
+    r"\s*حسب\s+(?:جهاز|الجهاز)[^.،\n]*",
+    r"\s*طبق[اً]?\s+ل[^.،\n]*(?:الرسمي|الإحصاء|الاحصاء)[^.،\n]*",
+    r"\s*(?:من|عن)\s+(?:جهاز|الجهاز)\s+(?:المركزي|العام)[^.،\n]*",
+)
+
+
+def _stat_attribution_strip(txt):
+    """(text, changed). An unsourced estimate keeps the hedge and loses the authority."""
+    t = str(txt or "")
+    out = t
+    for _pat in _STAT_ATTRIB:
+        out = _re.sub(_pat, "", out)
+    out = out.strip()
+    return out, (out != t.strip())
 
 
 def _payment_gate(ans, history, current="") -> str:

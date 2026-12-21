@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.671"
+VERSION = "3.5.672"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -46114,13 +46114,29 @@ def _map_key():
 
 
 def _prov_add(url, title, date="") -> None:
-    """Remember the source a live answer was built from. Never raises, never blocks a reply."""
+    """Remember the source a live answer was built from. Never raises, never blocks a reply.
+
+    3.5.672 (Main 15:35): the list lives on the TURN, not on the module. `_PROV_SINK` is one
+    list for the whole process, so two turns probing at once cleared each other's sources and a
+    reply could carry the other visitor's cards. The module list stays only as the carrier for
+    a background thread that has no turn; every request path uses the turn's own list.
+    """
     try:
         _u = str(url or "").strip()
-        if not _u.startswith("http") or len(_PROV_SINK) >= 4:
+        if not _u.startswith("http"):
             return
-        _PROV_SINK.append({"title": str(title or "").strip()[:120], "url": _u[:300],
-                           "snippet": ""})
+        _tn = _TURN.get()
+        if isinstance(_tn, dict):
+            _sink = _tn.get("prov_sink")
+            if not isinstance(_sink, list):
+                _sink = []
+                _tn["prov_sink"] = _sink
+        else:
+            _sink = _PROV_SINK
+        if len(_sink) >= 4:
+            return
+        _sink.append({"title": str(title or "").strip()[:120], "url": _u[:300],
+                      "snippet": ""})
     except Exception:  # noqa: BLE001
         pass
 
@@ -46870,6 +46886,10 @@ def _no_source_net(answer, msg, history=None):
         # held gets one real retrieval attempt, and only a probe that comes back empty earns
         # the refusal - which then says what was tried.
         try:
+            # 3.5.672: clear THIS turn's list, not the process's.
+            _tn_c = _TURN.get()
+            if isinstance(_tn_c, dict):
+                _tn_c["prov_sink"] = []
             del _PROV_SINK[:]
             _rows = _live_probe(msg)
             _from_rows = _live_rows_answer(msg, _rows)
@@ -46881,7 +46901,7 @@ def _no_source_net(answer, msg, history=None):
             try:
                 _tn = _TURN.get()
                 if isinstance(_tn, dict):
-                    _tn["prov"] = list(_PROV_SINK)
+                    _tn["prov"] = list(_tn.get("prov_sink") or _PROV_SINK)  # 3.5.672
                 logging.getLogger("omega.core").info(
                     "no-source net answered from a live probe topic=%d rows=%d prov=%d %s",
                     _live_topic(msg), len(_rows), len(_PROV_SINK),

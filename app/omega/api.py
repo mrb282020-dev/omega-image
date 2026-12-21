@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.681"
+VERSION = "3.5.682"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -25906,12 +25906,24 @@ async def _chat_build_reply(msg, request=None):
             logging.getLogger("omega.webchat").info(
                 "chat build asked instead of starting %s missing=%d",
                 _evt("codelab_ask", "CL005"), len(_rdy.get("missing") or []))
+            # 3.5.682 (Main 22:17, item 1): a request for a service whose price is quoted per
+            # project says so before it asks for the brief. «عايز موقع بـ٥٠٠٠» answered with the
+            # form and no word about money, so the customer could not tell whether the product
+            # had a price at all. The line comes from the catalogue, not from this function.
+            _q_pre = ""
+            try:
+                _q_rows = [r for r in _catalog_hits(_rel_norm(msg))
+                           if str(r.get("kind") or "") == "quoted"]
+                if _q_rows and not _en0:
+                    _q_pre = str(_q_rows[0].get("line") or "").strip() + "\n\n"
+            except Exception as _qe:  # noqa: BLE001 - a missing prefix never blocks the ask
+                logging.getLogger("omega.price").debug("build ask price prefix skipped %r", _qe)
             if _en0:
                 return {"answer": "%s\nYou can also fill the form here: %s/brief"
                                   % (_rdy.get("question"), _base0),
                         "sources": [], "tool": "codelab_build_ask"}
-            return {"answer": "%s\nتقدر كمان تملأ الفورم هنا: %s/brief"
-                              % (_rdy.get("question"), _base0),
+            return {"answer": "%s%s\nتقدر كمان تملأ الفورم هنا: %s/brief"
+                              % (_q_pre, _rdy.get("question"), _base0),
                     "sources": [], "tool": "codelab_build_ask"}
         _jid = secrets.token_hex(8)
         # 3.5.554 (Main 19 Dec 08:55): the chat's job was stored with no owner, so

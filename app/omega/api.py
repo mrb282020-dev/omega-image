@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.656"
+VERSION = "3.5.657"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -23390,6 +23390,17 @@ _SRC_UNREACHABLE_LINE = "مش قادر أوصل للمصدر دلوقتي، فم
 # product stating something untrue about its own state. Two lines, one per case.
 _GUARD_DISCARD_LINE = "لقيت المصدر بس مش متأكد من الرقم، فمش هخمّن."
 _GUARD_NO_SOURCE_LINE = "مش لاقي مصدر أكيد للرقم ده، فمش هخمّن."
+# 3.5.657 (Main 21 Dec 08:09): THE THREE PRICE STATES, and the field each one reads.
+#   found-and-current -> `source_map.state_of()` returns found True and a `day` equal to today's
+#                        Cairo date. A figure we can use; no guard fires.
+#   found-but-stale   -> found True and `day` is a different date. The source answered with an
+#                        older figure (the CBE had not published 21 Dec at 08:08). Refusing is
+#                        correct; telling the customer "no source" is not. THIS sentence.
+#   not-found         -> found False, no source produced a row. `_GUARD_NO_SOURCE_LINE`.
+# `found` and `day` are written where the fetch happens because the payload's `sources` are
+# already empty when the exit guard decides - that is how the branch label `exit_discard` came
+# to print the no-source sentence, a label and a sentence disagreeing while both looked right.
+_GUARD_STALE_LINE = ("الرقم النهاردة لسه مش منشور في مصدر موثوق، ومش هديك رقم قديم كأنه النهاردة.")
 
 
 def _price_guard(ans, results):
@@ -41496,9 +41507,19 @@ async def _webchat_route_inner(request: Request):
                         "price answer refused after an unreachable source %s",
                         _evt("src_unreachable", "WC052"))
                 elif _price_word(_own_msg):
-                    resp["answer"] = (_GUARD_DISCARD_LINE if resp.get("sources")
-                                      else _GUARD_NO_SOURCE_LINE)
-                    _map_mark(emit="exit_discard")
+                    # 3.5.657: the sentence is chosen from the map's own state, not from the
+                    # surviving card count - the guard below empties `sources`, so choosing by
+                    # `sources` made "found it and I will not use it" unreachable in copy.
+                    _pst = _map_state()
+                    if _pst.get("found") and _price_day_is_stale(_pst.get("day")):
+                        resp["answer"] = _GUARD_STALE_LINE
+                        _map_mark(emit="exit_stale")
+                    elif _pst.get("found") or resp.get("sources"):
+                        resp["answer"] = _GUARD_DISCARD_LINE
+                        _map_mark(emit="exit_discard")
+                    else:
+                        resp["answer"] = _GUARD_NO_SOURCE_LINE
+                        _map_mark(emit="exit_nosource")
                     logging.getLogger("omega.webchat").warning(
                         "guard discarded a price answer at the exit %s",
                         _evt("guard_discard", "WC051"))
@@ -45666,6 +45687,38 @@ _PROV_SINK = []
 
 
 _MK = {"k": None}
+
+
+def _map_state() -> dict:
+    """3.5.657: this turn's price state from the map's own record, never from the payload."""
+    try:
+        _k = _MK.get("k")
+        if _k is None:
+            return {"found": False, "day": "", "kind": ""}
+        try:
+            from omega import source_map as _SMx2  # noqa: PLC0415
+        except Exception:  # noqa: BLE001 - a flat layout is not an error
+            import source_map as _SMx2  # noqa: PLC0415
+        return _SMx2.state_of(_k)
+    except Exception as _mse:  # noqa: BLE001 - an unknown state keeps the old sentence
+        logging.getLogger("omega.core").info("map state skipped %r", _mse)
+        return {"found": False, "day": "", "kind": ""}
+
+
+def _price_day_is_stale(day: str) -> bool:
+    """3.5.657: is the figure's own date a different Cairo day than today?
+
+    Only a date we can read counts. A source that carries no date is not called stale - it
+    falls to the discard sentence, which is the safer of the two.
+    """
+    try:
+        _m = _re.search(r"(\d{1,2})", str(day or ""))
+        if not _m:
+            return False
+        return int(_m.group(1)) != int(_cairo_now().day)
+    except Exception as _pde:  # noqa: BLE001 - an unreadable date is not a stale date
+        logging.getLogger("omega.core").info("price day skipped %r", _pde)
+        return False
 
 
 def _map_mark(**fields):

@@ -549,6 +549,27 @@ def last_key():
         return None
 
 
+def state_of(key):
+    """3.5.657: the three states a price turn can be in, and the field each one reads.
+
+    found-and-current  -> `found` True and `day` equals today's date: a figure we could use.
+    found-but-stale    -> `found` True and `day` is another date: the source answered, with an
+                          older figure. Refusing is right; saying "no source" is not.
+    not-found          -> `found` False: no source produced a row at all.
+    `found` and `day` are written where the fetch happens, because the payload's `sources`
+    are empty by the time the exit guard decides, which is how `exit_discard` came to print
+    the no-source sentence.
+    """
+    try:
+        for e in reversed(_RECENT):
+            if e.get("_k") == key:
+                return {"found": bool(e.get("found") or e.get("verdict") == "rows"),
+                        "day": str(e.get("day") or "")[:32], "kind": str(e.get("kind") or "")}
+    except Exception as exc:  # noqa: BLE001 - an unreadable record is an unknown state
+        LOG.info("sourcemap state skipped %r", exc)
+    return {"found": False, "day": "", "kind": ""}
+
+
 def mark(key=None, **fields):
     """3.5.631: attach a later fact to the record this turn already wrote.
 
@@ -620,9 +641,18 @@ def fetch(kind, q, n=5):
             # length are gone from the public ring: the hash added exactly one thing - the power
             # to confirm that a specific question was asked recently - and that is a fact about a
             # customer. The timestamp already correlates a turn with the ring.
+            # 3.5.657 (Main 21 Dec 08:09): the card's own date travels with the record, so the
+            # router can tell "found today's figure" from "found yesterday's" without asking
+            # the payload - the payload's sources are already empty by the time it decides.
+            _day0 = ""
+            try:
+                _day0 = str(next((r.get("date") for r in rows if r.get("date")), "") or "")[:32]
+            except Exception as _dexc:  # noqa: BLE001 - a missing date is not a missing row
+                LOG.info("sourcemap day skipped %r", _dexc)
             _stamp(_CUR.get("k") if _CUR.get("k") is not None else _KEY["n"],
                    {"at": int(time.time()), "kind": kind, "sources": _tried,
-                    "verdict": "rows", "ms": int((time.time() - t0) * 1000)})
+                    "verdict": "rows", "found": True, "day": _day0,
+                    "ms": int((time.time() - t0) * 1000)})
             return rows
         LOG.info("sourcemap %s/%s rows=0 ms=%d", kind, name, int((time.time() - t0) * 1000))
     # 3.5.575 (Main 13:13): one line that says the whole route was walked. Without it a refusal
@@ -632,7 +662,8 @@ def fetch(kind, q, n=5):
              [n for n, _f in ROUTES[kind]], int((time.time() - t0) * 1000), str(q)[:80])
     _stamp(_CUR.get("k") if _CUR.get("k") is not None else _KEY["n"],
            {"at": int(time.time()), "kind": kind, "sources": _tried,
-            "verdict": "empty", "ms": int((time.time() - t0) * 1000)})
+            "verdict": "empty", "found": False, "day": "",
+            "ms": int((time.time() - t0) * 1000)})
     return []
 
 

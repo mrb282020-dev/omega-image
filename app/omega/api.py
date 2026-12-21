@@ -68,7 +68,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.698"
+VERSION = "3.5.699"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8692,6 +8692,7 @@ def _jobs_on_startup() -> None:
         # first hit after boot, while /health answered in 0.089s. The connection is opened here
         # instead, before any client arrives.
         threading.Thread(target=_task_wrap("auth_store_warm", _auth_store_warm), daemon=True).start()
+        threading.Thread(target=_task_wrap("visits_warm", _visits_ready_warm), daemon=True).start()
         # 3.5.039 (Main 14:00): the OpenRouter label read starts at boot, so the leg is decided
         # by evidence rather than by a request paying for the catalogue call.
         from . import providers as _pv_or_loop
@@ -9028,7 +9029,7 @@ def _loop_park_sample() -> None:
                 _chain = []
                 _fr = _f
                 _n = 0
-                while _fr is not None and _n < 6:
+                while _fr is not None and _n < 12:
                     _co = getattr(_fr, "f_code", None)
                     if _co is not None:
                         _fn2 = str(getattr(_co, "co_filename", "") or "")
@@ -12556,7 +12557,10 @@ def _visit_tick(request) -> None:
                 vid = _anon_new_sid()
         except Exception:  # noqa: BLE001
             vid = ""
-        if not _visits_ddl():
+        # 3.5.699 (Main 23:45): the tick ran CREATE TABLE IF NOT EXISTS on the request path,
+        # once an hour, on the event loop - 392ms of store wait for a page load. The DDL belongs
+        # to boot; the tick inserts only, and does nothing until boot has said the table is there.
+        if _VISITS_READY.get("ok") is not True:
             return
         day = _tool_day()
         bucket = int(_time.time() // 1800)
@@ -12565,6 +12569,15 @@ def _visit_tick(request) -> None:
                   [day, str(vid)[:64], bucket])
     except Exception:  # noqa: BLE001 - a visit that cannot be counted never reaches the page
         pass
+
+
+def _visits_ready_warm() -> None:
+    """Create the visits table at boot, so no page load ever pays for the DDL."""
+    try:
+        ok = _visits_ddl()
+        logging.getLogger("omega.webchat").info("visits table ready at boot=%s", bool(ok))
+    except Exception as _ve:  # noqa: BLE001 - a failed warm only means no counting yet
+        logging.getLogger("omega.webchat").warning("visits warm failed: %r", _ve)
 
 
 def _visits_read(day_from: str, day_to: str) -> dict:

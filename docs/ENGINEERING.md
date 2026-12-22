@@ -38,6 +38,7 @@ next session starts here, not from a grep.
 
 | 3.5.711 | the curated fallback no longer preempts the fact path; a card-less statistic estimate is refused; the curated row carries its source | `tests/test_curated_card.py` (4) plus the ten live questions on the tree, 10/10: five authors and two capitals with wikidata cards, the CBE figure with its date and card, October refused, Cairo Tower 1961 with its wikipedia card |
 | # | Requirement | The test that proves it | State |
+| 3.5.712 | a news claim, an official number or set of hours, and a statistic are refused when they carry no card; opinions and how-tos are untouched | `tests/test_class_claim.py` (7) plus the twenty-question search baseline in `/workspace/search_baseline.json` |
 |---|---|---|---|
 | 1 | The first model leg is cut from 12s to 6s | cold first ask reported separately from repeats; spread across six asks inside one build | cut as 648, awaiting the floor |
 | 2 | A stage row belongs to the turn it describes | row carries `{turn, at, ev}`; match `at` to the request | cut as 649 |

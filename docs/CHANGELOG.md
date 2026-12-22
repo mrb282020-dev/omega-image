@@ -11,6 +11,35 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.712
+
+Base: `16ae30d` (3.5.711). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_class_claim.py`,
+this file, `docs/ENGINEERING.md`.
+
+**The first measurement of search, and the first class rule that came out of it.** Twenty questions
+across the kinds, live on 3.5.709 at 07:26 EET (`/workspace/search_baseline.json`): three of four
+news questions answered with no card, three of four price questions refused a figure whose row
+existed, and two official questions answered a number and a set of hours with no card.
+
+The worst of them is the English news question: «did anything happen in egypt today?» answered
+«Nothing major happened in Egypt today, according to the latest news» with `sources: []`. That is
+not a refusal and not a source; it is a claim about the world invented in the model's voice.
+
+**One rule, four classes.** A news claim, an official number or set of opening hours, and a
+statistic are statements a reader will act on. None of them ships without the page it came from,
+and each is refused with the product's own sentence when there is none. An opinion (a comparison)
+and a general how-to are untouched: they do not claim a fact. The English news cue needs a recency
+word beside a happening verb, so «what happened in 1948?» stays a history question.
+
+Not in this build, and queued next: the price rows whose figure exists and is refused (fuel, goods,
+phones). That is the same seam as the currency row fixed in 3.5.711 and it needs the map's own line
+builder, not a second one.
+
+Verified: 61 passed / 3 failed in a checkout (the three documented lock-test failures); `ci_guard`
+PASSED; the ten live questions on the tree, 10 of 10.
+
+---
+
 ## 22 December 2026 - 3.5.711
 
 Base: `c671f26` (3.5.710). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_curated_card.py`,

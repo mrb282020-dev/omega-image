@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.711"
+VERSION = "3.5.712"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -13072,6 +13072,49 @@ _STAT_FIG_RE = _re.compile(r"\d[\d.,]*\s*(?:%|٪|في المية|بالمية|ب
                            r"(?:%|٪)\s*\d[\d.,]*")
 
 _NEWS_ASK_RE = _re.compile(r"أخبار|اخبار|خبر|حصل|حادث|انفجار|تصادم|عاجل|news", _re.I)
+
+
+_OFFICIAL_ASK_RE = _re.compile(r"رقم|تليفون|هاتف|مواعيد|ساعات العمل|ساعات|عنوان|فرع|"
+                               r"phone|hours|address|hotline", _re.I)
+# 3.5.712: an English news question does not always say "news" - «did anything happen in egypt
+# today?» answered «Nothing major happened…» with no card on 3.5.709. The tense alone is not
+# enough either: «what happened in 1948?» is history, not news, so a happening verb needs a
+# recency word beside it.
+_NEWS_ASK_EN_RE = _re.compile(r"\bnews\b|\blatest\b|\bwhat'?s new\b", _re.I)
+_HAPPEN_RE = _re.compile(r"\bhappen(?:ed|ing)?\b|\bgoing on\b", _re.I)
+_RECENT_EN_RE = _re.compile(r"\btoday\b|\bnow\b|\bthis (?:week|morning|evening)\b|"
+                            r"\bright now\b|\bcurrently\b", _re.I)
+
+
+def _class_claim_no_card(msg, ans, sources) -> bool:
+    """3.5.712: a claim of a class that needs a card, with no card behind it.
+
+    Measured on live 3.5.709, 22 Dec 07:26 EET, twenty questions across the kinds:
+      «did anything happen in egypt today?» -> «Nothing major happened in Egypt today» no card
+      «رقم وزارة الصحة المصري؟»            -> «02 225 1000» no card
+      «ساعات عمل السفارة الأمريكية…»        -> opening hours no card
+      «نسبة التضخم في أكتوبر؟»              -> «تقريبًا 8.5٪» no card
+    Four classes, one rule: a news claim, an official number or set of hours, and a statistic are
+    statements about the world that a reader will act on, and none of them ships without the page
+    it came from. An opinion or a general answer is untouched - it does not claim a fact.
+    """
+    try:
+        a = str(ans or "")
+        if not a.strip() or (sources or []):
+            return False
+        if _is_refusal_text(a) or _REFUSAL_SHAPE.search(a) or _answer_has_content(a) is False:
+            return False
+        m = str(msg or "")
+        if _STAT_ASK_RE.search(m) and _STAT_FIG_RE.search(a):
+            return True
+        if _NEWS_ASK_RE.search(m) or _NEWS_ASK_EN_RE.search(m) \
+                or (_HAPPEN_RE.search(m) and _RECENT_EN_RE.search(m)):
+            return True
+        if _OFFICIAL_ASK_RE.search(m) and _re.search(r"\d", a):
+            return True
+        return False
+    except Exception:  # noqa: BLE001 - a class check never fails a reply
+        return False
 
 
 def _news_guard_rows(news_rows, answer_sources, msg) -> list:
@@ -42550,16 +42593,15 @@ async def _webchat_route_inner(request: Request):
         # allowed to be an estimate; it is not allowed to be a statistic with no card.
         try:
             if (isinstance(resp, dict) and not _turn_price and not _turn_clock
-                    and not (resp.get("sources") or [])
-                    and _STAT_ASK_RE.search(str(_msg_txt or ""))
-                    and _STAT_FIG_RE.search(str(resp.get("answer") or ""))):
+                    and _class_claim_no_card(str(_msg_txt or ""), resp.get("answer"),
+                                             resp.get("sources"))):
                 logging.getLogger("omega.webchat").warning(
-                    "statistic estimate with no card refused %s", _evt("stat_est", "WC061"))
-                _note_replace(resp, "stat_estimate")
+                    "a class claim with no card refused %s", _evt("class_nocard", "WC061"))
+                _note_replace(resp, "class_nocard")
                 resp["answer"] = _UNSOURCED_REFUSAL
                 resp["sources"] = []
         except Exception as _see:  # noqa: BLE001 - a guard never fails a reply
-            logging.getLogger("omega.webchat").debug("stat estimate guard skipped %r", _see)
+            logging.getLogger("omega.webchat").debug("class claim guard skipped %r", _see)
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \

@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.721"
+VERSION = "3.5.723"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16744,13 +16744,56 @@ def _wikidata_claim(qid: str, prop: str) -> list:
         return []
 
 
+def _wikidata_current(qid: str, prop: str) -> list:
+    """The claims that are true now, not the ones that were true once (3.5.723).
+
+    Live, 22 Dec 09:20 EET: «عاصمة اليابان؟» answered «Shigaraki Palace» with a Wikidata card, and
+    Brazil answered Rio. P36 lists a country's capitals over time and `_wikidata_claim` returned
+    them in claim order, so a historical one won. A card does not protect a wrong value.
+
+    A claim that carries an end time (P582) is history. A claim with no end time is current; if
+    several are, the preferred rank wins, then the latest start time (P580). When nothing survives
+    that test the answer is nothing: a refusal is honest, a historical capital is not.
+    """
+    try:
+        url = ("https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=%s"
+               "&property=%s&format=json" % (urllib.parse.quote(str(qid)), prop))
+        d = json.loads(_http_text(url, ua=_WIKI_UA, timeout=4.0))
+        live = []
+        for c in ((d.get("claims") or {}).get(prop) or []):
+            dv = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {})
+            v = str((dv or {}).get("id") or "").strip()
+            if not v.startswith("Q"):
+                continue
+            q = c.get("qualifiers") or {}
+            if q.get("P582"):
+                continue                      # it ended: this is history
+            _start = ""
+            try:
+                _sv = ((((q.get("P580") or [{}])[0]).get("datavalue") or {}).get("value") or {})
+                _start = str((_sv or {}).get("time") or "")
+            except Exception:  # noqa: BLE001 - a missing start is not a reason to drop a claim
+                _start = ""
+            live.append({"id": v, "rank": str(c.get("rank") or "normal"), "start": _start})
+        if not live:
+            return []
+        _pref = [c for c in live if c["rank"] == "preferred"]
+        _pool = _pref or live
+        _pool.sort(key=lambda c: c["start"], reverse=True)
+        return [c["id"] for c in _pool]
+    except Exception as _ce:  # noqa: BLE001 - a claim we cannot read is no answer
+        logging.getLogger("omega.search").info("wikidata current %s/%s failed: %r", qid, prop, _ce)
+        return []
+
+
 def _wikidata_capital(title: str, lang: str = "ar"):
     """(capital label, source card) from the P36 claim, or ("", None)."""
     try:
         qid = _wikidata_id(title, lang)
         if not qid:
             return "", None
-        for cq in _wikidata_claim(qid, "P36"):
+        # 3.5.723: the capital that is true now, never the first one in claim order.
+        for cq in _wikidata_current(qid, "P36"):
             label = _wikidata_label(cq, lang)
             if label:
                 return label, {"title": "ويكي بيانات — %s" % title,
@@ -35048,16 +35091,16 @@ _SUPPORT_FORM = ("""
 <form id="supf" style="display:block">
 <label for="supn" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">اسمك (اختياري)</label>
 <input id="supn" type="text" name="name" autocomplete="name" aria-label="اسمك (اختياري)"
- placeholder="اسمك (اختياري)" style="width:100%%;margin:0 0 8px;padding:12px;
+ placeholder="اسمك (اختياري)" style="width:100%;margin:0 0 8px;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0">
 <label for="supc" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">إيميلك أو رقمك (اختياري)</label>
 <input id="supc" type="text" name="contact" inputmode="email" autocomplete="email"
  aria-label="إيميلك أو رقم موبايلك (اختياري)" placeholder="إيميلك أو رقمك (اختياري)"
- style="width:100%%;margin:0 0 8px;padding:12px;
+ style="width:100%;margin:0 0 8px;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0">
 <label for="supm" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">رسالتك</label>
 <textarea id="supm" name="message" required minlength="5" aria-label="رسالتك" rows="4"
- placeholder="اكتب رسالتك" style="width:100%%;padding:12px;
+ placeholder="اكتب رسالتك" style="width:100%;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0"></textarea>
 <button type="submit" style="margin-top:10px;background:#7c5cff;color:#fff;border:0;border-radius:10px;
  padding:12px 22px;font-weight:700">ابعت</button>

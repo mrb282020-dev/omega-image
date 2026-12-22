@@ -11,6 +11,35 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.723
+
+Base: `0c910c9` (3.5.721). Files: `app/omega/api.py`, `tests/test_current_claim.py`, this file.
+
+**A multi-valued property answers with the value that is true now.** Live, 22 Dec 09:20 EET:
+«عاصمة اليابان؟» answered «Shigaraki Palace، حسب ويكي بيانات» with a card. The eleven-capital run
+made the shape clear: nine right, and both wrong ones - Japan and Brazil - are countries whose
+capital moved. P36 lists capitals over time and `_wikidata_claim` returned them in claim order, so a
+historical one won. The card did not protect the answer; it stamped it.
+
+1. **`_wikidata_current`** keeps only claims with no end time (P582), then prefers the preferred
+   rank, then the latest start time (P580). Nothing survives -> no answer, because a refusal is
+   honest and a historical capital is not. `_wikidata_capital` uses it, so this is every dated
+   property (capital, office holder), not a Japan special case.
+2. **Measured on the tree:** اليابان -> طوكيو, البرازيل -> برازيليا, فرنسا -> باريس, ألمانيا ->
+   برلين, إيطاليا -> روما, مصر -> القاهرة, أستراليا -> كانبرا, كندا -> أوتاوا.
+3. **The contact form's width.** `_SUPPORT_FORM` carried `width:100%%` in three places with no
+   `%`-formatting applied to it, so the page rendered 195px wide instead of 588. Two characters,
+   fixed, and the page is checked in the browser after deploy.
+
+**Not in this build:** the multi-ask engine (3.5.722), which hosting blocked because it split an
+open request - «اكتب جملة واحدة عن القاهرة» - into parts, answered none, and stopped the message
+from reaching the model. The value rule (a price question must carry the price) is also held back.
+
+Verified: default suite 116 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10, and a live test per capital that fails on the historical name.
+
+---
+
 ## 22 December 2026 - 3.5.721
 
 Base: 3.5.720. Files: `app/omega/api.py`, `tests/test_park_stack.py`, this file.

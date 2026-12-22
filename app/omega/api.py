@@ -72,7 +72,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.707"
+VERSION = "3.5.708"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16215,9 +16215,97 @@ _STAT_FACTS = {
         "source_title": "الجهاز المركزي للتعبئة العامة والإحصاء",
         "source_url": "https://capmas.gov.eg/mediaLanding/news/13566",
         "words": ("البطالة", "بطالة", "unemployment"),
+        # 3.5.708 (Main 01:52): the scope is part of the fact. This line is Egypt, the whole
+        # country, one quarter. On 3.5.705 it also answered Saudi Arabia, the United States,
+        # Japan, Egypt-2020, youth unemployment and female unemployment - same figure, same
+        # Egyptian release attached. A wrong figure with a citation is worse than a refusal.
+        "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
+        "period_year": 2026,
+        "period_label": "الربع الثالث ٢٠٢٦",
+    },
+    # 3.5.708: inflation was answered 26.5% and 26% on 693/696/703, naming CBE and CAPMAS with no
+    # source attached, against 14.1% in the release itself. Same treatment: the line, its period,
+    # its source, the same scope key.
+    "التضخم": {
+        "line": "نسبة التضخم السنوي 14.1% — نوفمبر ٢٠٢٦ لإجمالي الجمهورية، الجهاز المركزي للتعبئة العامة والإحصاء.",
+        "updated": "2026-12-22",
+        "source_title": "الجهاز المركزي للتعبئة العامة والإحصاء",
+        "source_url": "https://capmas.gov.eg/mediaLanding/news/13581",
+        "words": ("التضخم", "تضخم", "inflation"),
+        "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
+        "period_year": 2026,
+        "period_label": "نوفمبر ٢٠٢٦",
     },
 }
 _STAT_STALE_DAYS = 90
+
+# 3.5.708 (Main 01:52): the key a pinned figure is pinned to. These tables are deliberately
+# narrow: a name that is not here falls through to the normal path, which verifies from a source
+# or refuses. Falling through is the safe direction - it can cost an answer, never a wrong one.
+_STAT_OTHER_COUNTRIES = (
+    "السعودية", "السعوديه", "سعودي", "saudi", "الامارات", "الإمارات", "امارات", "uae",
+    "الكويت", "kuwait", "قطر", "qatar", "البحرين", "bahrain", "عمان", "oman",
+    "الاردن", "الأردن", "jordan", "لبنان", "lebanon", "سوريا", "syria", "العراق", "iraq",
+    "فلسطين", "palestine", "اليمن", "yemen", "السودان", "sudan", "ليبيا", "libya",
+    "تونس", "tunisia", "الجزائر", "algeria", "المغرب", "morocco", "موريتانيا",
+    "امريكا", "أمريكا", "usa", "america", "united states", "بريطانيا", "britain", "uk",
+    "england", "فرنسا", "france", "المانيا", "ألمانيا", "germany", "ايطاليا", "إيطاليا",
+    "italy", "اسبانيا", "إسبانيا", "spain", "تركيا", "turkey", "اليابان", "japan",
+    "الصين", "china", "الهند", "india", "روسيا", "russia", "كندا", "canada",
+    "البرازيل", "brazil", "استراليا", "أستراليا", "australia", "كوريا", "korea",
+    "باكستان", "pakistan", "نيجيريا", "nigeria", "كينيا", "kenya", "اثيوبيا", "إثيوبيا",
+    "ethiopia",
+)
+# A figure for the whole country is not a figure for a part of it, a category, a core measure or
+# a monthly rate.
+_STAT_SCOPE_NARROW = (
+    "الشباب", "شباب", "youth", "الاناث", "الإناث", "اناث", "إناث", "female", "women",
+    "الذكور", "ذكور", "male", "men", "الريف", "ريف", "rural", "الحضر", "حضر", "urban",
+    "الجامعات", "جامعات", "graduates", "الاطفال", "الأطفال", "children",
+    "الغذاء", "غذاء", "الطعام", "طعام", "food", "الاساسي", "الأساسي", "core",
+    "الشهري", "شهري", "monthly", "المشروبات", "مشروبات", "beverages",
+)
+_STAT_YEAR_RE = _re.compile(r"(?<!\d)((?:1[89]|20)\d\d)(?!\d)")
+
+
+def _stat_scope_verdict(msg, row) -> str:
+    """Why this dated line may not be spoken for this message: 'ok' or the reason it declines.
+
+    The line is about one country, one period, the whole population. A question that names another
+    country, another year, or a part of the population is a different fact, and this table does not
+    hold it. It declines here and the normal path verifies or refuses.
+    """
+    try:
+        low = _rel_norm(msg)
+        if not low:
+            return "empty"
+        for _w in _STAT_OTHER_COUNTRIES:
+            _nw = _rel_norm(_w)
+            if not _nw:
+                continue
+            if _re.match(r"^[a-z ]+$", _nw):
+                if _re.search(r"(?<![a-z])" + _re.escape(_nw) + r"(?![a-z])", low):
+                    return "other_country"
+            elif _nw in low:
+                return "other_country"
+        _want = int(row.get("period_year") or 0)
+        _years = [int(_y) for _y in _STAT_YEAR_RE.findall(str(msg or "").translate(_AR_DIGIT_MAP))]
+        if _want and any(_y != _want for _y in _years):
+            return "other_period"
+        for _w in _STAT_SCOPE_NARROW:
+            _nw = _rel_norm(_w)
+            if not _nw:
+                continue
+            if _re.match(r"^[a-z ]+$", _nw):
+                if _re.search(r"(?<![a-z])" + _re.escape(_nw) + r"(?![a-z])", low):
+                    return "narrow_scope"
+            elif _nw in low:
+                return "narrow_scope"
+        return "ok"
+    except Exception as _se:  # noqa: BLE001 - a scope check never breaks a turn
+        _guard_err("stat_scope")
+        logging.getLogger("omega.webchat").debug("stat scope check failed %r", _se)
+        return "unknown"
 
 
 def _stat_fact_age_days(row) -> int:
@@ -16252,6 +16340,14 @@ def _stat_fact_answer(msg):
             return None
         for _name, _row in _STAT_FACTS.items():
             if not any(_rel_norm(w) in low for w in (_row.get("words") or ())):
+                continue
+            # 3.5.708 (Main 01:52): a word match is not a fact match. The line is spoken only for
+            # the country, period and population it was written for; anything else declines and
+            # the normal path verifies from a source or refuses.
+            _scope = _stat_scope_verdict(msg, _row)
+            if _scope != "ok":
+                logging.getLogger("omega.webchat").info(
+                    "stat line declined name=%s scope=%s", _name, _scope)
                 continue
             _age = _stat_fact_age_days(_row)
             _line = str(_row.get("line") or "")
@@ -47730,6 +47826,12 @@ _CURATED_RAW = (
     ("year", "وعد بلفور", "وعد بلفور كان سنة 1917."),
     ("year", "احداث 11 سبتمبر", "أحداث 11 سبتمبر كانت سنة 2001."),
     ("year", "سقوط برج التجاره العالمي", "برج التجارة العالمي وقع سنة 2001."),
+    # 3.5.708 (Main 00:31): asked when the Cairo Tower was built, 3.5.705 answered «استمرت أعمال
+    # البناء فيه حوالي 5 سنين», then «تصميم البرج كان على ايد المعمارى الأمريكي بيل ويندورف» - a
+    # duration, and an architect who does not exist. Built 1956-1961, opened 1961, 187 m, designed
+    # by the Egyptian architect Naoum Shebib (cairo.gov.eg, sis.gov.eg, naoumshebib.com).
+    ("year", "برج القاهره", "برج القاهرة اتبنى بين 1956 و1961 واتفتح سنة 1961، "
+                           "وارتفاعه 187 متر، ومصممه المعماري المصري نعوم شبيب."),
 )
 _CURATED = tuple((_kind, _rel_norm(_key).strip(), _ans) for _kind, _key, _ans in _CURATED_RAW)
 
@@ -47737,7 +47839,11 @@ _AUTHOR_ASKS = ("مين كتب", "من كتب", "مين الف", "من الف", 
                 "مين اللي كتب", "مين اللي الف", "who wrote", "who authored")
 _CAPITAL_ASKS = ("عاصمه", "capital of")
 _YEAR_ASKS = ("في اي سنه", "في اي عام", "سنه كام", "عام كام", "امتي وقعت", "امتي قامت",
-              "امتي انتهت", "what year", "which year")
+              "امتي انتهت", "what year", "which year",
+              # 3.5.708 (Main 00:31): «متى اتبنى برج القاهرة؟» carried no ask shape, fell through
+              # to the model, and came back with a duration («استمرت أعمال البناء فيه حوالي 5 سنين»).
+              "متي اتبني", "امتي اتبني", "متي تم بناء", "امتي تم بناء", "متي بني", "امتي بني",
+              "متي انشا", "امتي انشا", "when was it built", "when was it constructed")
 
 
 def _curated_fact(msg):

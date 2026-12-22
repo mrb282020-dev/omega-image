@@ -301,9 +301,9 @@ _TOOL_AR = {
     "monitor": "مراقبة الصفحات",
     # 3.5.205 (Main 19:00): the bot is part of the plan; the counts are the ones _BOT_LIMITS
     # enforces, so the card cannot print a number the server does not apply.
-    "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ بند في الكتالوج",
-    "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ بند في الكتالوج",
-    "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ بند في الكتالوج",
+    "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ منتج في الكتالوج",
+    "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ منتج في الكتالوج",
+    "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ منتج في الكتالوج",
     "build_preview": "بناء صفحتك ومعاينتها مجانًا، والنشر من برو",
     "publish_site": "نشر صفحتك على لينك مباشر، مضمون في الخطة",
 }
@@ -517,7 +517,7 @@ def _admin_page(request) -> Response:
                        _e("شغال" if int(r.get("active") or 0) else "موقوف"), n_items,
                        _e(r.get("created_at"))))
     bots_html = ("<div class=\"card\"><h2>بوتات كل الحسابات (%d)</h2>" % len(bots)
-                 + ("<table><tr><th>البوت</th><th>الحساب</th><th>الحالة</th><th>بنود</th>"
+                 + ("<table><tr><th>البوت</th><th>الحساب</th><th>الحالة</th><th>منتجات</th>"
                     "<th>اتعمل</th></tr>" + "".join(rows) + "</table>"
                     if bots else "<p class=\"mut\">مفيش بوتات لسه.</p>") + "</div>")
     return HTMLResponse(_page("لوحة صاحب الشغل",
@@ -951,7 +951,7 @@ def _bot_page(request) -> Response:
     if err:
         body.append("<div class=\"card bad\"><b>مش اتعمل:</b> %s</div>" % _e(err))
     body.append("<div class=\"card\"><h2>خطتك: %s</h2><p class=\"mut\">%d بوت من %d · "
-                "الكتالوج لحد %d بند في البوت. <a href=\"/plans\">خطط أعلى</a></p></div>"
+                "الكتالوج لحد %d منتج في البوت. <a href=\"/plans\">خطط أعلى</a></p></div>"
                 % (_e(_PLAN_LABEL.get(plan, plan)), len(rows), max_bots, max_items))
     # the form: create a new one, or edit the one asked for
     faq_text = "\n\n".join((it.get("q", "") + "\n" + it.get("a", "")) for it in (cur.get("faq") or []))
@@ -978,7 +978,7 @@ def _bot_page(request) -> Response:
                     + _e(cur.get("greeting") or "اسأل عن أي حاجة عندنا") + "\">"
                     "<label>مواعيد العمل</label><input name=\"hours\" value=\""
                     + _e(cur.get("hours") or "") + "\">"
-                    "<label>الكتالوج: بند في كل سطر، الاسم بعده السعر (لحد %d بند)</label>"
+                    "<label>الكتالوج: منتج في كل سطر، الاسم بعده السعر (لحد %d منتج)</label>"
                     "<textarea name=\"items\" rows=\"8\" placeholder=\"قهوة - 45\nتوصيل - 30\">"
                     % max_items
                     + _e(items_text) + "</textarea>"
@@ -997,7 +997,7 @@ def _bot_page(request) -> Response:
             snippet = ("&lt;script src=\"%s/bot.js?k=%s\" defer&gt;&lt;/script&gt;"
                        % (_e(base), _e(k)))
             body.append("<div class=\"card\"><h2>%s <span class=\"pill\">%s</span></h2>"
-                        "<p class=\"mut\">%d بند في الكتالوج · %d سؤال · %d رسالة محفوظة · "
+                        "<p class=\"mut\">%d منتج في الكتالوج · %d سؤال · %d رسالة محفوظة · "
                         "واتساب: %s</p>"
                         "<p>حط السطر ده قبل &lt;/body&gt; في موقعك:</p><pre>%s</pre>"
                         "<p><a class=\"btn sm\" href=\"/bot/demo?k=%s\" target=\"_blank\">جرّبه</a> "
@@ -1644,7 +1644,7 @@ def install(app, *, read_session=None, neon_sql=None, esc=None, owner_ok=None, s
         items = parse_items(f.get("items"))
         if len(items) > max_items:
             return _redirect("/bot?err=" + urllib.parse.quote(
-                "الكتالوج في خطتك بياخد %d بند، وانت كتبت %d. شيل الزيادة أو ارفع الخطة."
+                "الكتالوج في خطتك بياخد %d منتج، وانت كتبت %d. شيل الزيادة أو ارفع الخطة."
                 % (max_items, len(items))))
         res = _bot_save(key, cid, f.get("name"), f.get("greeting"), f.get("hours"),
                         f.get("handoff"), f.get("faq"), f.get("lang") or "ar", f.get("items"))

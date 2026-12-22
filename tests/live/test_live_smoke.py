@@ -81,3 +81,14 @@ def test_a_price_question_gets_a_number_or_says_it_could_not_read_one(client):
     has_number = "جنيه" in a and any(ch.isdigit() for ch in a)
     honest = "ماقدرتش أطلّع الرقم" in a
     assert has_number or honest, a[:250]
+
+def test_an_open_request_is_not_split(client):
+    """3.5.722 split this, answered none of it, and stopped it reaching the model."""
+    a, s = client.ask("اكتب جملة واحدة عن القاهرة")
+    assert "جاوبت على" not in a and "ماعرفتهوش" not in a, a[:250]
+    assert len(a) > 30, a[:250]
+
+
+def test_two_asks_are_both_answered(client):
+    a, s = client.ask("سعر الدولار؟ وعاصمة كندا؟")
+    assert "الدولار" in a and "أوتاوا" in a, a[:250]

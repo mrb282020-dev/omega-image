@@ -1,0 +1,42 @@
+"""3.5.728: only an explicit signal splits a message, and only verified answers are counted."""
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
+import omega.api as api
+
+
+def test_an_open_request_is_one_message():
+    # the exact message that broke 3.5.722 and stopped it reaching the model
+    assert api._split_signal("اكتب جملة واحدة عن القاهرة") is False
+
+
+def test_a_single_question_is_one_message():
+    assert api._split_signal("ايه عاصمة كندا؟") is False
+
+
+def test_a_stated_count_splits():
+    assert api._split_signal(
+        "عايز خمس حاجات: سعر الدولار، عاصمة كندا، مؤلف الأيام، سعر الذهب، برج القاهرة") is True
+
+
+def test_two_question_marks_split():
+    assert api._split_signal("سعر الدولار؟ وعاصمة كندا؟") is True
+
+
+def test_a_numbered_list_splits():
+    assert api._split_signal("١) سعر الدولار ٢) عاصمة كندا") is True
+
+
+def test_a_sentence_with_one_question_mark_does_not_split():
+    assert api._split_signal("قولي رأيك في القاهرة؟") is False
+
+
+def test_an_unverified_answer_does_not_count():
+    assert api._ask_verified("سعر بنزين 92 كام؟", ("عنوان بس", [])) is False
+
+
+def test_a_sourced_answer_counts():
+    assert api._ask_verified("عاصمة كندا؟", ("أوتاوا", [{"url": "https://www.wikidata.org/wiki/Q16"}])) is True
+
+
+def test_a_value_answer_without_a_card_counts_when_it_carries_the_value():
+    assert api._ask_verified("سعر الدولار النهاردة؟", ("الدولار 53.9 جنيه", [])) is True

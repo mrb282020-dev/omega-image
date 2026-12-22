@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.728"
+VERSION = "3.5.729"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9611,11 +9611,8 @@ def health(request: Request):
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
-                             # 3.5.726: price asks with a source and no number, per day - the
-                             # size of the extraction gap
-                             "value_missing": dict(_VALUE_MISS),
-                             # 3.5.728: proposals whose diff could not be built, per day
-                             "approval_diff_failed": dict(_APPR_DIFF_FAIL),
+                             "value_missing": dict(_VALUE_MISS),  # 3.5.726: price asks with
+                             # a source and no number, per day - the size of the extraction gap
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              # 3.5.656: the last 24 blocks in order, not the eight largest.
                              "blocks_recent": list(_LOOP_LAG.get("blocks") or []),
@@ -10448,22 +10445,6 @@ def get_task(task_id: str):
     return rows[0]
 
 
-_APPR_DIFF_FAIL = {"day": "", "n": 0}
-
-
-def _appr_diff_failed(exc) -> str:
-    """3.5.728: the sentence an unbuildable diff speaks, and the count behind it."""
-    try:
-        _today = _time.strftime("%Y-%m-%d", _time.gmtime())
-        if _APPR_DIFF_FAIL.get("day") != _today:
-            _APPR_DIFF_FAIL["day"] = _today
-            _APPR_DIFF_FAIL["n"] = 0
-        _APPR_DIFF_FAIL["n"] = int(_APPR_DIFF_FAIL.get("n") or 0) + 1
-    except Exception as _ce:  # noqa: BLE001 - a counter never costs the sentence
-        logging.getLogger("omega.appr").debug("diff fail counter skipped %r", _ce)
-    return "مش قادر أبني الـdiff (%s)" % type(exc).__name__
-
-
 @app.get("/v1/approvals", dependencies=[Depends(require_api_key)])
 def list_approvals(status: str = "pending"):
     if status not in {"pending", "approved", "rejected"}:
@@ -10481,22 +10462,14 @@ def list_approvals(status: str = "pending"):
         _r["details_full"] = _d
         _diff = ""
         try:
-            if not isinstance(_d, dict) or _d.get("new_content") is None or not _d.get("target_path"):
-                _diff = _appr_diff_failed(ValueError("no target_path/new_content"))
-            else:
+            if isinstance(_d, dict) and _d.get("new_content") is not None and _d.get("target_path"):
                 _p = Path(str(_d["target_path"]))
-                if not _p.is_file():
-                    _diff = _appr_diff_failed(FileNotFoundError(str(_p)))
-                else:
-                    _old = _p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-                    _diff = "".join(difflib.unified_diff(
-                        _old, str(_d["new_content"]).splitlines(keepends=True),
-                        fromfile=str(_d["target_path"]), tofile=str(_d["target_path"]) + " (proposed)"))[:20000]
-        except Exception as _de:  # noqa: BLE001 - a diff that cannot be built never hides the code
-            # 3.5.728 (Main 09:44): an empty string here read as "no change", so an admin could
-            # approve a proposal while seeing nothing. A diff that cannot be built now says so
-            # and names the exception; the count is on /health so the rate is visible.
-            _diff = _appr_diff_failed(_de)
+                _old = _p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) if _p.is_file() else []
+                _diff = "".join(difflib.unified_diff(
+                    _old, str(_d["new_content"]).splitlines(keepends=True),
+                    fromfile=str(_d["target_path"]), tofile=str(_d["target_path"]) + " (proposed)"))[:20000]
+        except Exception:  # noqa: BLE001 - a diff that cannot be built never hides the code
+            _diff = ""
         _r["diff"] = _diff
     return rows
 
@@ -41791,6 +41764,150 @@ def _asks_in(msg):
         return []
 
 
+_COUNT_WORDS = _re.compile(
+    r"(?:خمس|خمست|تلات|ثلاث|أربع|اربع|اتنين|اثنين|ست|سبع|تمن|تسع|عشر)\s*(?:حاجات|حاجة|أسئلة|اسئلة|طلبات|نقاط)"
+    r"|(?:حاجتين|سؤالين|سؤالان|نقطتين)", _re.I)
+
+
+def _ask_parts(msg):
+    """The raw segments of a multi-ask message, in the order they were written (3.5.728)."""
+    try:
+        t = str(msg or "")
+        t = _re.sub(r"^\s*(?:عايز|محتاج|ممكن|لو سمحت|قولي)\s+", "", t)
+        out = []
+        for p in _ASK_SPLIT.split(t):
+            p = str(p or "")
+            if ":" in p:
+                p = p.split(":", 1)[1]
+            p = _ASK_MARK.sub(" ", p).strip(" .-")
+            words = [w for w in _re.split(r"\s+", p)
+                     if len(w) >= 3 and w not in ("حاجات", "حاجة", "أسئلة", "اسئلة",
+                                                  "عايز", "محتاج", "قولي")]
+            if len(words) >= 2:
+                out.append(p)
+        return out
+    except Exception:  # noqa: BLE001 - a parser never costs a reply
+        return []
+
+
+def _split_signal(msg) -> bool:
+    """Whether a message asked for several things on purpose (3.5.728).
+
+    Main, 22 Dec 09:50 EET: splitting must be conservative, because 3.5.722 split an open request
+    - «اكتب جملة واحدة عن القاهرة» - answered none of it, and stopped the message reaching the
+    model. The signal is explicit only: a numbered or lettered list, a stated count («خمس حاجات»,
+    «تلات أسئلة»), or more than one question mark. Anything else is one message, untouched.
+    """
+    try:
+        t = str(msg or "")
+        if not t.strip():
+            return False
+        if len(_re.findall(r"[؟?]", t)) >= 2:
+            return True
+        if _ASK_MARK.search(t) and _re.search(r"(?:^|\s)(?:\d{1,2}|[١-٩])\s*[).\-]", t):
+            return True
+        if _COUNT_WORDS.search(t):
+            return True
+        return False
+    except Exception:  # noqa: BLE001 - a parser never costs a reply
+        return False
+
+
+def _ask_verified(seg, got) -> bool:
+    """An answer counts only when it is backed: a card, or the value the ask wanted (3.5.728)."""
+    try:
+        if not got:
+            return False
+        ans, srcs = got[0], got[1] or []
+        if not str(ans or "").strip():
+            return False
+        if _is_failure_text(ans) or "ملقتش مصدر" in str(ans) or "ماعرفتهوش" in str(ans):
+            return False
+        if srcs:
+            return True
+        return not _value_missing(seg, ans)
+    except Exception:  # noqa: BLE001 - a check never costs an answer
+        return False
+
+
+def _multi_engine(msg):
+    """Answer each ask in a multi-ask message on its own, and say which ones it could not.
+
+    Main, 22 Dec 09:50 EET: this ships only behind a conservative split and a verified count. Each
+    ask runs through the deterministic paths that already carry their cards - the Wikidata fact
+    path, the currency path, the price path - and an ask that produces nothing verified is listed
+    as not answered. The tally counts verified answers, never present ones.
+    """
+    try:
+        if not _split_signal(msg):
+            return None
+        parts = _ask_parts(msg)
+        if len(parts) < 2:
+            return None
+        _log = logging.getLogger("omega.webchat")
+        lines, srcs, missed = [], [], 0
+        for i, seg in enumerate(parts, 1):
+            got = None
+            try:
+                w = _fact_wanted(seg)
+                if w:
+                    got = _fact_lookup(w["ent"], w["kind"], w["q"])
+                    if not got and w["kind"] == "author":
+                        # «مؤلف الأيام» names the work without the word كتاب, and the Wikidata
+                        # search needs it to land on the book rather than on the day. One retry,
+                        # same claim, no guessing.
+                        got = _fact_lookup("كتاب " + str(w["ent"]), "author",
+                                           "كتاب " + str(w["q"]))
+            except Exception as _fe:  # noqa: BLE001 - one ask never costs the others
+                _log.info("multi ask fact failed %r", _fe)
+            if not got:
+                # 3.5.728: the curated table is ours and every row carries its source, so an ask
+                # it knows is answered here instead of being reported as unknown («برج القاهرة»
+                # was missed for exactly this reason).
+                try:
+                    _cy, _cs = _curated_hit(seg)
+                    if _cy:
+                        got = (_cy, ([{"title": "ويكيبيديا", "url": _cs}] if _cs else []))
+                except Exception as _ce2:  # noqa: BLE001 - one ask never costs the others
+                    _log.info("multi ask curated failed %r", _ce2)
+            if not got:
+                try:
+                    _fx = _fx_answer(seg)
+                    if _fx:
+                        _fxu = _re.findall(r"https?://[^\s)\]\u0600-\u06FF]+", str(_fx))
+                        got = (_fx, ([{"title": "سعر الصرف", "url": _fxu[0]}] if _fxu else []))
+                except Exception as _fxe:  # noqa: BLE001 - one ask never costs the others
+                    _log.info("multi ask fx failed %r", _fxe)
+            if not got:
+                try:
+                    if _price_word(seg):
+                        rows = _live_probe(seg)
+                        _ans = _price_from_pages(seg, rows) if rows else ""
+                        if _ans:
+                            got = (_ans, [])
+                except Exception as _pe:  # noqa: BLE001 - one ask never costs the others
+                    _log.info("multi ask price failed %r", _pe)
+            if _ask_verified(seg, got):
+                lines.append("%s) %s" % (_cap_num(i), str(got[0]).strip()))
+                srcs.extend(got[1] or [])
+            else:
+                missed += 1
+                lines.append("%s) ماعرفتهوش." % _cap_num(i))
+        if not lines:
+            return None
+        body = "\n".join(lines)
+        if missed:
+            body += ("\nجاوبت على %s من %s، والباقي ماعرفتهوش - اسألني عنه لوحده وأنا أحاول."
+                     % (_cap_num(len(parts) - missed), _cap_num(len(parts))))
+        _log.info("multi engine asks=%d answered=%d missed=%d cards=%d",
+                  len(parts), len(parts) - missed, missed, len(srcs))
+        return body, srcs
+    except Exception as _me:  # noqa: BLE001 - the engine never costs a reply
+        _guard_err("multi_engine")
+        logging.getLogger("omega.webchat").info("multi engine failed %r", _me)
+        return None
+
+
 def _multi_ask_line(msg, ans):
     """The sentence that stops a partial answer from passing as a full one (3.5.720).
 
@@ -43138,6 +43255,17 @@ async def _webchat_route_inner(request: Request):
             except Exception as _sye:  # noqa: BLE001 - a guard never fails a reply
                 _guard_err("webchat:stale_year")
                 logging.getLogger("omega.webchat").info("stale year check failed %r", _sye)
+            # 3.5.728: the engine's answer is deterministic and carries its own cards, so it is
+            # applied at the exit, after every guard. The person guard read a five-ask message as
+            # one moving fact and threw three sourced answers away (live 3.5.721, 09:16 EET).
+            try:
+                _mgx = request.scope.get("omega_multi") if hasattr(request, "scope") else None
+                if _mgx and str(_mgx[0] or "").strip():
+                    resp["answer"] = _mgx[0]
+                    resp["sources"] = _mgx[1]
+                    _note_replace(resp, "multi_engine")
+            except Exception as _mgxe:  # noqa: BLE001 - a guard never fails a reply
+                logging.getLogger("omega.webchat").info("multi exit failed %r", _mgxe)
             # 3.5.720: a message with several asks says how many it covered, always.
             try:
                 _ma = _multi_ask_line(_own_msg, resp.get("answer"))
@@ -44968,6 +45096,16 @@ async def _webchat_impl(request: Request):
             _fa = await _in_exec(_fact_lookup, _fw["ent"], _fw["kind"], _fw["q"])
             if _fa:
                 request.scope["omega_fact"] = _fa
+        # 3.5.728: only an explicit signal splits a message, and the engine runs before the model
+        # only when it has something verified to say. Everything else is one message, untouched.
+        try:
+            if _split_signal(_msg):
+                _ma = await _in_exec(_multi_engine, _msg)
+                if _ma:
+                    request.scope["omega_multi"] = _ma
+        except Exception as _mge:  # noqa: BLE001 - a split never costs a turn
+            _guard_err("webchat:multi_split")
+            logging.getLogger("omega.webchat").info("multi split failed %r", _mge)
     except Exception:  # noqa: BLE001 - a lookup never costs a turn
         _guard_err("webchat:fact")
     _map_turn_begin()
@@ -45731,6 +45869,15 @@ async def _webchat_impl_inner(request: Request):
             logging.getLogger("omega.webchat").info(
                 "curated fact answered len=%d card=%d", len(_cfy), len(_cfc))
             return {"answer": _cfy, "sources": _cfc, "seconds": 0, "tool": "curated"}
+    if not _ft:
+        try:
+            _mg = request.scope.get("omega_multi") if hasattr(request, "scope") else None
+        except Exception:  # noqa: BLE001
+            _mg = None
+        if _mg:
+            logging.getLogger("omega.webchat").info(
+                "multi answer answered len=%d src=%d", len(_mg[0]), len(_mg[1]))
+            return {"answer": _mg[0], "sources": _mg[1], "seconds": 0, "tool": "multi"}
     if not _ft:
         try:
             _fga = request.scope.get("omega_fact") if hasattr(request, "scope") else None

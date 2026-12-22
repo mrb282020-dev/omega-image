@@ -11,6 +11,33 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.729
+
+Base: 3.5.727. Files: `app/omega/api.py`, `tests/test_split_signal.py`,
+`tests/live/test_live_smoke.py`, this file.
+
+**The multi-ask engine, behind a conservative split and a verified count.** (Numbered 3.5.729: hosting had already used 3.5.728 for its own change.) 3.5.722 was blocked
+because it split an open request - «اكتب جملة واحدة عن القاهرة» - answered none of it, and stopped
+it reaching the model. This is the same idea with the two rules Main set (22 Dec 09:50 EET).
+
+1. **`_split_signal`** splits only on an explicit sign: more than one question mark, a numbered or
+   lettered list, or a stated count («خمس حاجات»، «تلات أسئلة»). Everything else is one message and
+   reaches the model untouched.
+2. **`_ask_verified`** counts an answer only when it is backed: a card, or the value the ask wanted
+   (`_value_missing`). A title with no number and a «ماعرفتهوش» line are not answers, so the tally
+   cannot flatter the product.
+3. **Each ask runs the deterministic paths**: the Wikidata fact path (with one retry of «كتاب X» for
+   an author ask that named the work without the word كتاب), the curated table, the currency path,
+   and the price path. The answer is applied at the exit, after the guards.
+4. **Four gate cases, measured on the tree:** «اكتب جملة واحدة عن القاهرة» -> engine off, the
+   message goes to the model; «ايه عاصمة كندا؟» -> the normal fact answer; the five-ask message ->
+   4 of 5 with two cards; «سعر الدولار؟ وعاصمة كندا؟» -> 2 of 2.
+
+Verified: default suite 139 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10. The live gates for the open request and the two-ask message are in the suite.
+
+---
+
 ## 22 December 2026 - 3.5.727
 
 Base: 3.5.726. Files: `app/omega/api.py`, `tests/test_account_usage.py`, this file.

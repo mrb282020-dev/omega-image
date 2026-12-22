@@ -10,6 +10,7 @@ rather than demanding a rewrite of 109 urlopen sites and 471 swallowed exception
 Exit 0 when the tree is no worse than the baseline, 1 when it is.
 """
 import ast
+import re
 import collections
 import json
 import sys
@@ -19,6 +20,46 @@ from pathlib import Path
 # Build artifacts are copies of the same source, not served code: /app/build/lib/omega in the
 # image is setuptools output of /app/omega. Checking them again only double-reports one file.
 SKIP_DIRS = {"build", "dist", "__pycache__", ".git", "node_modules", "venv", ".venv", "site-packages"}
+
+
+
+# 3.5.740 (Main 22 Dec 14:47): a library installed twice under two build flavours. The lock carried
+# opencv-python and opencv-python-headless at the same version - the GUI build has no use on a
+# server, and both wheels were installed, which is about 40 MB of a 223 MB image that is pulled
+# whole on a cold deploy. A static import analysis cannot find this (it flags uvicorn, which is the
+# entrypoint), so the rule matches on the name instead.
+_VARIANT_SUFFIXES = (
+    # build flavours of the same library. Deliberately narrow: a suffix only belongs here when the
+    # base package exists on its own and the suffixed one is the same library built differently.
+    # "core", "base", "dev", "test" and "static" are NOT flavours - pydantic-core and
+    # python-dateutil-style names are separate packages, and a rule that flags them is a rule
+    # people turn off.
+    "headless", "binary", "cpu", "gpu", "cuda", "rocm", "mkl", "openblas", "nomkl", "simd",
+    "noavx", "avx2", "full", "slim", "all", "extras",
+)
+
+
+def duplicate_package_families(root: Path):
+    """[(family, [(line, name), ...])] for a library pinned twice under two build flavours."""
+    lock = root / "requirements.lock"
+    if not lock.is_file():
+        lock = root.parent / "requirements.lock"
+    if not lock.is_file():
+        return []
+    seen = collections.defaultdict(list)
+    for n, line in enumerate(lock.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        name = re.split(r"[=<>!~\s\[]", raw, 1)[0].lower().replace("_", "-")
+        if not name:
+            continue
+        parts = name.split("-")
+        while len(parts) > 1 and parts[-1] in _VARIANT_SUFFIXES:
+            parts.pop()
+        family = "-".join(parts)
+        seen[family].append((n, name))
+    return [(fam, rows) for fam, rows in sorted(seen.items()) if len(rows) > 1]
 
 
 def measure(root: Path):
@@ -121,13 +162,19 @@ def main() -> int:
                         "that prints the price, so a missing one cannot hide"
                         % (name, rel, lineno, count))
 
+    families = duplicate_package_families(root)
+    for fam, rows in families:
+        problems.append("duplicate package family %r in requirements.lock at %s - keep one flavour; "
+                        "every flavour in the image is pulled whole on a cold deploy"
+                        % (fam, ", ".join("line %d %s" % (n, name) for n, name in rows)))
+
     for rel, lineno, msg in sorted(parse_errors):
         problems.append("cannot parse %s at line %s: %s" % (rel, lineno, msg))
 
     print("ci guard: %d source files, urlopen %d, swallowed exceptions %d, duplicate definitions %d, "
-          "hand-typed price lists %d"
+          "hand-typed price lists %d, duplicate package families %d"
           % (len(files), sum(len(v) for v in urlopen.values()),
-             sum(len(v) for v in swallow.values()), len(dups), len(price_lists)))
+             sum(len(v) for v in swallow.values()), len(dups), len(price_lists), len(families)))
     if problems:
         print("FAILED - %d new problem(s):" % len(problems))
         for p in problems:

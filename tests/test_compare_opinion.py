@@ -33,7 +33,7 @@ def test_sourced_figure_is_kept():
     assert api._COMPARE_CAVEAT in out
 
 
-def test_class_rule_does_not_refuse_an_arabic_comparison():
+def test_class_rule_does_not_refuse_a_comparison():
     assert api._class_claim_no_card(Q_AR, ANS, []) is False
 
 
@@ -41,9 +41,11 @@ def test_non_comparison_is_untouched():
     assert api._compare_opinion("سعر ايفون 16 في مصر؟", ANS, []) == ANS
 
 
-def test_an_english_comparison_is_left_alone():
-    # the English caveat is not approved yet, so an English comparison keeps today's answer
-    assert api._compare_opinion(Q_EN, "iPhone has the better screen.", []) == "iPhone has the better screen."
+def test_an_english_comparison_gets_the_english_caveat():
+    # Main approved the English sentence, 22 Dec 08:03 EET
+    out = api._compare_opinion(Q_EN, "iPhone has the better screen.", [])
+    assert api._COMPARE_CAVEAT_EN in out
+    assert api._COMPARE_CAVEAT not in out
 
 
 def test_a_refusal_is_not_stamped_with_the_caveat():

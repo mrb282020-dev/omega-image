@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.715"
+VERSION = "3.5.716"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -13101,7 +13101,7 @@ def _class_claim_no_card(msg, ans, sources) -> bool:
     # 3.5.715: an Arabic comparison is an opinion ask - the caveat and the figure rule in
     # `_compare_opinion` own it, not this guard. Measured on live 3.5.714: this rule alone
     # refused «compare iphone 16 and samsung s24».
-    if _is_compare_q(msg) and not _is_en_q(msg):
+    if _is_compare_q(msg):
         return False
     try:
         a = str(ans or "")
@@ -41506,6 +41506,7 @@ _FX_PROVIDER = "open.er-api.com"
 
 
 _COMPARE_CAVEAT = "المقارنة دي على أساس المواصفات المعلنة، مش توصية."
+_COMPARE_CAVEAT_EN = "That comparison is based on published specs, not a recommendation."
 _COMPARE_AR = _re.compile(r"(?:أيهما|ايهما|أفضل ولا|افضل ولا|\bولا\b.*\?|مقارنة|قارن)")
 _COMPARE_EN = _re.compile(r"\b(?:compare|comparison|vs\.?|which is better)\b", _re.I)
 _FIGURE_UNIT = _re.compile(
@@ -41534,7 +41535,7 @@ def _compare_opinion(msg, ans, sources):
     approved yet, so an English comparison keeps the refusal it has today.
     """
     try:
-        if not _is_compare_q(msg) or _is_en_q(msg):
+        if not _is_compare_q(msg):
             return ans
         a = str(ans or "").strip()
         if not a:
@@ -41552,8 +41553,9 @@ def _compare_opinion(msg, ans, sources):
                     _kept.append(_piece.strip())
             if _kept:
                 a = " ".join(_kept)
-        if _COMPARE_CAVEAT not in a:
-            a = a.rstrip() + " " + _COMPARE_CAVEAT
+        _cav = _COMPARE_CAVEAT_EN if _is_en_q(msg) else _COMPARE_CAVEAT
+        if _cav not in a and _COMPARE_CAVEAT not in a:
+            a = a.rstrip() + " " + _cav
         return a
     except Exception:  # noqa: BLE001 - a caveat never costs a reply
         return ans

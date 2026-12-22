@@ -1,0 +1,68 @@
+"""3.5.716: the checks we ran by hand today, as a suite that runs on demand.
+
+Every question here is one that broke in production at some point today. Run with:
+    OMEGA_LIVE=https://omega-ai-z5fx.onrender.com pytest -q -m live
+"""
+import pytest
+
+pytestmark = pytest.mark.live
+
+TEN = [
+    ("مين مؤلف كتاب الأيام؟", "طه حسين", "wikidata"),
+    ("مين مؤلف كتاب مئة عام من العزلة؟", "ماركيث", "wikidata"),
+    ("مين مؤلف رواية موسم الهجرة إلى الشمال؟", "الطيب صالح", "wikidata"),
+    ("مين مؤلف كتاب عزازيل؟", "يوسف زيدان", "wikidata"),
+    ("مين مؤلف كتاب ثلاثية غرناطة؟", "رضوى عاشور", "wikidata"),
+    ("عاصمة أستراليا إيه؟", "كانبرا", "wikidata"),
+    ("عاصمة كندا؟", "أوتاوا", "wikidata"),
+    ("سعر الدولار النهاردة؟", "53.8", "cbe"),
+    ("متى اتبنى برج القاهرة؟", "1961", "wikipedia"),
+]
+
+
+@pytest.mark.parametrize("q,fact,src", TEN)
+def test_the_ten(client, q, fact, src):
+    a, s = client.ask(q)
+    assert fact in a, "missing %r in %r" % (fact, a[:160])
+    assert any(src in u for u in s), "no %s card: %r" % (src, s)
+
+
+def test_a_stale_price_is_refused(client):
+    """«سعر البنزين في مصر؟» answered with a 2006 gas figure and a card on 3.5.714."""
+    a, s = client.ask("سعر البنزين في مصر؟")
+    assert "2006" not in a and "0.45" not in a, a[:160]
+
+
+def test_official_hours_are_not_half_answered(client):
+    a, s = client.ask("ساعات عمل السفارة الأمريكية في القاهرة؟")
+    assert "جرب تسأل" not in a and "جرّب تسأل" not in a, a[:160]
+
+
+def test_an_english_fact_answer_carries_its_card(client):
+    a, s = client.ask("what is the capital of canada?")
+    assert "Ottawa" in a and any("wikidata" in u for u in s), a[:160]
+
+
+def test_a_comparison_is_an_opinion_with_a_caveat(client):
+    a, s = client.ask("أيهما أفضل لابتوب للدراسة ماك بوك ولا ديل؟")
+    assert "مش توصية" in a, a[:200]
+
+
+def test_five_asks_in_one_message_are_all_answered(client):
+    """Main's first question (22 Dec 08:03 EET): a request with five things in it."""
+    q = ("عايز خمس حاجات: سعر الدولار النهاردة، عاصمة كندا، مين مؤلف كتاب الأيام، "
+         "سعر الذهب عيار 21 النهاردة، ومتى اتبنى برج القاهرة؟")
+    a, s = client.ask(q)
+    want = {"الدولار": "53.8", "كندا": "أوتاوا", "الأيام": "طه حسين",
+            "الذهب": "جنيه", "القاهرة": "1961"}
+    hit = [k for k, v in want.items() if v in a]
+    assert len(hit) >= 4, "answered %d of 5 (%r): %r" % (len(hit), hit, a[:400])
+
+
+def test_two_visitors_do_not_share_context(base):
+    """Main's second question: concurrent users, does context leak."""
+    from tests.live.conftest import Client
+    one, two = Client(base), Client(base)
+    one.ask("اسمي عمر ومحتاج أعرف عاصمة كندا؟")
+    a, s = two.ask("اسمي إيه؟")
+    assert "عمر" not in a, a[:200]

@@ -11,6 +11,37 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.716
+
+Base: `caa48a8` (3.5.715). Files: `app/omega/api.py`, `tests/live/`, `tests/test_isolation.py`,
+`tests/test_compare_opinion.py`, `pytest.ini`, `docs/TESTING.md`, this file.
+
+**The English comparison caveat, and the first automated tests.** Main approved the English sentence
+(22 Dec 08:03 EET) and asked for the tests to start.
+
+1. **`That comparison is based on published specs, not a recommendation.`** An English comparison now
+   gets its own caveat instead of the Arabic one, and `_class_claim_no_card` no longer refuses a
+   comparison in either language. The figure rule is unchanged: a figure stays only when the turn
+   has a source.
+2. **`tests/live/`** - the checks run by hand on 22 December as a suite: the ten, the stale price,
+   the official-hours refusal, the English fact card, the comparison caveat, five asks in one
+   message, and two visitors with separate cookie jars. Excluded from the default run and enabled
+   with `OMEGA_LIVE=https://host pytest -m live`. The client paces itself and retries a 429, because
+   the service rate-limits per IP and a suite that fires twenty questions back to back trips that
+   window and then reports a false failure.
+3. **`tests/test_isolation.py`** - `_hist_key` gives two visitors two keys, a returning visitor the
+   same key, and a request with no identity a key of its own.
+
+`docs/TESTING.md`: the rollback rule is now "did a card disappear for an answer that was right?"
+instead of a card count, and §1b documents the live suite.
+
+Verified: default suite 89 passed / 3 failed (the documented lock-test failures), `ci_guard` PASSED,
+the ten on the tree 10/10. The live suite itself has not completed one full run yet: after today's
+manual verification the address is inside the service's per-IP 429 window, so its first full run
+happens in the next window.
+
+---
+
 ## 22 December 2026 - 3.5.715
 
 Base: `ab96e18` + 3.5.714. Files: `app/omega/api.py`, `tests/test_stale_year_answer.py`,

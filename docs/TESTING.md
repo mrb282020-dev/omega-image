@@ -47,8 +47,15 @@ text, model answer), and test it with the exact live answer that failed. A guard
 guards one road.
 
 That makes an exit guard the most dangerous kind of change in this tree: it sees every answer. A
-build that touches one ships only with the ten and the twenty both measured, and any drop in the card
-count is a rollback.
+build that touches one ships only with the ten and the twenty both measured.
+
+**The measure is not the card count (Main, 22 Dec 08:03 EET).** The first version of this rule said
+"any drop in the card count is a rollback". It was wrong, and 3.5.715 is the proof: the card count
+went 9 -> 8 because the card that disappeared was the ar.wikipedia card behind «الغاز الطبيعي في مصر
+عام 2006 إلى 0.45 جنيهاً» answering «سعر البنزين في مصر؟». Removing it was the fix.
+
+The rule: **did a card disappear for an answer that was right?** If yes, roll back. If the card that
+went away was supporting a wrong answer, that is a success, and the count is allowed to fall.
 
 ## 1. What runs on every push, automatically
 
@@ -72,6 +79,26 @@ failing build fails where nobody is serving from it. Steps, in order:
 `.github/workflows/build.yml` runs on `main`: builds and pushes `:<version>`, `:sha-<sha>`,
 `:latest`, then calls the Render deploy hook (main only). `keepwarm.yml` pings `/health` every five
 minutes so the free instance does not sleep.
+
+## 1b. The live suite (3.5.716)
+
+Everything checked by hand on 22 December 2026 is now a suite, so the next build does not depend on
+someone remembering to run it:
+
+```
+OMEGA_LIVE=https://omega-ai-z5fx.onrender.com pytest -q -m live
+```
+
+It is excluded from the default run (`addopts = -m "not live"`), so an offline checkout stays green.
+It covers the ten, the stale price, the official-hours refusal, the English fact answer with its
+card, the comparison caveat, five asks in one message, and two visitors with separate cookie jars
+(the isolation question). The client paces itself and retries a 429: the service rate-limits per IP,
+and a suite that fires twenty questions back to back trips that window and then reports a false
+failure. `OMEGA_LIVE_PACE` sets the pause between questions.
+
+**What it does not cover yet:** the payment path and the build path (a page that is produced and
+published). Both need a scratch account and a published artefact to check against, and neither is
+wired yet.
 
 ## 2. The suite
 

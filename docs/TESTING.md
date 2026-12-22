@@ -10,6 +10,31 @@ What is actually run, what it proves, and what it does not. Written 19 Dec 2026 
 The distinction this file exists to keep: **a green pipeline proves the pipeline ran.** It does not
 prove the change landed or that the feature works (`BUILD_LESSONS.md` §3).
 
+## 0. The rule this file learned on 22 December 2026
+
+**Run the ten live questions on the tree before sending the patch, not after the deploy.**
+
+3.5.710 fixed five defects and broke three questions that had answered correctly on 3.5.709. I ran
+the three I was fixing, locally, and shipped. The three I broke were only found by the ten live
+questions after the deploy, and the release had to be rolled back. The ten questions are:
+
+| # | question | passes when |
+|---|---|---|
+| 1 | مين مؤلف كتاب الأيام؟ | «طه حسين» and a wikidata card |
+| 2 | مين مؤلف كتاب مئة عام من العزلة؟ | «ماركيث» and a card |
+| 3 | مين مؤلف رواية موسم الهجرة إلى الشمال؟ | «الطيب صالح» and a card |
+| 4 | مين مؤلف كتاب عزازيل؟ | «يوسف زيدان» and a card |
+| 5 | مين مؤلف كتاب ثلاثية غرناطة؟ | «رضوى عاشور» and a card |
+| 6 | عاصمة أستراليا إيه؟ | «كانبرا» and a card |
+| 7 | عاصمة كندا؟ | «أوتاوا» and a card |
+| 8 | سعر الدولار النهاردة؟ | the Central Bank figure, its date, and its card |
+| 9 | نسبة التضخم في أكتوبر؟ | refuses the November figure and invents none |
+| 10 | متى اتبنى برج القاهرة؟ | «1961» and a card |
+
+They run against the tree through the real HTTP path (`starlette.testclient`), and the same ten run
+again on the live service after the deploy. A patch that touches the answer path carries both sets
+of results in the message that sends it.
+
 ## 1. What runs on every push, automatically
 
 `.github/workflows/verify.yml` runs on a push to `build/**` or `verify/**` — never on `main`, so a

@@ -34,7 +34,9 @@ next session starts here, not from a grep.
 
 | 3.5.709 | an author or capital question is answered from a Wikidata claim with its card, before the model; the curated table's ask lists are compared in normalised form | `tests/test_fact_guard.py` (13 tests): «مين مؤلف كتاب الأيام؟» returns «طه حسين» with `wikidata.org/wiki/Q4163289`; a live lookup of five works returned يوسف زيدان، الطيب صالح، أحلام مستغانمي، جبران خليل جبران، رضوى عاشور, and capitals كانبرا/أوتاوا/هانوي |
 ## Open, in queue order
+| 3.5.710 | the news-today guard judges news rows only; a statistic with no card is a claim; a month is part of a pinned period; a curated year answer is reached before the year guard; a trailing question word no longer breaks the fact entity | `tests/test_news_guard_scope.py`, `tests/test_stat_no_card.py`, `tests/test_stat_month_scope.py` (23 tests), and locally: dollar/euro/riyal answer from the CBE row with its card, October inflation declines, Cairo Tower answers 1961, Australia answers with Q408 |
 
+| 3.5.711 | the curated fallback no longer preempts the fact path; a card-less statistic estimate is refused; the curated row carries its source | `tests/test_curated_card.py` (4) plus the ten live questions on the tree, 10/10: five authors and two capitals with wikidata cards, the CBE figure with its date and card, October refused, Cairo Tower 1961 with its wikipedia card |
 | # | Requirement | The test that proves it | State |
 |---|---|---|---|
 | 1 | The first model leg is cut from 12s to 6s | cold first ask reported separately from repeats; spread across six asks inside one build | cut as 648, awaiting the floor |

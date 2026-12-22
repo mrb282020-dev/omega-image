@@ -33,10 +33,6 @@ from .schemas import ApprovalDecision, ChatRequest, TaskRequest
 from .tasks import enqueue, process_next, worker_loop
 from . import keepalive
 from .llm import warmup
-from .omx import (OMX_CSS as _OMX_CSS, inject_page as _omx_inject,
-                  enhance_landing as _omx_enhance_landing,
-                  tools_index as _omx_tools_index, page as _omx_page,
-                  extra_card as _omx_extra_card)
 
 # 3.4.226: Google retired gemini-2.5-pro (404 "no longer available to new users") but it was
 # still in a warmup candidate list, burning a call that could only fail. Strip retired names
@@ -73,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.709"
+VERSION = "3.5.711"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -4507,9 +4503,9 @@ _TIER_UNLOCK = {"search": "بحث بمصادر وتاريخ هجري", "currency
                 "direct_support": "دعم مباشر",
                 # 3.5.207 (Main 19:00): the bot is part of the plan, and the card prints the
                 # counts the server enforces (1/20, 3/100, 10/500), never the raw tool id.
-                "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ منتج في الكتالوج",
-                "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ منتج في الكتالوج",
-                "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ منتج في الكتالوج",
+                "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ بند في الكتالوج",
+                "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ بند في الكتالوج",
+                "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ بند في الكتالوج",
                 # 3.5.222 (Main 20:59): the page says what the gate does, in one line each way.
                 "build_preview": "بناء صفحتك ومعاينتها مجانًا، والنشر من برو",
                 "publish_site": "نشر صفحتك على لينك مباشر، مضمون في الخطة",
@@ -13065,6 +13061,40 @@ def _card_is_article(url) -> bool:
         return False
 
 
+# 3.5.710 (agent 22 Dec): a statistic with no card is a claim too. Measured on live 3.5.708:
+# «نسبة البطالة في أمريكا؟» -> «تقريبا 4.2٪. البيانات مأخوذة من مكتب الإحصاءات الأمريكية.»
+# with sources: []. The guard refuses a bare name and let an approximate figure through, and the
+# sentence credited a statistical office nobody consulted. A percentage answer to a statistic
+# question now needs a card, exactly like a name does.
+_STAT_ASK_RE = _re.compile(r"نسبة|نسبه|معدل|بطال|تضخم|سكان|إحصائي|احصائي|إحصاء|احصاء|"
+                           r"unemploy|inflation|population|statistic|percent", _re.I)
+_STAT_FIG_RE = _re.compile(r"\d[\d.,]*\s*(?:%|٪|في المية|بالمية|بالمائه)|"
+                           r"(?:%|٪)\s*\d[\d.,]*")
+
+_NEWS_ASK_RE = _re.compile(r"أخبار|اخبار|خبر|حصل|حادث|انفجار|تصادم|عاجل|news", _re.I)
+
+
+def _news_guard_rows(news_rows, answer_sources, msg) -> list:
+    """3.5.710: the rows the news-today guard is allowed to judge.
+
+    The guard was handed the answer's own cards as if they were news rows, so a currency answer
+    that says «ده آخر تحديث … مش سعر النهاردة» - a sentence that explicitly denies being today's
+    figure - was judged a news today-claim, its Central Bank card was dropped by
+    `_sources_article_only`, and the price guard then refused an answer that had been sourced a
+    millisecond earlier. Measured on 3.5.707, 22 Dec 07:05 EET, code=WC028 then WC037.
+
+    The answer's cards are news evidence only on a news turn: the leg filled `news_rows`, or the
+    question is a news question. Everything else keeps its cards.
+    """
+    try:
+        rows = [r for r in (news_rows or []) if isinstance(r, dict)]
+        if rows or _NEWS_ASK_RE.search(str(msg or "")):
+            rows += [s for s in (answer_sources or []) if isinstance(s, dict)]
+        return rows
+    except Exception:  # noqa: BLE001 - a row list never costs a reply
+        return [r for r in (news_rows or []) if isinstance(r, dict)]
+
+
 def _news_today_fix(ans, rows, msg) -> tuple:
     """3.5.602: never say today about a row that is not today.
 
@@ -16020,7 +16050,7 @@ SERVICE_CATALOG = (
      # leads the line, so no path that prints this row can offer it by accident.
      "line": "بوت خدمة عملاء لموقعك، وده جزء من الخطة: بيرد على زوار موقعك من الكتالوج "
      "والأسئلة اللي إنت كاتبها، ومش بيألف إجابة، والتركيب سطر واحد في موقعك. المجاني فيه بوت "
-     "واحد و٢٠ منتج، وبرو ٣ بوتات و١٠٠ منتج، وأعمال ١٠ بوتات و٥٠٠ منتج.",
+     "واحد و٢٠ بند، وبرو ٣ بوتات و١٠٠ بند، وأعمال ١٠ بوتات و٥٠٠ بند.",
      "words": ("بوت خدمة عملاء", "بوت خدمه عملاء", "شات بوت"), "order": "",
      "kind": "plan"},
     # 3.4.322: not for sale until the ownership gate exists.
@@ -16223,6 +16253,7 @@ _STAT_FACTS = {
         "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
         "period_year": 2026,
         "period_label": "الربع الثالث ٢٠٢٦",
+        "period_months": ("يوليو", "أغسطس", "سبتمبر"),
     },
     # 3.5.708: inflation was answered 26.5% and 26% on 693/696/703, naming CBE and CAPMAS with no
     # source attached, against 14.1% in the release itself. Same treatment: the line, its period,
@@ -16236,6 +16267,7 @@ _STAT_FACTS = {
         "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
         "period_year": 2026,
         "period_label": "نوفمبر ٢٠٢٦",
+        "period_months": ("نوفمبر",),
     },
 }
 _STAT_STALE_DAYS = 90
@@ -16267,6 +16299,11 @@ _STAT_SCOPE_NARROW = (
     "الشهري", "شهري", "monthly", "المشروبات", "مشروبات", "beverages",
 )
 _STAT_YEAR_RE = _re.compile(r"(?<!\d)((?:1[89]|20)\d\d)(?!\d)")
+# 3.5.710 (agent 22 Dec): a month is part of the period. Measured on 3.5.709: «نسبة التضخم في
+# أكتوبر؟» answered with the November line - right figure, wrong month, and the reader has no way
+# to see that the question was not answered.
+_STAT_MONTHS = ("يناير", "فبراير", "مارس", "ابريل", "أبريل", "مايو", "يونيو", "يوليو",
+                "اغسطس", "أغسطس", "سبتمبر", "اكتوبر", "أكتوبر", "نوفمبر", "ديسمبر")
 
 
 def _stat_scope_verdict(msg, row) -> str:
@@ -16289,6 +16326,13 @@ def _stat_scope_verdict(msg, row) -> str:
                     return "other_country"
             elif _nw in low:
                 return "other_country"
+        # a month the question names, against the months this line covers
+        _months = [_rel_norm(x) for x in (_STAT_MONTHS)]
+        _asked = [x for x in _months if x in low]
+        if _asked:
+            _row_m = [_rel_norm(x) for x in (row.get("period_months") or ())]
+            if _row_m and not any(x in _row_m for x in _asked):
+                return "other_period"
         _want = int(row.get("period_year") or 0)
         _years = [int(_y) for _y in _STAT_YEAR_RE.findall(str(msg or "").translate(_AR_DIGIT_MAP))]
         if _want and any(_y != _want for _y in _years):
@@ -16428,6 +16472,10 @@ def _fact_entity(msg: str, cue: str) -> str:
             continue
         started = True
         out.append(w)
+    # 3.5.710: a trailing question word is still a question word - «عاصمة أستراليا إيه» kept
+    # «إيه» and the entity became «أستراليا إيه», which no source knows.
+    while out and _rel_norm(out[-1]) in noise:
+        out.pop()
     return " ".join(out).strip()[:60]
 
 
@@ -42134,8 +42182,9 @@ async def _webchat_route_inner(request: Request):
         # Last, so every path that answers passes it.
         try:
             if isinstance(resp, dict) and resp.get("answer"):
-                _nc_rows = list((_turn or {}).get("news_rows") or [])
-                _nc_rows += [s for s in (resp.get("sources") or []) if isinstance(s, dict)]
+                _nc_rows = _news_guard_rows((_turn or {}).get("news_rows"),
+                                            resp.get("sources"),
+                                            str((_turn or {}).get("msg") or _body0.get("message") or ""))
                 # 3.5.603: the turn dict is filled late in this request, so `msg` can still be
                 # empty here - the same trap the memory save above documents. Read the body too,
                 # or the guard sees no question, decides the today-word is not a claim, and lets
@@ -42495,6 +42544,22 @@ async def _webchat_route_inner(request: Request):
                         "tail changed the answer pre=%s post=%s", _pre_fp, _post_fp)
         except Exception:  # noqa: BLE001 - a fingerprint never costs a reply
             pass
+        # 3.5.711 (agent 22 Dec): «نسبة التضخم في أكتوبر؟» answered «تقريبًا 8.5٪» on 3.5.710.
+        # The pinned line correctly declined the month, and the model's estimate then walked past
+        # the unsourced-claim guard because the turn was flagged as an estimate. An estimate is
+        # allowed to be an estimate; it is not allowed to be a statistic with no card.
+        try:
+            if (isinstance(resp, dict) and not _turn_price and not _turn_clock
+                    and not (resp.get("sources") or [])
+                    and _STAT_ASK_RE.search(str(_msg_txt or ""))
+                    and _STAT_FIG_RE.search(str(resp.get("answer") or ""))):
+                logging.getLogger("omega.webchat").warning(
+                    "statistic estimate with no card refused %s", _evt("stat_est", "WC061"))
+                _note_replace(resp, "stat_estimate")
+                resp["answer"] = _UNSOURCED_REFUSAL
+                resp["sources"] = []
+        except Exception as _see:  # noqa: BLE001 - a guard never fails a reply
+            logging.getLogger("omega.webchat").debug("stat estimate guard skipped %r", _see)
         if isinstance(resp, dict) and not _is_limit_line(resp.get("answer")) \
                 and not _turn_price and not _turn_clock and not _turn_est \
                 and not _turn_prov \
@@ -42800,6 +42865,15 @@ def _unsourced_claim(msg, ans, sources) -> bool:
             pass
         if sources:
             return False
+        # 3.5.710: a figure about a statistic, with no card behind it, is the same class as a
+        # name. It is refused before the shape rules below, which only look for names.
+        try:
+            if _STAT_ASK_RE.search(str(msg or "")) and _STAT_FIG_RE.search(text):
+                logging.getLogger("omega.webchat").warning(
+                    "statistic answer with no card blocked %s", _evt("stat_nocard", "WC060"))
+                return True
+        except Exception as _sce:  # noqa: BLE001 - a shape check never fails a reply
+            logging.getLogger("omega.webchat").debug("stat claim check skipped %r", _sce)
         # 3.4.853 (Main 09:41): narrowed back to the facts that go stale. A capital, a
         # currency, an author or a year answers without a card; a current owner or a current
         # office holder answers only from a source. Wrong is banned either way, so the shape
@@ -45090,6 +45164,22 @@ async def _webchat_impl_inner(request: Request):
     # page as the source, before the model can answer it from memory. Measured on 3.5.706: two
     # turns of the same question gave two different wrong authors and no source. The read itself
     # happens in `webchat()` on a worker thread and arrives here already resolved.
+    # 3.5.710: a year question the curated table already holds is answered from the table, before
+    # the year guard can refuse it for having no year. Measured on 3.5.709: «متى اتبنى برج
+    # القاهرة؟» -> «السؤال بيسأل عن سنة، واللي عندي مفيهوش سنة» while the row says 1961.
+    # 3.5.711: and ONLY when the fact path has nothing. Without this condition the table answered
+    # every author question with a card-less sentence, the unsourced-claim guard refused it, and
+    # three questions that answered correctly on 3.5.709 came back as refusals on 3.5.710.
+    if not _ft and not _fact_wanted(msg):
+        try:
+            _cfy, _cfs = _curated_hit(msg)
+        except Exception:  # noqa: BLE001 - a table lookup never costs a reply
+            _cfy, _cfs = "", ""
+        if _cfy:
+            _cfc = [{"title": "ويكيبيديا", "url": _cfs}] if _cfs else []
+            logging.getLogger("omega.webchat").info(
+                "curated fact answered len=%d card=%d", len(_cfy), len(_cfc))
+            return {"answer": _cfy, "sources": _cfc, "seconds": 0, "tool": "curated"}
     if not _ft:
         try:
             _fga = request.scope.get("omega_fact") if hasattr(request, "scope") else None
@@ -48138,9 +48228,14 @@ _CURATED_RAW = (
     # duration, and an architect who does not exist. Built 1956-1961, opened 1961, 187 m, designed
     # by the Egyptian architect Naoum Shebib (cairo.gov.eg, sis.gov.eg, naoumshebib.com).
     ("year", "برج القاهره", "برج القاهرة اتبنى بين 1956 و1961 واتفتح سنة 1961، "
-                           "وارتفاعه 187 متر، ومصممه المعماري المصري نعوم شبيب."),
+                           "وارتفاعه 187 متر، ومصممه المعماري المصري نعوم شبيب.",
+     "https://ar.wikipedia.org/wiki/%D8%A8%D8%B1%D8%AC_%D8%A7%D9%84%D9%82%D8%A7%D9%87%D8%B1%D8%A9"),
 )
-_CURATED = tuple((_kind, _rel_norm(_key).strip(), _ans) for _kind, _key, _ans in _CURATED_RAW)
+# 3.5.711: a row may name the page its answer came from. A hand-verified fact with no card
+# reads the same to a customer as a guess, so the row that has a source carries it.
+_CURATED = tuple((_kind, _rel_norm(_key).strip(), _ans, (row[3] if len(row) > 3 else ""))
+                 for row in _CURATED_RAW
+                 for _kind, _key, _ans in [row[:3]])
 
 _AUTHOR_ASKS = ("مين كتب", "من كتب", "مين الف", "من الف", "مين مؤلف", "من مؤلف",
                 "مين اللي كتب", "مين اللي الف", "who wrote", "who authored")
@@ -48153,20 +48248,13 @@ _YEAR_ASKS = ("في اي سنه", "في اي عام", "سنه كام", "عام �
               "متي انشا", "امتي انشا", "when was it built", "when was it constructed")
 
 
-def _curated_fact(msg):
-    """The answer from the curated table, or "" when the fact is not in it.
-
-    A table entry is stated only when the question carries the matching shape AND the exact
-    subject word, so «ايه رأيك في الأيام» never gets an author sentence.
-    """
+def _curated_hit(msg):
+    """(answer, source) from the curated table, or ("", "") when the fact is not in it."""
     try:
         _n = " " + _re.sub(r"\s+", " ", _rel_norm(msg)).strip() + " "
         if len(_n) > 130:
-            return ""
+            return "", ""
         _asks = set()
-        # 3.5.709: the ask lists carry hamzas and `_n` does not («مؤلف» normalises to «مولف»), so
-        # every «مين مؤلف …» question missed the curated row that already held its answer and the
-        # model answered from memory instead. Both sides are normalised now.
         if any(_rel_norm(w) in _n for w in _AUTHOR_ASKS):
             _asks.add("author")
         if any(_rel_norm(w) in _n for w in _CAPITAL_ASKS):
@@ -48174,20 +48262,26 @@ def _curated_fact(msg):
         if any(_rel_norm(w) in _n for w in _YEAR_ASKS):
             _asks.add("year")
         if not _asks:
-            return ""
-        for _kind, _key, _ans in _CURATED:
+            return "", ""
+        for _kind, _key, _ans, _src in _CURATED:
             if _kind not in _asks:
                 continue
-            if (" " + _key + " ") in _n:
-                return _ans
-            # 3.4.922 (Main 18:58): «مين كتب رواية ايام؟» refused while «الحرافيش» answered,
-            # because the table holds «الايام» and the question says «ايام». The definite
-            # article is the difference between a hit and a refusal, so a key that carries
-            # «ال» also matches without it. The ask gate above still decides whether the
-            # question is even asking for an author, a capital or a year.
-            if _key.startswith("ال") and (" " + _key[2:] + " ") in _n:
-                return _ans
-        return ""
+            if (" " + _key + " ") in _n or (_key.startswith("ال") and (" " + _key[2:] + " ") in _n):
+                return _ans, str(_src or "")
+        return "", ""
+    except Exception:  # noqa: BLE001 - a table lookup never costs a reply
+        return "", ""
+
+
+def _curated_fact(msg):
+    """The answer from the curated table, or "" when the fact is not in it.
+
+    A table entry is stated only when the question carries the matching shape AND the exact
+    subject word, so «ايه رأيك في الأيام» never gets an author sentence. This is the answer-only
+    view; `_curated_hit` is the same lookup with the row's source, which is what the turn uses.
+    """
+    try:
+        return _curated_hit(msg)[0]
     except Exception:  # noqa: BLE001 - a table lookup never costs a reply
         return ""
 
@@ -66843,8 +66937,11 @@ def _tool_page_html(t: dict, base: str) -> str:
                        % (fid, _html_escape(f["label"]), fid, _html_escape(f["n"]),
                           int(f.get("max") or 80), _html_escape(f.get("ph") or "")))
     _cap = int(((t.get("daily") or {}).get("free")) or 10)
-    return ("""<div class="omx-prod" style="color:#e8e6f0">
-
+    return ("""<div style="max-width:720px;margin:0 auto;padding:32px 18px;color:#e8e6f0">
+<nav style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px">
+<a href="/" style="display:flex;align-items:center;gap:8px;text-decoration:none;color:#e8e6f0;font-weight:800;font-size:15px"><img src="%s" alt="" width="26" height="26" style="display:block;border-radius:8px">OMEGA</a>
+<a href="/tools" style="color:#b6a6f2;font-size:13px;font-weight:700;text-decoration:none;padding:8px 0">كل الأدوات</a>
+</nav>
 <h1 style="font-size:24px;margin:0 0 8px">%s</h1>
 <p style="color:#9a97ae;font-size:14px;margin:0 0 6px">%s</p>
 <p style="color:#77708a;font-size:12.5px;margin:0 0 18px">مجاني من غير تسجيل — %d استخدامات في اليوم.</p>
@@ -66904,7 +67001,7 @@ document.getElementById('tf').addEventListener('submit',function(ev){
     } else { legacy(); }
   });
 })();
-</script>""" % (_html_escape(t["title"]), _html_escape(t["lead"]), _cap, fields,
+</script>""" % (_AUTH_MARK_URI, _html_escape(t["title"]), _html_escape(t["lead"]), _cap, fields,
                _html_escape(t["id"])))
 
 
@@ -66912,17 +67009,51 @@ document.getElementById('tf').addEventListener('submit',function(ev){
 
 @app.get("/tools")
 def tools_index(request: Request):
-    """3.5.707: the same catalogue, laid out as the shared directory.
-
-    The list is still TOOLS and TOOL_CATEGORIES - nothing was added, renamed or dropped, and
-    the count on the page is len(TOOLS), so it cannot claim more tools than it has. What
-    changed is the layout: a search box, the categories as filter chips, and one card per
-    tool, rendered by omega.omx so this page cannot drift from the rest of the site.
-    """
-    body, script = _omx_tools_index(TOOL_CATEGORIES, TOOLS, _omx_tool_cards(),
-                                    lead=_OMX_TOOLS_LEAD)
-    return HTMLResponse(_omx_page("أدوات أوميجا", body, "/tools",
-                                  desc=_OMX_TOOLS_DESC, index=True, script=script))
+    """3.5.138: the public list, one section per category. Indexable, no sign-up needed."""
+    base = _base_url(request)
+    blocks = []
+    for cid, cname in TOOL_CATEGORIES:
+        items = [t for t in TOOLS if t["cat"] == cid]
+        if not items:
+            continue
+        # 3.5.180 (Main 10:17, short list item 1): the row is the tap target, not the words.
+        # A 30px link inside a 60px row left most of the row dead, the name and its description
+        # were the same size, and nothing separated one tool from the next.
+        links = "".join(
+            '<li style="border-bottom:1px solid #241a33">'
+            '<a href="/tools/%s" style="display:flex;align-items:center;justify-content:space-between;'
+            'gap:12px;padding:12px 4px;min-height:44px;text-decoration:none;color:inherit">'
+            '<span style="display:block">'
+            '<span style="display:block;color:#e8e6f0;font-size:16px;font-weight:600;line-height:1.35">%s</span>'
+            '<span style="display:block;color:#9a97ae;font-size:14px;line-height:1.5;margin-top:2px">%s</span>'
+            '</span>'
+            '<span aria-hidden="true" style="color:#6f6685;font-size:18px;line-height:1">\u2039</span>'
+            '</a></li>'
+            % (_html_escape(t["id"]), _html_escape(t["title"]), _html_escape(t["lead"])) for t in items)
+        blocks.append('<h2 style="font-size:17px;margin:22px 0 6px">%s</h2>'
+                      '<ul style="list-style:none;padding:0;margin:0;border-top:1px solid #241a33">%s</ul>'
+                      % (_html_escape(cname), links))
+    inner = ('<div style="max-width:760px;margin:0 auto;padding:32px 18px;color:#e8e6f0">'
+             '<h1 style="font-size:24px;margin:0 0 8px">أدوات أوميجا</h1>'
+             '<p style="color:#9a97ae;font-size:14px">أدوات مجانية تشتغل على طول من غير تسجيل.</p>%s'
+             '<h2 style="font-size:17px;margin:26px 0 6px">لأصحاب الشركات والمكاتب</h2>'
+             '<ul style="list-style:none;padding:0;margin:0;border-top:1px solid #241a33">'
+             '<li style="border-bottom:1px solid #241a33">'
+             '<a href="/business/books" style="display:flex;align-items:center;justify-content:space-between;'
+             'gap:12px;padding:12px 4px;min-height:44px;text-decoration:none;color:inherit">'
+             '<span style="display:block">'
+             '<span style="display:block;color:#e8e6f0;font-size:16px;font-weight:600;line-height:1.35">'
+             'محاسبة الشركات</span>'
+             '<span style="display:block;color:#9a97ae;font-size:14px;line-height:1.5;margin-top:2px">'
+             'دفتر الدخل والمصروف، فواتير بالعربي، وتقرير شهري — ضمن خطط برو وأعمال. يحتاج تسجيل دخول.'
+             '</span></span>'
+             '<span aria-hidden="true" style="color:#6f6685;font-size:18px;line-height:1">\u2039</span>'
+             '</a></li></ul>'
+             '<p style="margin-top:26px;font-size:13px;color:#9a97ae">عايز تحفظ شغلك وتشتغل بحدود أعلى؟ '
+             '<a href="/signup" style="color:#b6a6f2">كمّل على أوميجا</a>.</p></div>' % "".join(blocks))
+    return HTMLResponse(_auth_shell("أدوات أوميجا", inner, "",
+                                    desc="أدوات مجانية من أوميجا بالعربي: وصف منتج، بوست سوشيال، ملخص سيرة ذاتية، وغيرها.",
+                                    index=True))
 
 
 @app.get("/tools/{tid}")
@@ -66931,9 +67062,8 @@ def tool_page(tid: str, request: Request):
     if not t:
         return RedirectResponse("/tools", status_code=303)
     seo_title, seo_desc = t["seo"]
-    return HTMLResponse(_omx_page(_html_escape(seo_title),
-                                  _tool_page_html(t, _base_url(request)),
-                                  "/tools", desc=seo_desc, index=True))
+    return HTMLResponse(_auth_shell(_html_escape(seo_title), _tool_page_html(t, _base_url(request)), "",
+                                    desc=seo_desc, index=True))
 
 
 # --- 3.5.389: the public tools get the same aggregate ceilings the chat tools already have ---
@@ -69462,80 +69592,3 @@ def _core_answer_leakguarded(msg, history=None, want_search=False, planned=None,
 # name up when it runs.
 _core_answer = _core_answer_leakguarded
 # --- 3.5.522 prompt leak end ---
-
-# --- 3.5.707: one design system for every public page ---------------------------------------
-# The site carried four visual languages in four places (the chat page's own block, _AUTH_CSS,
-# _PLANS_TPL, _PRODUCT_CSS) and each repeated the same tokens. omega.omx holds the one system;
-# this wraps every HTML page with it. It post-processes the response a route already built, so
-# no route's markup, ids or script change, and a page that fails here is served exactly as it
-# was. The pages that carry someone else's design - a client's published site, an invoice, a
-# shared secret - are not touched at all.
-_OMX_TOOLS_LEAD = ("أدوات عربية تشتغل على طول من غير حساب: وصف منتج، بوست، "
-                   "ملخص سيرة، ترجمة، وأكتر.")
-_OMX_TOOLS_DESC = ("أدوات مجانية من أوميجا بالعربي: وصف منتج، بوست سوشيال، "
-                   "ملخص سيرة ذاتية، وغيرها.")
-_OMX_SKIP = ("/build", "/p/", "/invoice/", "/secret/", "/security/r/", "/game", "/img/",
-             "/dl/", "/audio/", "/favicon", "/icon-", "/manifest", "/omega-logo")
-
-
-def _omx_facts():
-    """The figures under the chat greeting. Measured here; never typed into a template."""
-    try:
-        return [(str(len(TOOLS)), "أداة مجانية"),
-                (str(len(TOOL_CATEGORIES)), "أقسام"),
-                (str(FREE_DAILY_MESSAGES), "رسالة مجانية في اليوم")]
-    except Exception:  # noqa: BLE001 - a page without the strip is the page as it was
-        return None
-
-
-def _omx_tool_cards():
-    """Cards for what is not in TOOLS: the paid products, which are pages of their own."""
-    return [_omx_extra_card("محاسبة الشركات",
-                            "دفتر الدخل والمصروف، فواتير بالعربي، وتقرير شهري — ضمن برو وأعمال.",
-                            "/business/books", "papers", "افتحها")]
-
-
-@app.middleware("http")
-async def _omx_design_layer(request, call_next):
-    """Rewrite an HTML page in the shared system, or hand it back exactly as it was.
-
-    Inside an http middleware call_next hands back a streaming response, so the body is read
-    first and put back in one piece: the page is small, and a body that cannot be read is a
-    page that is served untouched rather than a page that is lost.
-    """
-    response = await call_next(request)
-    try:
-        ctype = (response.headers.get("content-type") or "").lower()
-        if "text/html" not in ctype:
-            return response
-        path = str(request.url.path or "/")
-        if path.startswith(_OMX_SKIP):
-            return response
-        it = getattr(response, "body_iterator", None)
-        if it is not None:
-            buf = []
-            async for chunk in it:
-                buf.append(chunk)
-            raw = b"".join(buf)
-        else:
-            raw = bytes(getattr(response, "body", b"") or b"")
-        out = raw
-        try:
-            page = raw.decode("utf-8", "replace")
-            new = (_omx_enhance_landing(page, _omx_facts()) if path == "/"
-                   else _omx_inject(page, path))
-            if new and new != page:
-                out = new.encode("utf-8")
-        except Exception as exc:  # noqa: BLE001 - the page is served as it was built
-            logging.getLogger("omega.omx").warning("design layer skipped on %s: %r", path, exc)
-
-        async def _one(b=out):
-            yield b
-
-        response.body_iterator = _one()
-        response.headers["content-length"] = str(len(out))
-    except Exception as exc:  # noqa: BLE001 - never break a page over a stylesheet
-        logging.getLogger("omega.omx").warning("design layer failed on %s: %r",
-                                              getattr(request.url, "path", ""), exc)
-    return response
-# --- 3.5.707 end ---------------------------------------------------------------------------

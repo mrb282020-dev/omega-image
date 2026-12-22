@@ -11,6 +11,84 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.711
+
+Base: `c671f26` (3.5.710). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_curated_card.py`,
+`docs/TESTING.md`, this file, `docs/ENGINEERING.md`.
+
+**3.5.710 was rolled back twenty minutes after it deployed, and this is the fix.** The ten live
+questions at 07:20 EET: four passed, and three author questions that had answered correctly on
+3.5.709 came back as «ملقتش مصدر أقدر أتأكد منه». Two capitals answered correctly with no card.
+
+**Cause, reproduced locally before the fix.** 3.5.710 added a curated-table fallback so a year
+question the table holds (the Cairo Tower) would be answered before the year guard could refuse it.
+The fallback had no condition on it, so it took every author question too, and the table answers
+with no card; the unsourced-claim guard then refused the card-less sentence. The log line is
+`curated fact answered len=23` followed by the refusal, before the fact path is ever asked.
+
+**The fix.** The fallback runs only when the fact path has nothing (`not _fact_wanted(msg)`), so
+authors and capitals keep their claim and their card and the table serves a year question. Plus:
+
+- **An estimate is not a statistic.** «نسبة التضخم في أكتوبر؟» answered «تقريبًا 8.5٪» on 3.5.710:
+  the pinned line correctly declined the month, and the model's estimate walked past the
+  unsourced-claim guard because the turn was flagged as an estimate. A percentage answer to a
+  statistic question with no card is refused now, whatever the turn is flagged as.
+- **The curated row carries its source.** The Cairo Tower row names the page its answer came from,
+  and the turn attaches it as the card.
+
+**The rule that came out of it** is written into `docs/TESTING.md` §0: the ten live questions run
+on the tree before the patch is sent, not after the deploy. 3.5.710 was shipped having run only the
+three questions it was fixing.
+
+Verified on the tree before sending: 54 passed / 3 failed in a checkout (the three are the
+documented lock-test failures); `ci_guard` PASSED; and the ten live questions through the real HTTP
+path, 10 of 10, with the exact answers in the message that carried the patch.
+
+---
+
+## 22 December 2026 - 3.5.710
+
+Base: `554b4e7` (3.5.709). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_news_guard_scope.py`,
+`tests/test_stat_no_card.py`, `tests/test_stat_month_scope.py`, this file, `docs/ENGINEERING.md`.
+
+Five defects, all measured on the live service in the twenty minutes after 3.5.708 and 3.5.709
+went out. Each one is a case where the product had the right source in hand and did not use it, or
+used it for the wrong question.
+
+**1. The news-today guard dropped a currency card.** «سعر الدولار النهاردة؟» answered «ده آخر
+تحديث للبنك المركزي، من 21 ديسمبر، مش سعر النهاردة» - a sentence that denies being today's
+figure - and the guard, handed the answer's own card as if it were a news row, dropped it
+(`WC028`), after which the price guard refused an answer that had been sourced a millisecond
+earlier (`WC037`). The answer's cards are news evidence only on a news turn now. Live result after
+the change (local, same build): the dollar, euro and riyal questions answer with the Central
+Bank's figures, its date and its card.
+
+**2. A statistic with no card is a claim.** «نسبة البطالة في أمريكا؟» answered «تقريبا 4.2٪.
+البيانات مأخوذة من مكتب الإحصاءات الأمريكية» with `sources: []`. The unsourced-claim guard looks
+for a bare name and let an approximate figure through, and the sentence credited an office nobody
+consulted. A percentage answer to a statistic question now needs a card, the same as a name.
+
+**3. A month is part of the period.** «نسبة التضخم في أكتوبر؟» answered with the November line.
+Each pinned row now names the months it covers and declines another month.
+
+**4. A year question the table holds is answered.** «متى اتبنى برج القاهرة؟» was refused by the
+year guard while the curated row has held 1961 since 3.5.708. The curated answer is reached before
+the guard now.
+
+**5. A trailing question word broke the entity.** «عاصمة أستراليا إيه» kept «إيه» in the subject,
+so the lookup searched for «أستراليا إيه», found nothing, and the capital fell back to the curated
+sentence with no card. The trailing question words are dropped like the leading ones; capitals now
+answer from the claim with the item as the card.
+
+Known gap carried into 3.5.711: the curated table's answers (the Cairo Tower year, and any capital
+it still answers first) carry no card. The row is hand-verified, but the reader cannot see where it
+came from. The fix is a source on the row, not a new path.
+
+Verified: 50 passed / 3 failed in a checkout (the three are the documented lock-test failures);
+`ci_guard` PASSED (urlopen 107, swallowed 468, duplicates 3); 23 tests across the three new files.
+
+---
+
 ## 22 December 2026 - 3.5.709
 
 Base: `2aea19f` (3.5.708). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_fact_guard.py`,

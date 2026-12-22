@@ -11,6 +11,28 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.731
+
+Base: 3.5.730. Files: `app/omega/api.py`, `tests/test_diag_counters.py`, `docs/TESTING.md`, this file.
+
+**A counter in memory is a snapshot, not a counter.** `value_missing` read 5 on the live service and
+then 0, and the 0 was a deploy, not an improvement - we deploy about fifteen times a day, so every
+"daily" number we had was really the last hour while looking like a full day. Main, 22 Dec 10:04 EET.
+
+1. **`_diag_bump` / `_diag_read`** write today's number to `omega_diag_day` (created once) and read
+   it back on a cold process, with a memory cache in front. The write happens on a daemon thread, so
+   a counter never costs a reply, and a store failure is logged, never raised.
+2. **`value_missing`** and **`unsourced_escape`** are stored that way; `/health` reads the stored
+   number (`value_missing`, `unsourced_escape_today`).
+3. **`docs/TESTING.md` §0c** carries the rule: a number that feeds a decision is stored and read back;
+   a number that is genuinely about this process (loop lag, boot count) stays in memory and says
+   since-boot; anything else is removed rather than left looking authoritative.
+
+Verified: default suite 144 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, and
+a unit test that simulates a restart: two bumps, memory wiped, the store still answers 2.
+
+---
+
 ## 22 December 2026 - 3.5.730
 
 Base: 3.5.729. Files: `app/omega/api.py`, `tests/test_split_signal.py`,

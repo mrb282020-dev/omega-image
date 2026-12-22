@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.730"
+VERSION = "3.5.731"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9611,7 +9611,9 @@ def health(request: Request):
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
-                             "value_missing": dict(_VALUE_MISS),  # 3.5.726: price asks with
+                             "value_missing": {"day": _time.strftime("%Y-%m-%d"),
+                                               "n": _diag_read("value_missing")},  # 3.5.731
+                             "unsourced_escape_today": _diag_read("unsourced_escape"),
                              # a source and no number, per day - the size of the extraction gap
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              # 3.5.656: the last 24 blocks in order, not the eight largest.
@@ -41983,6 +41985,61 @@ _ASK_PRICE = _re.compile(r"(?:سعر|بكام|كام|price|how much|cost)", _re.
 # question into a year question and refused a correct answer (measured on the ten, 22 Dec 09:23).
 _ASK_YEAR = _re.compile(r"(?:سنة|امتى|إمتى|متى|when|what year)", _re.I)
 _ASK_HEIGHT = _re.compile(r"(?:ارتفاع|طول|height|tall)", _re.I)
+# 3.5.731 (Main 10:04): a counter in memory is a snapshot, not a counter. Every deploy reset it,
+# and we deploy fifteen times a day, so a "daily" number measured the last hour while looking like
+# a full one - the worst kind of instrument, because somebody builds a decision on it.
+# `_diag_bump` writes the day's number to the store and reads it back on a cold process.
+_DIAG_DDL = {"done": False}
+_DIAG_MEM = {}
+_DIAG_DAY_TABLE = "omega_diag_day"
+
+
+def _diag_ensure() -> None:
+    if _DIAG_DDL["done"]:
+        return
+    _neon_sql("CREATE TABLE IF NOT EXISTS omega_diag_day (name text NOT NULL, day date NOT NULL, "
+              "n int NOT NULL DEFAULT 0, PRIMARY KEY (name, day))", [])
+    _DIAG_DDL["done"] = True
+
+
+def _diag_bump(name: str, n: int = 1) -> None:
+    """Add to today's number in the store, off the caller's thread. Never raises."""
+    try:
+        _day = _time.strftime("%Y-%m-%d")
+        _key = (str(name), _day)
+        _DIAG_MEM[_key] = int(_DIAG_MEM.get(_key) or 0) + int(n)
+
+        def _write():
+            try:
+                _diag_ensure()
+                _neon_sql("INSERT INTO omega_diag_day(name,day,n) VALUES($1,$2::date,$3) "
+                          "ON CONFLICT (name,day) DO UPDATE SET n=omega_diag_day.n+$3",
+                          [str(name), _day, int(n)])
+            except Exception as _we:  # noqa: BLE001 - a counter never costs a reply
+                logging.getLogger("omega.diag").info("diag write failed %r", _we)
+
+        threading.Thread(target=_write, daemon=True).start()
+    except Exception as _be:  # noqa: BLE001 - a counter never costs a reply
+        logging.getLogger("omega.diag").info("diag bump failed %r", _be)
+
+
+def _diag_read(name: str) -> int:
+    """Today's number from the store, cached; falls back to what this process has counted."""
+    try:
+        _day = _time.strftime("%Y-%m-%d")
+        _key = (str(name), _day)
+        if _key in _DIAG_MEM:
+            return int(_DIAG_MEM[_key])
+        _diag_ensure()
+        r = _neon_sql("SELECT n FROM omega_diag_day WHERE name=$1 AND day=$2::date",
+                      [str(name), _day])
+        n = int((((r or {}).get("rows") or [{}])[0]).get("n") or 0)
+        _DIAG_MEM[_key] = n
+        return n
+    except Exception:  # noqa: BLE001 - an unreadable counter is 0, never a 500
+        return int(_DIAG_MEM.get((str(name), _time.strftime("%Y-%m-%d")), 0))
+
+
 _VALUE_MISS = {"day": "", "n": 0}
 _VALUE_NO_NUMBER = ("لقيت مصدر للسؤال ده، بس ماقدرتش أطلّع الرقم منه بثقة، ومش هخمّن. "
                     "المشكلة عندنا في قراءة المصدر، مش عندك.")
@@ -43265,11 +43322,9 @@ async def _webchat_route_inner(request: Request):
                         resp["sources"] = []
                     _note_replace(resp, "value_missing")
                     try:
-                        _d = _time.strftime("%Y-%m-%d")
-                        if _VALUE_MISS["day"] != _d:
-                            _VALUE_MISS["day"] = _d
-                            _VALUE_MISS["n"] = 0
-                        _VALUE_MISS["n"] = int(_VALUE_MISS["n"]) + 1
+                        _diag_bump("value_missing")
+                        _VALUE_MISS["n"] = _diag_read("value_missing")
+                        _VALUE_MISS["day"] = _time.strftime("%Y-%m-%d")
                     except Exception as _vce:  # noqa: BLE001 - a counter never costs a reply
                         logging.getLogger("omega.webchat").info("value counter %r", _vce)
                     logging.getLogger("omega.webchat").warning(
@@ -43385,6 +43440,7 @@ async def _webchat_route_inner(request: Request):
                     _ESC_COUNT["day"] = _d
                     _ESC_COUNT["n"] = 0
                 _ESC_COUNT["n"] = int(_ESC_COUNT["n"]) + 1
+                _diag_bump("unsourced_escape")
             except Exception:  # noqa: BLE001
                 pass
             logging.getLogger("omega.webchat").warning(

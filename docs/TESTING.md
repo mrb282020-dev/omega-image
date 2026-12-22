@@ -57,6 +57,18 @@ went 9 -> 8 because the card that disappeared was the ar.wikipedia card behind Â
 The rule: **did a card disappear for an answer that was right?** If yes, roll back. If the card that
 went away was supporting a wrong answer, that is a success, and the count is allowed to fall.
 
+## 0c. Every counter in `/health` survives a deploy, or it is removed (22 Dec 2026)
+
+A counter held in memory resets on every deploy. We deploy about fifteen times a day, so a "daily"
+number measured the last hour while looking exactly like a full one. That is worse than no counter:
+somebody builds a decision on it. `value_missing` read 5, then 0, and the 0 was a restart, not an
+improvement.
+
+Rule: a diagnostic number that feeds a decision is written to the store and read back on a cold
+process (`_diag_bump` / `_diag_read`, table `omega_diag_day`). A number that is genuinely about this
+process - loop lag, boot count, connection pools - may stay in memory, and must be labelled as
+since-boot. Anything else is removed rather than left looking authoritative.
+
 ## 1. What runs on every push, automatically
 
 `.github/workflows/verify.yml` runs on a push to `build/**` or `verify/**` â€” never on `main`, so a

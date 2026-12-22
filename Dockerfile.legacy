@@ -1,3 +1,7 @@
+# NOT USED - the live image is built from ./Dockerfile (FROM python:3.12-slim + COPY app/ /app/),
+# pushed to ghcr.io/mrb282020-dev/omega:latest by .github/workflows/build.yml.
+# This file builds from the old GitLab base (omega-ai @ 12af93a9) + omega-brain overlay and is kept
+# only as a record. Nothing references it. On 22 Dec a full diagnosis was built on this file by mistake.
 # OMEGA image build (retry 2) - same steps as the Render build command, nothing else.
 # Base app: gitlab.com/mrb282020/omega-ai (public) at commit 12af93a9 (1-omega_ai_v15.zip).
 # Overlays: gitlab.com/mrb282020/omega-brain (public) at commit 9f9dd88980d5ea2e1955f18e2d1415e9f912dea2 - version 3.5.425.

@@ -33,6 +33,10 @@ from .schemas import ApprovalDecision, ChatRequest, TaskRequest
 from .tasks import enqueue, process_next, worker_loop
 from . import keepalive
 from .llm import warmup
+from .omx import (OMX_CSS as _OMX_CSS, inject_page as _omx_inject,
+                  enhance_landing as _omx_enhance_landing,
+                  tools_index as _omx_tools_index, page as _omx_page,
+                  extra_card as _omx_extra_card)
 
 # 3.4.226: Google retired gemini-2.5-pro (404 "no longer available to new users") but it was
 # still in a warmup candidate list, burning a call that could only fail. Strip retired names
@@ -69,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.733"
+VERSION = "3.5.734"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -4558,9 +4562,9 @@ _TIER_UNLOCK = {"search": "بحث بمصادر وتاريخ هجري", "currency
                 "direct_support": "دعم مباشر",
                 # 3.5.207 (Main 19:00): the bot is part of the plan, and the card prints the
                 # counts the server enforces (1/20, 3/100, 10/500), never the raw tool id.
-                "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ بند في الكتالوج",
-                "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ بند في الكتالوج",
-                "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ بند في الكتالوج",
+                "bot1": "بوت خدمة عملاء لموقعك: بوت واحد و٢٠ منتج في الكتالوج",
+                "bot3": "بوت خدمة عملاء لموقعك: ٣ بوتات و١٠٠ منتج في الكتالوج",
+                "bot10": "بوت خدمة عملاء لموقعك: ١٠ بوتات و٥٠٠ منتج في الكتالوج",
                 # 3.5.222 (Main 20:59): the page says what the gate does, in one line each way.
                 "build_preview": "بناء صفحتك ومعاينتها مجانًا، والنشر من برو",
                 "publish_site": "نشر صفحتك على لينك مباشر، مضمون في الخطة",
@@ -16177,7 +16181,7 @@ SERVICE_CATALOG = (
      # leads the line, so no path that prints this row can offer it by accident.
      "line": "بوت خدمة عملاء لموقعك، وده جزء من الخطة: بيرد على زوار موقعك من الكتالوج "
      "والأسئلة اللي إنت كاتبها، ومش بيألف إجابة، والتركيب سطر واحد في موقعك. المجاني فيه بوت "
-     "واحد و٢٠ بند، وبرو ٣ بوتات و١٠٠ بند، وأعمال ١٠ بوتات و٥٠٠ بند.",
+     "واحد و٢٠ منتج، وبرو ٣ بوتات و١٠٠ منتج، وأعمال ١٠ بوتات و٥٠٠ منتج.",
      "words": ("بوت خدمة عملاء", "بوت خدمه عملاء", "شات بوت"), "order": "",
      "kind": "plan"},
     # 3.4.322: not for sale until the ownership gate exists.
@@ -67818,11 +67822,8 @@ def _tool_page_html(t: dict, base: str) -> str:
                        % (fid, _html_escape(f["label"]), fid, _html_escape(f["n"]),
                           int(f.get("max") or 80), _html_escape(f.get("ph") or "")))
     _cap = int(((t.get("daily") or {}).get("free")) or 10)
-    return ("""<div style="max-width:720px;margin:0 auto;padding:32px 18px;color:#e8e6f0">
-<nav style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px">
-<a href="/" style="display:flex;align-items:center;gap:8px;text-decoration:none;color:#e8e6f0;font-weight:800;font-size:15px"><img src="%s" alt="" width="26" height="26" style="display:block;border-radius:8px">OMEGA</a>
-<a href="/tools" style="color:#b6a6f2;font-size:13px;font-weight:700;text-decoration:none;padding:8px 0">كل الأدوات</a>
-</nav>
+    return ("""<div class="omx-prod" style="color:#e8e6f0">
+
 <h1 style="font-size:24px;margin:0 0 8px">%s</h1>
 <p style="color:#9a97ae;font-size:14px;margin:0 0 6px">%s</p>
 <p style="color:#77708a;font-size:12.5px;margin:0 0 18px">مجاني من غير تسجيل — %d استخدامات في اليوم.</p>
@@ -67890,51 +67891,17 @@ document.getElementById('tf').addEventListener('submit',function(ev){
 
 @app.get("/tools")
 def tools_index(request: Request):
-    """3.5.138: the public list, one section per category. Indexable, no sign-up needed."""
-    base = _base_url(request)
-    blocks = []
-    for cid, cname in TOOL_CATEGORIES:
-        items = [t for t in TOOLS if t["cat"] == cid]
-        if not items:
-            continue
-        # 3.5.180 (Main 10:17, short list item 1): the row is the tap target, not the words.
-        # A 30px link inside a 60px row left most of the row dead, the name and its description
-        # were the same size, and nothing separated one tool from the next.
-        links = "".join(
-            '<li style="border-bottom:1px solid #241a33">'
-            '<a href="/tools/%s" style="display:flex;align-items:center;justify-content:space-between;'
-            'gap:12px;padding:12px 4px;min-height:44px;text-decoration:none;color:inherit">'
-            '<span style="display:block">'
-            '<span style="display:block;color:#e8e6f0;font-size:16px;font-weight:600;line-height:1.35">%s</span>'
-            '<span style="display:block;color:#9a97ae;font-size:14px;line-height:1.5;margin-top:2px">%s</span>'
-            '</span>'
-            '<span aria-hidden="true" style="color:#6f6685;font-size:18px;line-height:1">\u2039</span>'
-            '</a></li>'
-            % (_html_escape(t["id"]), _html_escape(t["title"]), _html_escape(t["lead"])) for t in items)
-        blocks.append('<h2 style="font-size:17px;margin:22px 0 6px">%s</h2>'
-                      '<ul style="list-style:none;padding:0;margin:0;border-top:1px solid #241a33">%s</ul>'
-                      % (_html_escape(cname), links))
-    inner = ('<div style="max-width:760px;margin:0 auto;padding:32px 18px;color:#e8e6f0">'
-             '<h1 style="font-size:24px;margin:0 0 8px">أدوات أوميجا</h1>'
-             '<p style="color:#9a97ae;font-size:14px">أدوات مجانية تشتغل على طول من غير تسجيل.</p>%s'
-             '<h2 style="font-size:17px;margin:26px 0 6px">لأصحاب الشركات والمكاتب</h2>'
-             '<ul style="list-style:none;padding:0;margin:0;border-top:1px solid #241a33">'
-             '<li style="border-bottom:1px solid #241a33">'
-             '<a href="/business/books" style="display:flex;align-items:center;justify-content:space-between;'
-             'gap:12px;padding:12px 4px;min-height:44px;text-decoration:none;color:inherit">'
-             '<span style="display:block">'
-             '<span style="display:block;color:#e8e6f0;font-size:16px;font-weight:600;line-height:1.35">'
-             'محاسبة الشركات</span>'
-             '<span style="display:block;color:#9a97ae;font-size:14px;line-height:1.5;margin-top:2px">'
-             'دفتر الدخل والمصروف، فواتير بالعربي، وتقرير شهري — ضمن خطط برو وأعمال. يحتاج تسجيل دخول.'
-             '</span></span>'
-             '<span aria-hidden="true" style="color:#6f6685;font-size:18px;line-height:1">\u2039</span>'
-             '</a></li></ul>'
-             '<p style="margin-top:26px;font-size:13px;color:#9a97ae">عايز تحفظ شغلك وتشتغل بحدود أعلى؟ '
-             '<a href="/signup" style="color:#b6a6f2">كمّل على أوميجا</a>.</p></div>' % "".join(blocks))
-    return HTMLResponse(_auth_shell("أدوات أوميجا", inner, "",
-                                    desc="أدوات مجانية من أوميجا بالعربي: وصف منتج، بوست سوشيال، ملخص سيرة ذاتية، وغيرها.",
-                                    index=True))
+    """3.5.707: the same catalogue, laid out as the shared directory.
+
+    The list is still TOOLS and TOOL_CATEGORIES - nothing was added, renamed or dropped, and
+    the count on the page is len(TOOLS), so it cannot claim more tools than it has. What
+    changed is the layout: a search box, the categories as filter chips, and one card per
+    tool, rendered by omega.omx so this page cannot drift from the rest of the site.
+    """
+    body, script = _omx_tools_index(TOOL_CATEGORIES, TOOLS, _omx_tool_cards(),
+                                    lead=_OMX_TOOLS_LEAD)
+    return HTMLResponse(_omx_page("أدوات أوميجا", body, "/tools",
+                                  desc=_OMX_TOOLS_DESC, index=True, script=script))
 
 
 @app.get("/tools/{tid}")
@@ -67943,8 +67910,9 @@ def tool_page(tid: str, request: Request):
     if not t:
         return RedirectResponse("/tools", status_code=303)
     seo_title, seo_desc = t["seo"]
-    return HTMLResponse(_auth_shell(_html_escape(seo_title), _tool_page_html(t, _base_url(request)), "",
-                                    desc=seo_desc, index=True))
+    return HTMLResponse(_omx_page(_html_escape(seo_title),
+                                  _tool_page_html(t, _base_url(request)),
+                                  "/tools", desc=seo_desc, index=True))
 
 
 # --- 3.5.389: the public tools get the same aggregate ceilings the chat tools already have ---
@@ -70497,3 +70465,80 @@ def _core_answer_leakguarded(msg, history=None, want_search=False, planned=None,
 # name up when it runs.
 _core_answer = _core_answer_leakguarded
 # --- 3.5.522 prompt leak end ---
+
+# --- 3.5.707: one design system for every public page ---------------------------------------
+# The site carried four visual languages in four places (the chat page's own block, _AUTH_CSS,
+# _PLANS_TPL, _PRODUCT_CSS) and each repeated the same tokens. omega.omx holds the one system;
+# this wraps every HTML page with it. It post-processes the response a route already built, so
+# no route's markup, ids or script change, and a page that fails here is served exactly as it
+# was. The pages that carry someone else's design - a client's published site, an invoice, a
+# shared secret - are not touched at all.
+_OMX_TOOLS_LEAD = ("أدوات عربية تشتغل على طول من غير حساب: وصف منتج، بوست، "
+                   "ملخص سيرة، ترجمة، وأكتر.")
+_OMX_TOOLS_DESC = ("أدوات مجانية من أوميجا بالعربي: وصف منتج، بوست سوشيال، "
+                   "ملخص سيرة ذاتية، وغيرها.")
+_OMX_SKIP = ("/build", "/p/", "/invoice/", "/secret/", "/security/r/", "/game", "/img/",
+             "/dl/", "/audio/", "/favicon", "/icon-", "/manifest", "/omega-logo")
+
+
+def _omx_facts():
+    """The figures under the chat greeting. Measured here; never typed into a template."""
+    try:
+        return [(str(len(TOOLS)), "أداة مجانية"),
+                (str(len(TOOL_CATEGORIES)), "أقسام"),
+                (str(FREE_DAILY_MESSAGES), "رسالة مجانية في اليوم")]
+    except Exception:  # noqa: BLE001 - a page without the strip is the page as it was
+        return None
+
+
+def _omx_tool_cards():
+    """Cards for what is not in TOOLS: the paid products, which are pages of their own."""
+    return [_omx_extra_card("محاسبة الشركات",
+                            "دفتر الدخل والمصروف، فواتير بالعربي، وتقرير شهري — ضمن برو وأعمال.",
+                            "/business/books", "papers", "افتحها")]
+
+
+@app.middleware("http")
+async def _omx_design_layer(request, call_next):
+    """Rewrite an HTML page in the shared system, or hand it back exactly as it was.
+
+    Inside an http middleware call_next hands back a streaming response, so the body is read
+    first and put back in one piece: the page is small, and a body that cannot be read is a
+    page that is served untouched rather than a page that is lost.
+    """
+    response = await call_next(request)
+    try:
+        ctype = (response.headers.get("content-type") or "").lower()
+        if "text/html" not in ctype:
+            return response
+        path = str(request.url.path or "/")
+        if path.startswith(_OMX_SKIP):
+            return response
+        it = getattr(response, "body_iterator", None)
+        if it is not None:
+            buf = []
+            async for chunk in it:
+                buf.append(chunk)
+            raw = b"".join(buf)
+        else:
+            raw = bytes(getattr(response, "body", b"") or b"")
+        out = raw
+        try:
+            page = raw.decode("utf-8", "replace")
+            new = (_omx_enhance_landing(page, _omx_facts()) if path == "/"
+                   else _omx_inject(page, path))
+            if new and new != page:
+                out = new.encode("utf-8")
+        except Exception as exc:  # noqa: BLE001 - the page is served as it was built
+            logging.getLogger("omega.omx").warning("design layer skipped on %s: %r", path, exc)
+
+        async def _one(b=out):
+            yield b
+
+        response.body_iterator = _one()
+        response.headers["content-length"] = str(len(out))
+    except Exception as exc:  # noqa: BLE001 - never break a page over a stylesheet
+        logging.getLogger("omega.omx").warning("design layer failed on %s: %r",
+                                              getattr(request.url, "path", ""), exc)
+    return response
+# --- 3.5.707 end ---------------------------------------------------------------------------

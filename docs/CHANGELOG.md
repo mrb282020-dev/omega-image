@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.721
+
+Base: 3.5.720. Files: `app/omega/api.py`, `tests/test_park_stack.py`, this file.
+
+**A slow park now carries the stack that explains it.** Main read `/health` on 3.5.718 at 08:10 EET
+and found `park_ms: 2750.1`, `park: read:1116`, `route: /api/webchat`, `loop_worst 2.992` - the same
+build that showed nothing in three turns at 09:08. The freeze is intermittent, not absent.
+
+1. **`_park_slow_public`** joins each slow park back to the sampler's ring and returns its frame
+   chain (`stack`), so `/health` answers "who was reading", not only "read:1116".
+2. **A park past one second logs the chain once** at WARNING, so it lands in the Render log even
+   when nobody is polling.
+
+`NOTES-read1116.md` now records the 08:10 sighting with its numbers, so the next reader does not
+mistake it for a rumour or for a fix.
+
+Verified: default suite 111 passed / 3 failed (the documented lock failures), `ci_guard` PASSED.
+
+---
+
 ## 22 December 2026 - 3.5.720
 
 Base: 3.5.719. Files: `app/omega/api.py`, `tests/test_multi_ask.py`,

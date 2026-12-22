@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.720"
+VERSION = "3.5.721"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9113,6 +9113,10 @@ def _loop_park_sample() -> None:
                 _stack = ""
             _ring.append({"sig": _sig, "ms": round(_ms, 1), "at": int(_now), "stack": _stack})
         _LOOP_PARKED["ring"] = _ring[-8:]
+        if _ms >= 1000.0 and not _LOOP_PARKED.get("warned_at"):
+            _LOOP_PARKED["warned_at"] = int(_now)
+            logging.getLogger("omega.loop").warning(
+                "loop parked %.0fms at %s: %s", _ms, _sig, _stack or "(no chain)")
     except Exception:  # noqa: BLE001 - a sample that raises must never kill the sleeper
         return
 
@@ -9122,12 +9126,28 @@ def _park_slow_public() -> list:
     try:
         _b = list(_LOOP_LAG.get("blocks") or [])
         _b.sort(key=lambda e: float(e.get("park_ms") or 0.0), reverse=True)
-        return [{"route": str(e.get("route") or "")[:60],
-                 "park_ms": e.get("park_ms") or 0,
-                 "lag": e.get("lag") or 0,
-                 "park": str(e.get("park") or "")[:60],
-                 "is_loop": bool(e.get("is_loop")),
-                 "at": e.get("at")} for e in _b[:10]]
+        _ring = list(_LOOP_PARKED.get("ring") or [])
+        _out = []
+        for e in _b[:10]:
+            # 3.5.721 (Main 09:10): the number without the stack says nothing. «read:1116»
+            # says the process stopped reading a socket; the chain says who was reading, which
+            # is the only thing that can be fixed. The park sampler already keeps the chain -
+            # join it back by signature, nearest sample first.
+            _sig = str(e.get("park") or "")
+            _at = int(e.get("at") or 0)
+            _stack = ""
+            for _r in reversed(_ring):
+                if str(_r.get("sig") or "") == _sig and abs(int(_r.get("at") or 0) - _at) <= 5:
+                    _stack = str(_r.get("stack") or "")
+                    break
+            _out.append({"route": str(e.get("route") or "")[:60],
+                         "park_ms": e.get("park_ms") or 0,
+                         "lag": e.get("lag") or 0,
+                         "park": _sig[:60],
+                         "is_loop": bool(e.get("is_loop")),
+                         "at": e.get("at"),
+                         "stack": _stack[:600]})
+        return _out
     except Exception as _pse:  # noqa: BLE001
         logging.getLogger("omega.loop").debug("park slow skipped %r", _pse)
         return []

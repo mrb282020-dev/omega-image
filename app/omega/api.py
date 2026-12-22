@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.731"
+VERSION = "3.5.732"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41873,6 +41873,11 @@ def _multi_engine(msg):
         _log = logging.getLogger("omega.webchat")
         lines, srcs, missed = [], [], 0
         _open_calls = [0]
+        _t0 = _time.time()
+        # 3.5.732 (Main 10:06): a message that takes ten seconds and comes back empty is worse than
+        # a fast refusal - the person thinks the site is down. The engine now spends at most six
+        # seconds on model parts, and anything after that is said plainly instead of attempted.
+        _BUDGET = 6.0
         for i, seg in enumerate(parts, 1):
             got = None
             try:
@@ -41918,6 +41923,17 @@ def _multi_engine(msg):
                 # 3.5.730 (Main 09:58): a part that is not a fact ask belongs to the model. Two
                 # open parts at most, so one message cannot become an unbounded number of calls.
                 try:
+                    _late = (_time.time() - _t0) > _BUDGET
+                    if _open_part(seg) and _open_calls[0] >= 2:
+                        lines.append("%s) الجزء ده مش هينفذ دلوقتي - ابعتلي كل واحد لوحده وأنا أجاوب."
+                                     % _cap_num(i))
+                        missed += 1
+                        continue
+                    if _open_part(seg) and _late:
+                        lines.append("%s) الجزء ده محتاج وقت أطول من اللي عندي دلوقتي - ابعتلي "
+                                     "كل واحد لوحده وأنا أجاوب." % _cap_num(i))
+                        missed += 1
+                        continue
                     if _open_part(seg) and _open_calls[0] < 2:
                         _open_calls[0] += 1
                         _gen = str(_pool_answer(WEB_SYSTEM, str(seg)[:600], timeout=14.0,
@@ -43358,6 +43374,16 @@ async def _webchat_route_inner(request: Request):
                     _note_replace(resp, "multi_engine")
             except Exception as _mgxe:  # noqa: BLE001 - a guard never fails a reply
                 logging.getLogger("omega.webchat").info("multi exit failed %r", _mgxe)
+            # 3.5.732 (Main 10:06): an empty reply is never sent. Ten seconds and nothing is the
+            # worst outcome of all, because the person reads it as the site being down.
+            try:
+                if not str(resp.get("answer") or "").strip():
+                    resp["answer"] = _GAVE_UP_LINE
+                    _note_replace(resp, "empty_answer")
+                    logging.getLogger("omega.webchat").warning(
+                        "empty answer replaced at the exit %s", _evt("empty_answer", "WC055"))
+            except Exception as _eae:  # noqa: BLE001 - a guard never fails a reply
+                logging.getLogger("omega.webchat").info("empty answer guard failed %r", _eae)
             # 3.5.720: a message with several asks says how many it covered, always.
             try:
                 _ma = _multi_ask_line(_own_msg, resp.get("answer"))

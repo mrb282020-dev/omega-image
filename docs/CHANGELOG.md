@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.732
+
+Base: 3.5.731. Files: `app/omega/api.py`, `tests/test_split_signal.py`, this file.
+
+**The cap on open parts now says what it did, and no reply is ever empty.** Two defects from the
+same live answer (Main, 22 Dec 10:06 EET).
+
+1. **Three open parts answered «0 من 3».** The first two now run, and the third is told plainly:
+   «الجزء ده مش هينفذ دلوقتي - ابعتلي كل واحد لوحده وأنا أجاوب.» The tally says 2 of 3, because two
+   were answered and one was not - and the person is never left thinking it was handled.
+2. **A six second budget.** An open part that would start after six seconds of engine work is not
+   attempted at all: «الجزء ده محتاج وقت أطول من اللي عندي دلوقتي». A message that takes ten seconds
+   and returns nothing is worse than a fast refusal, because the person reads it as the site being
+   down.
+3. **An empty answer is never sent.** The exit replaces a blank reply with `_GAVE_UP_LINE` and logs
+   `empty_answer` (WC055), so a path that loses its text cannot reach a customer.
+
+The «جاوبت على X من Y» line is unchanged: it appears only when something is missing.
+
+Verified: default suite 145 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10, and a unit test where three open asks produce two paragraphs and one honest sentence.
+
+---
+
 ## 22 December 2026 - 3.5.731
 
 Base: 3.5.730. Files: `app/omega/api.py`, `tests/test_diag_counters.py`, `docs/TESTING.md`, this file.

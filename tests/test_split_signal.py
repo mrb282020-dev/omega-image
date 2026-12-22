@@ -53,3 +53,16 @@ def test_a_fact_ask_is_not_open():
 
 def test_a_plain_topic_is_not_open():
     assert api._open_part("برج القاهرة") is False
+
+
+def test_a_third_open_part_is_said_plainly(monkeypatch):
+    # Main, 22 Dec 10:06 EET: three open parts used to come back «0 من 3»; the first two must run
+    # and the third must be told it is not happening now.
+    monkeypatch.setattr(api, "_pool_answer",
+                        lambda *a, **k: "فقرة قصيرة عن القاهرة تكفي للاختبار ده، وفيها كلام كتير عن البلد.")
+    msg = ("اكتب فقرة عن القاهرة؟ واكتب فقرة عن الإسكندرية؟ واكتب فقرة عن أسوان؟")
+    got = api._multi_engine(msg)
+    assert got is not None
+    body = got[0]
+    assert "مش هينفذ دلوقتي" in body or "محتاج وقت أطول" in body
+    assert "٢ من ٣" in body

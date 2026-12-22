@@ -35,6 +35,21 @@ They run against the tree through the real HTTP path (`starlette.testclient`), a
 again on the live service after the deploy. A patch that touches the answer path carries both sets
 of results in the message that sends it.
 
+## 0b. A guard goes where every road merges, not on the road you saw the bug on (22 Dec 2026)
+
+3.5.713 put the stale-figure check on the price rows. Live 3.5.714, 07:50 EET, «سعر البنزين في مصر؟»
+still answered «… الغاز الطبيعي في مصر عام 2006 إلى 0.45 جنيهاً…» with a card, because that answer was
+not a price row at all: it was the lead paragraph of the article «الطاقة في مصر». The check was right
+and its place was wrong.
+
+Rule: put a guard on the exit, where every path has already merged (Wikipedia lead, search row, page
+text, model answer), and test it with the exact live answer that failed. A guard on one road in
+guards one road.
+
+That makes an exit guard the most dangerous kind of change in this tree: it sees every answer. A
+build that touches one ships only with the ten and the twenty both measured, and any drop in the card
+count is a rollback.
+
 ## 1. What runs on every push, automatically
 
 `.github/workflows/verify.yml` runs on a push to `build/**` or `verify/**` — never on `main`, so a

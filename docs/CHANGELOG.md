@@ -11,6 +11,32 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.715
+
+Base: `ab96e18` + 3.5.714. Files: `app/omega/api.py`, `tests/test_stale_year_answer.py`,
+`tests/test_compare_opinion.py`, `docs/TESTING.md`, this file.
+
+**A guard on the way out, and a comparison said as an opinion.** The first item is the lesson of
+3.5.714: the stale-figure check sat on the price rows and the bad answer came from a Wikipedia lead.
+
+1. **`_stale_year_answer`.** A price question whose answer carries a year that is not this one is
+   refused at the exit with `_NO_PRICE_ROW_LINE`, whatever path produced it. Live 3.5.714 still
+   served «الغاز الطبيعي في مصر عام 2006 إلى 0.45 جنيهاً» for «سعر البنزين في مصر؟» with an
+   ar.wikipedia card; 3.5.713's row filter could not see it because the answer was not a row.
+2. **`_compare_opinion`.** «compare iphone 16 and samsung s24» was refused with «ملقتش مصدر…» on
+   3.5.714. A comparison is an opinion (Main, 22 Dec 07:43): it needs no card, it must be said as one
+   («المقارنة دي على أساس المواصفات المعلنة، مش توصية.»), and any figure inside it (price, ram,
+   battery) is kept only when the turn has a source, otherwise its sentence is dropped.
+   `_class_claim_no_card` no longer refuses an Arabic comparison. The English caveat is not approved
+   yet, so an English comparison keeps today's refusal.
+
+`docs/TESTING.md` §0b records the rule this build came from: a guard goes where every road merges.
+
+Verified: full suite 84 passed / 3 failed (the documented lock-test failures), `ci_guard` PASSED, the
+ten 10/10 on the tree.
+
+---
+
 ## 22 December 2026 - 3.5.714
 
 Base: `f90fac6` (3.5.713). Files: `app/omega/api.py`, `tests/test_fact_sentences.py`, this file.

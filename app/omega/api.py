@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.714"
+VERSION = "3.5.715"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -13098,6 +13098,11 @@ def _class_claim_no_card(msg, ans, sources) -> bool:
     statements about the world that a reader will act on, and none of them ships without the page
     it came from. An opinion or a general answer is untouched - it does not claim a fact.
     """
+    # 3.5.715: an Arabic comparison is an opinion ask - the caveat and the figure rule in
+    # `_compare_opinion` own it, not this guard. Measured on live 3.5.714: this rule alone
+    # refused «compare iphone 16 and samsung s24».
+    if _is_compare_q(msg) and not _is_en_q(msg):
+        return False
     try:
         a = str(ans or "")
         if not a.strip() or (sources or []):
@@ -41500,6 +41505,81 @@ _FX_TOOL = "fx_rate"
 _FX_PROVIDER = "open.er-api.com"
 
 
+_COMPARE_CAVEAT = "المقارنة دي على أساس المواصفات المعلنة، مش توصية."
+_COMPARE_AR = _re.compile(r"(?:أيهما|ايهما|أفضل ولا|افضل ولا|\bولا\b.*\?|مقارنة|قارن)")
+_COMPARE_EN = _re.compile(r"\b(?:compare|comparison|vs\.?|which is better)\b", _re.I)
+_FIGURE_UNIT = _re.compile(
+    r"(?:\d[\d,\.]*\s*(?:جنيه|دولار|ريال|درهم|يورو|ج\.م)"
+    r"|\b\d+\s*(?:mp|gb|tb|mah|mm|بوصة|ميجابكسل|رام|جيجا)\b"
+    r"|\b(?:mp|gb|mah)\b\s*\d+)", _re.I)
+
+
+def _is_compare_q(msg) -> bool:
+    """3.5.715: «أيهما أفضل X ولا Y» / «compare X and Y» is an opinion ask, not a fact ask."""
+    try:
+        t = str(msg or "")
+        return bool(_COMPARE_AR.search(t) or _COMPARE_EN.search(t))
+    except Exception:  # noqa: BLE001 - a predicate never costs a reply
+        return False
+
+
+def _compare_opinion(msg, ans, sources):
+    """3.5.715: a comparison is said as an opinion, and its figures are sourced or dropped.
+
+    Live 3.5.714, 22 Dec 07:50 EET: «compare iphone 16 and samsung s24» was refused with
+    «ملقتش مصدر…» - a full refusal on an ordinary question, which costs more than a wrong number
+    because the customer does not ask twice. Main's rule (22 Dec 07:43): the comparison is an
+    opinion, so it needs no card, but it has to be said as an opinion, and every figure inside it
+    (price, ram, battery) comes from a source or is removed. Arabic only: the English caveat is not
+    approved yet, so an English comparison keeps the refusal it has today.
+    """
+    try:
+        if not _is_compare_q(msg) or _is_en_q(msg):
+            return ans
+        a = str(ans or "").strip()
+        if not a:
+            return ans
+        # a refusal is not an opinion: stamping the caveat onto «ملقتش مصدر» produces a
+        # half-answer with an Arabic tail on an English question (seen on the tree, 07:54)
+        if _is_failure_text(a) or "ملقتش مصدر" in a or "مش لاقي مصدر" in a:
+            return ans
+        if not sources:
+            _kept = []
+            for _piece in _re.split(r"(?<=[.!؟?])\s+|\n+", a):
+                if _FIGURE_UNIT.search(_piece or ""):
+                    continue
+                if str(_piece or "").strip():
+                    _kept.append(_piece.strip())
+            if _kept:
+                a = " ".join(_kept)
+        if _COMPARE_CAVEAT not in a:
+            a = a.rstrip() + " " + _COMPARE_CAVEAT
+        return a
+    except Exception:  # noqa: BLE001 - a caveat never costs a reply
+        return ans
+
+
+def _stale_year_answer(msg, ans, cur_year=None) -> bool:
+    """3.5.715: a price question answered with a year that is not this one.
+
+    Live 3.5.714, 22 Dec 07:50 EET: «سعر البنزين في مصر؟» still came back «الطاقة في مصر — الـسولار
+    والبنزين، حيث يصل ثمن الغاز الطبيعي في مصر عام 2006 إلى 0.45 جنيهاً…» with an ar.wikipedia card.
+    3.5.713's `_row_year_is_stale` could not see it: the answer was not a price row at all, it was
+    the lead paragraph of the article «الطاقة في مصر». A guard on the rows only guards one road in.
+    This one sits on the way out, so it catches a Wikipedia lead, a row, and a page alike: a price
+    question whose answer carries a past year and not the current one is refused, not served.
+    """
+    try:
+        if not _price_word(msg):
+            return False
+        import datetime as _dt
+        _cur = int(cur_year or _dt.date.today().year)
+        _years = [int(y) for y in _re.findall(r"(?<!\d)(19\d\d|20\d\d)(?!\d)", str(ans or ""))]
+        return any(y < _cur for y in _years) and _cur not in _years
+    except Exception:  # noqa: BLE001 - a check never costs an answer
+        return False
+
+
 def _price_exit_refuses(resp, own_msg="", turn_price=False) -> bool:
     """The exit price guard's decision, in one place so both directions can be tested.
 
@@ -42715,6 +42795,28 @@ async def _webchat_route_inner(request: Request):
             # plan reply («برو 299 جنيه في الشهر») was refused as an unsourced claim even
             # though the branch that produced it had marked it as our own price. A flag
             # nobody reads is the same as no flag.
+            # 3.5.715: the year check comes first, on the way out, where every road has already
+            # merged. An answer that carries a past year on a price question is a stale figure
+            # with a card behind it, which is the one thing worse than a refusal.
+            try:
+                if _stale_year_answer(_own_msg, resp.get("answer")):
+                    resp["answer"] = _NO_PRICE_ROW_LINE
+                    resp["sources"] = []
+                    _note_replace(resp, "stale_year")
+                    logging.getLogger("omega.webchat").warning(
+                        "price answer carried a past year at the exit %s",
+                        _evt("stale_year_answer", "WC053"))
+            except Exception as _sye:  # noqa: BLE001 - a guard never fails a reply
+                _guard_err("webchat:stale_year")
+                logging.getLogger("omega.webchat").info("stale year check failed %r", _sye)
+            # 3.5.715: an opinion ask is said as an opinion, and its figures are sourced or gone.
+            try:
+                _co = _compare_opinion(_own_msg, resp.get("answer"), resp.get("sources"))
+                if _co != resp.get("answer"):
+                    resp["answer"] = _co
+                    _note_replace(resp, "compare_opinion")
+            except Exception as _coe:  # noqa: BLE001 - a caveat never fails a reply
+                logging.getLogger("omega.webchat").info("compare opinion failed %r", _coe)
             if _price_exit_refuses(resp, _own_msg, _turn_price):
                 logging.getLogger("omega.webchat").warning(
                     "unsourced price replaced at the exit %s",

@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.709"
+VERSION = "3.5.710"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -13065,6 +13065,40 @@ def _card_is_article(url) -> bool:
         return False
 
 
+# 3.5.710 (agent 22 Dec): a statistic with no card is a claim too. Measured on live 3.5.708:
+# «نسبة البطالة في أمريكا؟» -> «تقريبا 4.2٪. البيانات مأخوذة من مكتب الإحصاءات الأمريكية.»
+# with sources: []. The guard refuses a bare name and let an approximate figure through, and the
+# sentence credited a statistical office nobody consulted. A percentage answer to a statistic
+# question now needs a card, exactly like a name does.
+_STAT_ASK_RE = _re.compile(r"نسبة|نسبه|معدل|بطال|تضخم|سكان|إحصائي|احصائي|إحصاء|احصاء|"
+                           r"unemploy|inflation|population|statistic|percent", _re.I)
+_STAT_FIG_RE = _re.compile(r"\d[\d.,]*\s*(?:%|٪|في المية|بالمية|بالمائه)|"
+                           r"(?:%|٪)\s*\d[\d.,]*")
+
+_NEWS_ASK_RE = _re.compile(r"أخبار|اخبار|خبر|حصل|حادث|انفجار|تصادم|عاجل|news", _re.I)
+
+
+def _news_guard_rows(news_rows, answer_sources, msg) -> list:
+    """3.5.710: the rows the news-today guard is allowed to judge.
+
+    The guard was handed the answer's own cards as if they were news rows, so a currency answer
+    that says «ده آخر تحديث … مش سعر النهاردة» - a sentence that explicitly denies being today's
+    figure - was judged a news today-claim, its Central Bank card was dropped by
+    `_sources_article_only`, and the price guard then refused an answer that had been sourced a
+    millisecond earlier. Measured on 3.5.707, 22 Dec 07:05 EET, code=WC028 then WC037.
+
+    The answer's cards are news evidence only on a news turn: the leg filled `news_rows`, or the
+    question is a news question. Everything else keeps its cards.
+    """
+    try:
+        rows = [r for r in (news_rows or []) if isinstance(r, dict)]
+        if rows or _NEWS_ASK_RE.search(str(msg or "")):
+            rows += [s for s in (answer_sources or []) if isinstance(s, dict)]
+        return rows
+    except Exception:  # noqa: BLE001 - a row list never costs a reply
+        return [r for r in (news_rows or []) if isinstance(r, dict)]
+
+
 def _news_today_fix(ans, rows, msg) -> tuple:
     """3.5.602: never say today about a row that is not today.
 
@@ -16223,6 +16257,7 @@ _STAT_FACTS = {
         "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
         "period_year": 2026,
         "period_label": "الربع الثالث ٢٠٢٦",
+        "period_months": ("يوليو", "أغسطس", "سبتمبر"),
     },
     # 3.5.708: inflation was answered 26.5% and 26% on 693/696/703, naming CBE and CAPMAS with no
     # source attached, against 14.1% in the release itself. Same treatment: the line, its period,
@@ -16236,6 +16271,7 @@ _STAT_FACTS = {
         "country_words": ("مصر", "مصري", "مصريه", "egypt", "egyptian"),
         "period_year": 2026,
         "period_label": "نوفمبر ٢٠٢٦",
+        "period_months": ("نوفمبر",),
     },
 }
 _STAT_STALE_DAYS = 90
@@ -16267,6 +16303,11 @@ _STAT_SCOPE_NARROW = (
     "الشهري", "شهري", "monthly", "المشروبات", "مشروبات", "beverages",
 )
 _STAT_YEAR_RE = _re.compile(r"(?<!\d)((?:1[89]|20)\d\d)(?!\d)")
+# 3.5.710 (agent 22 Dec): a month is part of the period. Measured on 3.5.709: «نسبة التضخم في
+# أكتوبر؟» answered with the November line - right figure, wrong month, and the reader has no way
+# to see that the question was not answered.
+_STAT_MONTHS = ("يناير", "فبراير", "مارس", "ابريل", "أبريل", "مايو", "يونيو", "يوليو",
+                "اغسطس", "أغسطس", "سبتمبر", "اكتوبر", "أكتوبر", "نوفمبر", "ديسمبر")
 
 
 def _stat_scope_verdict(msg, row) -> str:
@@ -16289,6 +16330,13 @@ def _stat_scope_verdict(msg, row) -> str:
                     return "other_country"
             elif _nw in low:
                 return "other_country"
+        # a month the question names, against the months this line covers
+        _months = [_rel_norm(x) for x in (_STAT_MONTHS)]
+        _asked = [x for x in _months if x in low]
+        if _asked:
+            _row_m = [_rel_norm(x) for x in (row.get("period_months") or ())]
+            if _row_m and not any(x in _row_m for x in _asked):
+                return "other_period"
         _want = int(row.get("period_year") or 0)
         _years = [int(_y) for _y in _STAT_YEAR_RE.findall(str(msg or "").translate(_AR_DIGIT_MAP))]
         if _want and any(_y != _want for _y in _years):
@@ -16428,6 +16476,10 @@ def _fact_entity(msg: str, cue: str) -> str:
             continue
         started = True
         out.append(w)
+    # 3.5.710: a trailing question word is still a question word - «عاصمة أستراليا إيه» kept
+    # «إيه» and the entity became «أستراليا إيه», which no source knows.
+    while out and _rel_norm(out[-1]) in noise:
+        out.pop()
     return " ".join(out).strip()[:60]
 
 
@@ -42134,8 +42186,9 @@ async def _webchat_route_inner(request: Request):
         # Last, so every path that answers passes it.
         try:
             if isinstance(resp, dict) and resp.get("answer"):
-                _nc_rows = list((_turn or {}).get("news_rows") or [])
-                _nc_rows += [s for s in (resp.get("sources") or []) if isinstance(s, dict)]
+                _nc_rows = _news_guard_rows((_turn or {}).get("news_rows"),
+                                            resp.get("sources"),
+                                            str((_turn or {}).get("msg") or _body0.get("message") or ""))
                 # 3.5.603: the turn dict is filled late in this request, so `msg` can still be
                 # empty here - the same trap the memory save above documents. Read the body too,
                 # or the guard sees no question, decides the today-word is not a claim, and lets
@@ -42800,6 +42853,15 @@ def _unsourced_claim(msg, ans, sources) -> bool:
             pass
         if sources:
             return False
+        # 3.5.710: a figure about a statistic, with no card behind it, is the same class as a
+        # name. It is refused before the shape rules below, which only look for names.
+        try:
+            if _STAT_ASK_RE.search(str(msg or "")) and _STAT_FIG_RE.search(text):
+                logging.getLogger("omega.webchat").warning(
+                    "statistic answer with no card blocked %s", _evt("stat_nocard", "WC060"))
+                return True
+        except Exception as _sce:  # noqa: BLE001 - a shape check never fails a reply
+            logging.getLogger("omega.webchat").debug("stat claim check skipped %r", _sce)
         # 3.4.853 (Main 09:41): narrowed back to the facts that go stale. A capital, a
         # currency, an author or a year answers without a card; a current owner or a current
         # office holder answers only from a source. Wrong is banned either way, so the shape
@@ -45090,6 +45152,17 @@ async def _webchat_impl_inner(request: Request):
     # page as the source, before the model can answer it from memory. Measured on 3.5.706: two
     # turns of the same question gave two different wrong authors and no source. The read itself
     # happens in `webchat()` on a worker thread and arrives here already resolved.
+    # 3.5.710: a year question the curated table already holds is answered from the table, before
+    # the year guard can refuse it for having no year. Measured on 3.5.709: «متى اتبنى برج
+    # القاهرة؟» -> «السؤال بيسأل عن سنة، واللي عندي مفيهوش سنة» while the row says 1961.
+    if not _ft:
+        try:
+            _cfy = _curated_fact(msg)
+        except Exception:  # noqa: BLE001 - a table lookup never costs a reply
+            _cfy = ""
+        if _cfy:
+            logging.getLogger("omega.webchat").info("curated fact answered len=%d", len(_cfy))
+            return {"answer": _cfy, "sources": [], "seconds": 0, "tool": "curated"}
     if not _ft:
         try:
             _fga = request.scope.get("omega_fact") if hasattr(request, "scope") else None

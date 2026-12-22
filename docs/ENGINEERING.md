@@ -34,6 +34,7 @@ next session starts here, not from a grep.
 
 | 3.5.709 | an author or capital question is answered from a Wikidata claim with its card, before the model; the curated table's ask lists are compared in normalised form | `tests/test_fact_guard.py` (13 tests): «مين مؤلف كتاب الأيام؟» returns «طه حسين» with `wikidata.org/wiki/Q4163289`; a live lookup of five works returned يوسف زيدان، الطيب صالح، أحلام مستغانمي، جبران خليل جبران، رضوى عاشور, and capitals كانبرا/أوتاوا/هانوي |
 ## Open, in queue order
+| 3.5.710 | the news-today guard judges news rows only; a statistic with no card is a claim; a month is part of a pinned period; a curated year answer is reached before the year guard; a trailing question word no longer breaks the fact entity | `tests/test_news_guard_scope.py`, `tests/test_stat_no_card.py`, `tests/test_stat_month_scope.py` (23 tests), and locally: dollar/euro/riyal answer from the CBE row with its card, October inflation declines, Cairo Tower answers 1961, Australia answers with Q408 |
 
 | # | Requirement | The test that proves it | State |
 |---|---|---|---|

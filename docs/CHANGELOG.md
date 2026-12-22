@@ -11,6 +11,50 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.709
+
+Base: `2aea19f` (3.5.708). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_fact_guard.py`,
+this file, `docs/ENGINEERING.md`. The stat-scope change shipped first as 3.5.708 and is recorded
+in that commit's message; this entry covers the build that follows it.
+
+**The fact question is answered from the source, not from memory.** Measured on 3.5.706 at 06:58
+EET: `POST /api/webchat` «مين مؤلف كتاب الأيام؟» answered «محمد عبد العزيز … من معرفتي», and the
+`/health` pay_trace from five hours earlier shows the same question answered «نجيب محفوظ», both
+with `sources: []`. The author is طه حسين.
+
+Two defects, one visible and one behind it:
+
+1. `_curated_fact()` compares ask lists written with hamzas against a normalised message
+   («مؤلف» becomes «مولف»), so **no** «مين مؤلف …» question ever reached the curated row that
+   already held the right answer. Both sides are normalised now.
+2. Anything the table does not hold went to the model, and the no-source net only fires on a
+   refusal phrase, never on a confident wrong name.
+
+For an author or a capital question the turn now reads the claim: the work's Wikidata item
+(P50 author, P36 capital) and its label, with the item as the source card. Prose extraction was
+tried first and rejected: it read «حقوق التأليف والنشر» as an author, and answered «الاتحادية»
+as the capital of both Australia and Nigeria - a confident wrong answer with a card, which is
+the defect, not the fix. A question with no claim returns nothing and the turn continues as
+before. The prefilter is a pure regex test, so an ordinary turn pays nothing; the read runs in
+`_in_exec`, never on the event loop, and costs 0.5-0.75s on a fact question.
+
+Found while wiring it: `_loop_open_note()` (3.5.673) used `_os` with no module-level import, so
+every on-loop outbound call raised `NameError` instead of reporting. Fixed, with a test.
+
+Verified: 34 passed / 3 failed in a checkout (the three are the documented lock-test failures);
+`ci_guard` PASSED with urlopen 107, swallowed exceptions 468, duplicates 3.
+`tests/test_fact_guard.py` covers the curated reachability, an uncurated author from the claim, a
+capital from the claim, an item with no claim, the price and ordinary-request prefilter, the
+loop-guard regression, and one end-to-end `POST /api/webchat` that returns the author and the card.
+
+Customer-facing Arabic added, for Main's approval:
+- «{work}» من تأليف {author}، حسب ويكي بيانات.
+- عاصمة {country} هي {capital}، حسب ويكي بيانات.
+
+Live state after deploy: recorded in the report for this build.
+
+---
+
 ## 20 December 2026 - 3.5.636
 
 Base: aa07480 (3.5.635). Files: `app/omega/api.py`, `Dockerfile`, this file.

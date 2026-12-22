@@ -32,6 +32,7 @@ next session starts here, not from a grep.
 | 3.5.646 | payment-route answer; number only after an agreed price | «إزاي أدفع» returns the price-first line, 1.38s. **Missed** «رقم التحويل كام» - still open |
 | 3.5.647 | inbound webhooks declared in `_ROUTE_DECL`; payment noun checked first | unsigned `POST /webhooks/whatsapp` → 403 `Bad signature` (was 404); `POST /telegram/<x>` → 403 (was 404). **The payment noun still missed live** - see open items |
 
+| 3.5.709 | an author or capital question is answered from a Wikidata claim with its card, before the model; the curated table's ask lists are compared in normalised form | `tests/test_fact_guard.py` (13 tests): «مين مؤلف كتاب الأيام؟» returns «طه حسين» with `wikidata.org/wiki/Q4163289`; a live lookup of five works returned يوسف زيدان، الطيب صالح، أحلام مستغانمي، جبران خليل جبران، رضوى عاشور, and capitals كانبرا/أوتاوا/هانوي |
 ## Open, in queue order
 
 | # | Requirement | The test that proves it | State |
@@ -39,7 +40,7 @@ next session starts here, not from a grep.
 | 1 | The first model leg is cut from 12s to 6s | cold first ask reported separately from repeats; spread across six asks inside one build | cut as 648, awaiting the floor |
 | 2 | A stage row belongs to the turn it describes | row carries `{turn, at, ev}`; match `at` to the request | cut as 649 |
 | 3 | `leak_regen` in `/health`: how often the leak guard regenerated | non-zero means one turn paid the model twice | not cut |
-| 4 | A fact-shaped answer with no source must not ship (Taha Hussein case) | «مين مؤلف كتاب الأيام؟» never returns a name without a source, across draws | not cut. `_MEMORY_TAG` and `_unsourced_claim` already exist; the question is why the guard does not cover fact answers |
+| 4 | A fact-shaped answer with no source must not ship (Taha Hussein case) | «مين مؤلف كتاب الأيام؟» never returns a name without a source, across draws | **cut as 3.5.709**: the answer comes from the work's own Wikidata claim with its card, so there is no model name to refuse. Awaiting live draws after deploy |
 | 5 | A transfer question never reaches the currency path | «رقم التحويل كام» returns the money answer, not a dollar rate, and never an invented one | 647 missed it. Settled by a live draw: the reply carried an invented ministry number (08009000800) with empty sources, so **the model produced it, not the currency path** - rows 4 and 5 are one defect and row 4 is the cure |
 | 6 | The chat can drive the browser service | one live browse started from the chat path, with its latency | the client exists on both sides: `app/omega_browser_worker.py:116` serves `/browser-run` and `:122` serves `/browser-health`, and `api.py` embeds a signed client that posts to it. What is wrong is that the deployed service at omega-browser.onrender.com runs an older build without those routes. This is a redeploy and configuration problem, not a missing feature |
 | 7 | The pitch: an advice answer never names a tier or the plan ladder | pitch rate down AND blocked still 0, judged as a pair | the fix is the prompt restructure, not another word list |

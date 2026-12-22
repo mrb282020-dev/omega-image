@@ -12,6 +12,7 @@ import zlib
 import logging
 import re
 import secrets
+import os as _os
 import sys as _sys_mod
 import tempfile
 import threading
@@ -72,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.708"
+VERSION = "3.5.709"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16365,6 +16366,289 @@ def _stat_fact_answer(msg):
         _guard_err("stat_fact")
         logging.getLogger("omega.webchat").debug("stat fact failed %r", _fe)
         return None
+
+
+# 3.5.709 (agent, 22 Dec): a fact question with a named subject is answered from a page, not
+# from the model's memory. Measured on 3.5.706: two turns of «مين مؤلف كتاب الأيام؟» came back
+# «نجيب محفوظ» and then «محمد عبد العزيز», with no source either time, and the author is طه
+# حسين. The no-source net never fires on a confident wrong claim, so the claim is answered where
+# the fact lives. Two attributes are covered here, both stable and both stated on the page in a
+# fixed shape: the author of a written work, and a capital city. Everything else falls through to
+# the model, unchanged, and the curated table still answers first when it holds the fact.
+#
+# Split in two on purpose: `_fact_wanted` is pure and cheap, so an ordinary turn pays nothing;
+# `_fact_lookup` does the network read and is called with `await _in_exec(...)` from the handler,
+# never on the event loop.
+# Longest phrase first, and never a cue that contains the subject word itself: «مؤلف كتاب» as a
+# cue swallowed «كتاب» and left an empty subject.
+_FACT_AUTHOR_CUES = ("مين مؤلف", "من مؤلف", "مين الف", "مين كتب", "اللي كتب", "من تأليف",
+                     "مؤلف", "who wrote", "author of")
+_FACT_CAPITAL_CUES = ("عاصمة", "capital of", "capital")
+_FACT_Q_NOISE = ("مين", "من", "إيه", "ايه", "ما", "هو", "هي", "دلوقتي", "الحالي", "؟", "?",
+                 "قولي", "قول", "عايز", "اعرف", "أعرف", "ممكن", "لو", "سمحت", "بتاع", "بتاعة")
+
+_FACT_AUTHOR_RE = _re.compile(
+    r"(?:من\s+تأليف|تأليف|مؤلف(?:ه|ها|الكتاب)?|بقلم|كتبه|كتبها)\s*[:\-]?\s*"
+    r"([\u0621-\u064A][\u0621-\u064A\s\.\-]{2,40})")
+_FACT_CAP_A_RE = _re.compile(
+    r"([\u0621-\u064A][\u0621-\u064A\s\-]{1,30}?)\s+هي\s+عاصمة")
+_FACT_CAP_B_RE = _re.compile(
+    r"عاصمة\s+[\u0621-\u064A\s\-]{2,30}?\s+هي\s+([\u0621-\u064A][\u0621-\u064A\s\-]{1,30})")
+# 3.5.709: an article about a country says its capital in one of four shapes, and the first
+# sentence of the page is not one of them. Each shape is tried over the sentences that carry the
+# word «عاصمة» at all, so a page that never states one returns nothing rather than a paragraph.
+_FACT_CAP_ITS_RE = _re.compile(r"عاصمتها\s+(?:هي\s+)?([\u0621-\u064A][\u0621-\u064A\s\-]{1,30})")
+_FACT_CAP_THE_RE = _re.compile(r"العاصمة\s+(?:هي\s+)?([\u0621-\u064A][\u0621-\u064A\s\-]{1,30})")
+
+
+def _fact_clean_name(s: str) -> str:
+    """A name out of a page sentence: cut at the first stop, keep up to four words."""
+    t = _re.split(r"[،\.\n\(\)\[\]:;؛]", str(s or ""), maxsplit=1)[0]
+    t = _re.sub(r"\s+", " ", t).strip(" -")
+    words = [w for w in t.split(" ") if w][:4]
+    return " ".join(words)
+
+
+def _fact_entity(msg: str, cue: str) -> str:
+    """What the question is about: the cue's own words and the question words taken out.
+
+    Compared word by word in normalised form, because the cue is matched on the normalised
+    message («مؤلف» becomes «مولف») and a raw substring search for it then misses the tail.
+    """
+    noise = set(_rel_norm(x) for x in _FACT_Q_NOISE)
+    cue_words = set(_rel_norm(w) for w in str(cue or "").split() if w)
+    out, started = [], False
+    for w in _re.sub(r"[؟?!.،]", " ", str(msg or "")).split():
+        nw = _rel_norm(w)
+        if not nw or nw in cue_words:
+            continue
+        # Only the LEADING question words are dropped: «من» inside a title is the title
+        # («مئة عام من العزلة»), and dropping it broke the search that finds the page.
+        if not started and nw in noise:
+            continue
+        started = True
+        out.append(w)
+    return " ".join(out).strip()[:60]
+
+
+def _fact_wanted(msg):
+    """{"kind","ent","q"} for an author or capital question, or None. No network, no model."""
+    try:
+        low = _rel_norm(msg)
+        if not low or len(low) > 160:
+            return None
+        if _re.search(r"سعر|بكام|بكم|أسعار|اسعار|النهاردة|دلوقتي|price|today",
+                      str(msg or ""), _re.I):
+            return None
+        cue, kind = "", ""
+        for c in _FACT_AUTHOR_CUES:
+            if _rel_norm(c) in low:
+                cue, kind = c, "author"
+                break
+        if not kind:
+            for c in _FACT_CAPITAL_CUES:
+                if _rel_norm(c) in low:
+                    cue, kind = c, "capital"
+                    break
+        if not kind:
+            return None
+        ent = _fact_entity(msg, cue)
+        if not ent or len(ent) < 2:
+            return None
+        q = ent
+        if kind == "author" and "كتاب" in str(msg or "") and _rel_norm("كتاب") not in _rel_norm(ent):
+            q = "كتاب " + ent
+        return {"kind": kind, "ent": ent, "q": q}
+    except Exception:  # noqa: BLE001 - a prefilter never breaks a turn
+        return None
+
+
+def _wiki_plain_text(title: str, lang: str) -> str:
+    """The article's plain text, or "". One call, no HTML parsing."""
+    try:
+        url = ("https://%s.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1"
+               "&redirects=1&format=json&titles=%s"
+               % (lang, urllib.parse.quote(str(title))))
+        d = json.loads(_http_text(url, ua=_WIKI_UA, timeout=5.0))
+        for _pid, pg in ((d.get("query") or {}).get("pages") or {}).items():
+            t = str(pg.get("extract") or "").strip()
+            if t:
+                return t
+    except Exception as _we:  # noqa: BLE001 - a page we cannot read is not an answer
+        logging.getLogger("omega.search").info("wiki plain %s/%r failed: %r", lang, title, _we)
+    return ""
+
+
+_FACT_WORK_WORDS = ("رواية", "كتاب", "قصيدة", "مسرحية", "ديوان")
+
+
+def _fact_page(q: str):
+    """{title,url,text,lang} for the page the question is about, or None.
+
+    3.5.709: the first hit for «كتاب عزازيل» is the demon in the Hebrew Bible, not the novel by
+    يوسف زيدان, and the turn then answered with a paragraph about a demon. When the question names
+    a work, a hit whose title names the work wins over the first hit.
+    """
+    want = next((w for w in _FACT_WORK_WORDS if _rel_norm(w) in _rel_norm(q)), "")
+    for lang in ("ar", "en"):
+        try:
+            data = json.loads(_http_text(
+                "https://%s.wikipedia.org/w/rest.php/v1/search/page?q=%s&limit=5"
+                % (lang, urllib.parse.quote(q)), ua=_WIKI_UA, timeout=4.0))
+            pages = data.get("pages") or []
+            if not pages:
+                continue
+            titles = [str(p.get("title") or "").strip() for p in pages]
+            titles = [t for t in titles if t]
+            if not titles:
+                continue
+            title = titles[0]
+            if want:
+                for t in titles:
+                    if _rel_norm(want) in _rel_norm(t):
+                        title = t
+                        break
+            url = ("https://%s.wikipedia.org/wiki/%s"
+                   % (lang, urllib.parse.quote(title.replace(" ", "_"))))
+            text = _wiki_plain_text(title, lang)
+            if text:
+                return {"title": title, "url": url, "text": text, "lang": lang}
+        except Exception as _fe:  # noqa: BLE001 - try the next edition
+            logging.getLogger("omega.search").info("wiki page %s/%r failed: %r", lang, q, _fe)
+    return None
+
+
+def _wikidata_id(title: str, lang: str) -> str:
+    """The Q-id behind a Wikipedia page, or "". One call."""
+    try:
+        url = ("https://%s.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item"
+               "&redirects=1&format=json&titles=%s" % (lang, urllib.parse.quote(str(title))))
+        d = json.loads(_http_text(url, ua=_WIKI_UA, timeout=4.0))
+        for _pid, pg in ((d.get("query") or {}).get("pages") or {}).items():
+            qid = str(((pg.get("pageprops") or {}).get("wikibase_item")) or "").strip()
+            if qid.startswith("Q"):
+                return qid
+    except Exception as _qe:  # noqa: BLE001 - no id means no claim
+        logging.getLogger("omega.search").info("wikidata id %r failed: %r", title, _qe)
+    return ""
+
+
+def _wikidata_label(qid: str, lang: str = "ar") -> str:
+    """The label of a Wikidata item in Arabic, then English."""
+    try:
+        url = ("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=%s"
+               "&props=labels&languages=ar|en&format=json" % urllib.parse.quote(str(qid)))
+        d = json.loads(_http_text(url, ua=_WIKI_UA, timeout=4.0))
+        ent = ((d.get("entities") or {}).get(qid) or {})
+        labels = ent.get("labels") or {}
+        for code in (lang, "ar", "en"):
+            v = str(((labels.get(code) or {}).get("value")) or "").strip()
+            if v:
+                return v
+    except Exception as _le:  # noqa: BLE001 - a label we cannot read is no answer
+        logging.getLogger("omega.search").info("wikidata label %r failed: %r", qid, _le)
+    return ""
+
+
+def _wikidata_claim(qid: str, prop: str) -> list:
+    """The item ids a claim points at, in claim order. [] when the item does not state it."""
+    try:
+        url = ("https://www.wikidata.org/w/api.php?action=wbgetclaims&entity=%s"
+               "&property=%s&format=json" % (urllib.parse.quote(str(qid)), prop))
+        d = json.loads(_http_text(url, ua=_WIKI_UA, timeout=4.0))
+        out = []
+        for c in ((d.get("claims") or {}).get(prop) or []):
+            dv = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {})
+            v = str((dv or {}).get("id") or "").strip()
+            if v.startswith("Q"):
+                out.append(v)
+        return out
+    except Exception as _ce:  # noqa: BLE001 - a claim we cannot read is no answer
+        logging.getLogger("omega.search").info("wikidata claim %s/%s failed: %r", qid, prop, _ce)
+        return []
+
+
+def _wikidata_capital(title: str, lang: str = "ar"):
+    """(capital label, source card) from the P36 claim, or ("", None)."""
+    try:
+        qid = _wikidata_id(title, lang)
+        if not qid:
+            return "", None
+        for cq in _wikidata_claim(qid, "P36"):
+            label = _wikidata_label(cq, lang)
+            if label:
+                return label, {"title": "ويكي بيانات — %s" % title,
+                               "url": "https://www.wikidata.org/wiki/%s" % qid}
+    except Exception as _ce:  # noqa: BLE001
+        logging.getLogger("omega.search").info("wikidata capital %r failed: %r", title, _ce)
+    return "", None
+
+
+def _wikidata_author(q: str, ent: str):
+    """(author label, source card) from the P50 claim of the work's own item, or ("", None).
+
+    3.5.709: prose extraction was tried first. It read «حقوق التأليف والنشر» as an author, and for
+    «موسم الهجرة إلى الشمال» it answered «من تأليف ا الروائي السوداني الراحل» from a page about a
+    different novel. A claim is exact, and an item that states no author answers nothing.
+    """
+    for lang in ("ar", "en"):
+        try:
+            data = json.loads(_http_text(
+                "https://%s.wikipedia.org/w/rest.php/v1/search/page?q=%s&limit=5"
+                % (lang, urllib.parse.quote(q)), ua=_WIKI_UA, timeout=4.0))
+            for pg in (data.get("pages") or []):
+                title = str(pg.get("title") or "").strip()
+                if not title:
+                    continue
+                qid = _wikidata_id(title, lang)
+                if not qid:
+                    continue
+                names = []
+                for aq in _wikidata_claim(qid, "P50")[:3]:
+                    label = _wikidata_label(aq, lang)
+                    if label and label not in names:
+                        names.append(label)
+                if names:
+                    return " و".join(names), {"title": "ويكي بيانات — %s" % title,
+                                              "url": "https://www.wikidata.org/wiki/%s" % qid}
+        except Exception as _ae:  # noqa: BLE001 - the next edition is still worth asking
+            logging.getLogger("omega.search").info("wikidata author %s/%r failed: %r",
+                                                   lang, q, _ae)
+    return "", None
+
+
+def _fact_lookup(ent: str, kind: str, q: str = ""):
+    """(answer, sources) from the source's own claim, or None. Blocking: call it off the loop."""
+    try:
+        if kind == "capital":
+            for _lang in ("ar", "en"):
+                val, cap_src = _wikidata_capital(ent, _lang)
+                if val and cap_src:
+                    logging.getLogger("omega.webchat").info(
+                        "fact lookup capital ent=%r val=%r", ent, val)
+                    return "عاصمة %s هي %s، حسب ويكي بيانات." % (ent, val), [cap_src]
+            logging.getLogger("omega.webchat").info("fact lookup: no capital claim for %r", ent)
+            return None
+        val, src = _wikidata_author(q or ent, ent)
+        if val and src:
+            _disp = _re.sub(r"^(?:كتاب|رواية|قصيدة|ديوان|مسرحية)\s+", "", ent.strip("«» "))
+            logging.getLogger("omega.webchat").info(
+                "fact lookup author ent=%r val=%r src=%r", ent, val, src.get("url"))
+            return "«%s» من تأليف %s، حسب ويكي بيانات." % (_disp, val), [src]
+        logging.getLogger("omega.webchat").info("fact lookup: no author claim for %r", ent)
+        return None
+    except Exception as _fae:  # noqa: BLE001 - a fact answer never breaks a turn
+        _guard_err("fact_lookup")
+        logging.getLogger("omega.webchat").debug("fact lookup failed %r", _fae)
+        return None
+
+
+def _fact_answer(msg):
+    """(answer, sources) for an author or capital question, or None. Blocking, for tests."""
+    w = _fact_wanted(msg)
+    if not w:
+        return None
+    return _fact_lookup(w["ent"], w["kind"], w["q"])
 
 
 def _catalog_order_answer(msg):
@@ -44051,6 +44335,16 @@ async def _webchat_impl(request: Request):
             _t_msg["msg"] = _msg
     except Exception:  # noqa: BLE001 - a body read never fails the turn
         _guard_err("webchat:net_body")
+    # 3.5.709: a fact question is resolved here, on a worker thread, before the inner path runs.
+    # `_fact_wanted` is a pure regex test, so only an author or capital question pays the read.
+    try:
+        _fw = _fact_wanted(_msg)
+        if _fw:
+            _fa = await _in_exec(_fact_lookup, _fw["ent"], _fw["kind"], _fw["q"])
+            if _fa:
+                request.scope["omega_fact"] = _fa
+    except Exception:  # noqa: BLE001 - a lookup never costs a turn
+        _guard_err("webchat:fact")
     _map_turn_begin()
     res = await _webchat_impl_inner(request)
     try:
@@ -44792,6 +45086,19 @@ async def _webchat_impl_inner(request: Request):
         if _sf:
             logging.getLogger("omega.webchat").info("stat fact answered len=%d", len(_sf[0]))
             return {"answer": _sf[0], "sources": _sf[1], "seconds": 0}
+    # 3.5.709 (agent 22 Dec): an author or capital question is answered from its page, with the
+    # page as the source, before the model can answer it from memory. Measured on 3.5.706: two
+    # turns of the same question gave two different wrong authors and no source. The read itself
+    # happens in `webchat()` on a worker thread and arrives here already resolved.
+    if not _ft:
+        try:
+            _fga = request.scope.get("omega_fact") if hasattr(request, "scope") else None
+        except Exception:  # noqa: BLE001
+            _fga = None
+        if _fga:
+            logging.getLogger("omega.webchat").info(
+                "fact answer answered len=%d src=%d", len(_fga[0]), len(_fga[1]))
+            return {"answer": _fga[0], "sources": _fga[1], "seconds": 0, "tool": "wiki"}
     # 3.5.681 (Main 22:17): the price is said in the conversation. An order for a service we
     # sell is answered from the catalogue before the plan branch, the price table and the model.
     if not _ft:
@@ -47857,11 +48164,14 @@ def _curated_fact(msg):
         if len(_n) > 130:
             return ""
         _asks = set()
-        if any(w in _n for w in _AUTHOR_ASKS):
+        # 3.5.709: the ask lists carry hamzas and `_n` does not («مؤلف» normalises to «مولف»), so
+        # every «مين مؤلف …» question missed the curated row that already held its answer and the
+        # model answered from memory instead. Both sides are normalised now.
+        if any(_rel_norm(w) in _n for w in _AUTHOR_ASKS):
             _asks.add("author")
-        if any(w in _n for w in _CAPITAL_ASKS):
+        if any(_rel_norm(w) in _n for w in _CAPITAL_ASKS):
             _asks.add("capital")
-        if any(w in _n for w in _YEAR_ASKS):
+        if any(_rel_norm(w) in _n for w in _YEAR_ASKS):
             _asks.add("year")
         if not _asks:
             return ""

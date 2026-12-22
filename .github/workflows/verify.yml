@@ -68,6 +68,20 @@ jobs:
       - name: the app tree is still within the build's own rules
         run: python3 ci_guard.py app ci_baseline.json
 
+      # 3.5.735 (Main 22 Dec 10:30): behaviour gates passed while three separate changes were
+      # silently reverted inside one day, because a module nobody imports still looks alive.
+      # This asks the question for every module in app/omega, on the branch, before the image.
+      - name: every module in app/omega is imported by something, or says why not
+        run: |
+          set -eux
+          python3 -m pytest tests/test_modules_wired.py -q
+          python3 - <<'PY'
+          import pathlib, re
+          app = pathlib.Path('app/omega')
+          mods = sorted({p.stem for p in app.rglob('*.py') if '__pycache__' not in str(p)})
+          print('modules:', len(mods), mods)
+          PY
+
       - name: build the image
         run: docker build -t omega:verify .
 

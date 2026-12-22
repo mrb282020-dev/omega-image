@@ -489,7 +489,7 @@ def _head(title, desc="", index=False, extra=""):
             '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
             '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">'
             '<script>' + _THEME_JS + '</script>'
-            '<style>' + OMX_CSS + '</style>' + extra + '</head>')
+            '<style id="omx-css">' + OMX_CSS + '</style>' + extra + '</head>')
 
 
 def page(title, body, active="", desc="", index=False, script="", auth="", cls="omx-page"):
@@ -502,7 +502,8 @@ def page(title, body, active="", desc="", index=False, script="", auth="", cls="
 
 def gate(title, inner, script="", desc=""):
     """A sign-in style page: the same bar, one centred card, no tab bar."""
-    return (_head(title, desc, False) + '<body>' + topbar("", "")
+    return (_head(title, desc, False, '<style>' + OMX_GATE_CSS + '</style>')
+            + '<body>' + topbar("", "")
             + '<main class="omx-gate"><section class="stage"><div class="card">' + inner
             + '</div></section></main>'
             + (('<script>' + script + '</script>') if script else '')
@@ -1041,6 +1042,8 @@ def inject_page(html, path="/", auth=""):
         h = h.replace("<main class='stage'>", topbar(active, auth) + "<main class='stage'>", 1)
     css = OMX_CSS + (OMX_GATE_CSS if gate else OMX_LEGACY_CSS)
     h = h.replace("</head>", '<style id="omx-css">' + css + '</style></head>', 1)
-    if not gate and "</body>" in h:
+    # 3.5.735: a page that already prints its own footer keeps it. /plans carried one and the
+    # layer appended a second, so the live page ended with the same footer twice.
+    if not gate and "</body>" in h and "<footer" not in h:
         h = h.replace("</body>", footer() + tabbar(active) + "</body>", 1)
     return h

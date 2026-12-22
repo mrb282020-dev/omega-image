@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.734"
+VERSION = "3.5.735"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22240,7 +22240,7 @@ button[disabled]{opacity:.55;cursor:default}
 white-space:pre-wrap;word-break:break-word;display:none}
 .meta{display:flex;gap:18px;margin-top:12px;color:var(--muted);font-size:.9rem}
 </style></head><body>
-<div class="pbar"><b>OMEGA AI</b></div>
+<!--omx-->
 <main class="wrap">
 <h1>مختبر البرومبت</h1>
 <textarea id="q" placeholder="اكتب طلبك هنا وشوف أوميجا هترد إيه"></textarea>
@@ -22361,7 +22361,13 @@ def _code_lab_page(request: Request):
 
 @app.get("/lab")
 def _lab_page(request: Request):
-    """The Prompt Lab page. Public: a guest reaches it and spends a free turn per run."""
+    """The Prompt Lab page. Public: a guest reaches it and spends a free turn per run.
+
+    3.5.735 (Main 22 Dec 10:36): the page's own bar was a <div class="pbar">, and the design
+    layer's bar swap only knows <header class="pbar"> - so /lab was the one public page that got
+    the stylesheet and no navigation. The div is now the <!--omx--> marker, which is the slot the
+    layer fills with the shared bar on every other page.
+    """
     return HTMLResponse(_LAB_PAGE)
 
 

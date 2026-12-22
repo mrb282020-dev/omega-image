@@ -57,6 +57,56 @@ went 9 -> 8 because the card that disappeared was the ar.wikipedia card behind �
 The rule: **did a card disappear for an answer that was right?** If yes, roll back. If the card that
 went away was supporting a wrong answer, that is a success, and the count is allowed to fall.
 
+## 0e. The DOM says present; the image says visible. They are not the same (22 Dec 2026)
+
+`/plans` printed its footer twice on the live site and every measurement we had said the page was
+fine: the link count was right, the bar was there, the classes were there. A rendered screenshot
+showed the same footer stacked under itself. The DOM said *present*; the image said *visible*.
+
+Rule: **any work that is visual is judged by the image, even when the DOM is right.** Render the
+page, look at it, and say in the report what the picture showed. Counts are a cheap first pass, not
+the verdict.
+
+The same pass caught the other direction: the first attempt at `/lab`'s bar wrapped the page in
+`omx.page(...)` and the DOM was perfect (one bar, five links) while the picture had the old header
+under the new bar and the footer twice. Both defects were invisible to the counts.
+
+## 0d. A text pattern on code is a guess. The parser is the answer (22 Dec 2026)
+
+A gate that says "this code is dead" and is wrong kills live code. It is worse than no gate.
+
+3.5.735 added `tests/test_modules_wired.py`, which asks the question `omega.omx` taught us: is
+anything importing this module? The first version matched text - `from . import x` - and read
+`app/omega/tools.py`'s line
+
+```python
+from . import memory, web
+```
+
+as "nothing imports `web`". I reported `omega/web.py` as dead code, and Main ordered it deleted.
+Deleting it broke 23 test modules at import time: `tools.py` imports `web` and calls `web.search`.
+The comma was the whole bug.
+
+The rule: **any check that reads code to decide something about code parses it.** `ast` is in the
+standard library; there is no excuse. A regex over source is acceptable only for things that are
+not code (a version line, a marker comment, a Dockerfile directive) - and then the comment says it
+is text on purpose.
+
+Standing order (Main, 22 Dec 10:33 EET): any existing check that uses a regex on code moves to
+`ast`. `ci_guard.py` is the first candidate.
+
+Two corollaries from the same day:
+
+- **A gate inside the build is a gate; a gate after the deploy is a report.** `test_modules_wired`
+  runs in `.github/workflows/verify.yml` before the image is built.
+- **A module nothing imports gets 30 days, not forever** (Main, 22 Dec 10:37 EET). It is named in
+  `DEAD_CODE_PENDING` in `tests/test_modules_wired.py` with a reason and the date it was named, and
+  the gate fails once an entry is over 30 days old: wire it or delete it. `git` keeps the history,
+  so "we might need it" is not a reason to keep dead code in the image.
+- **A test may not demand a disclosure when there is nothing to disclose.** The partial-answer test
+  failed on live 3.5.734 because all five parts were answered and it still wanted «جاوبت على».
+  Assert the rule the product promises (a gap is named), not the line that usually carries it.
+
 ## 0c. Every counter in `/health` survives a deploy, or it is removed (22 Dec 2026)
 
 A counter held in memory resets on every deploy. We deploy about fifteen times a day, so a "daily"

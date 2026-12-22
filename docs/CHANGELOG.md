@@ -11,6 +11,100 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.735
+
+Base: `5f9d205` (the design-layer restore, version 3.5.734). Files: `tests/test_modules_wired.py`,
+`tests/live/test_live_smoke.py`, `app/omega/omx.py`, `.github/workflows/verify.yml`, `docs/TESTING.md`,
+`Dockerfile` (version line), `app/omega/api.py` (version line), this file.
+
+A gate against the class of loss that cost 3.5.711 the design layer: a module sitting in `app/omega/`
+that nothing imports looks alive in the tree and in the image and does nothing. It happened three
+times today - «بند», the tools lede, the whole design layer - and every gate we had measured
+behaviour, so all three passed.
+
+1. **`tests/test_modules_wired.py`** reads every module in `app/omega/`, collects every module name
+   the package imports, and fails unless each module is imported somewhere or is named in
+   `NOT_WIRED_ON_PURPOSE` with the reason written next to it. The second test pins the omx case
+   itself: the import line and the middleware.
+2. **It reads real import statements with `ast`, and that is the whole lesson of this build.** The
+   first version matched text: `from . import x`. It read `app/omega/tools.py`'s
+   `from . import memory, web` as "nothing imports web", and I reported `omega/web.py` as dead code.
+   Deleting it broke 23 test modules at import time - `tools.py` imports it and uses `web.search`.
+   The comma was the whole bug. A text pattern is a guess about code; the parser is the answer.
+   `omega/web.py` is untouched in this build. `runner` turned out to be imported by `tools.py` too,
+   so the only two names the allowlist carries now are `api` (uvicorn runs it) and `__init__`.
+3. **The gate runs in the build, not only in the suite**: a step in `.github/workflows/verify.yml`
+   before the image is built, so a module that nothing imports fails the branch instead of shipping.
+4. **The lesson is in `docs/TESTING.md` §0d**, with Main's standing order: any check that reads code
+   to decide something about code moves to `ast`; `ci_guard.py` is the first candidate.
+5. **`/lab` has the shared bar** (Main, 22 Dec 10:36 EET). It was the one public page with no
+   navigation: its own bar was `<div class="pbar">`, and the design layer's bar swap only knows
+   `<header class="pbar">`, so the page got the stylesheet and kept its own header. The div is now
+   the `<!--omx-->` marker, which is the slot the layer fills with the shared bar on every other
+   page. One line, and the page keeps its style, its script and every id the script reaches.
+   Checked in a rendered page, not in the DOM alone: the first attempt wrapped the whole page in
+   `omx.page(...)` and printed the footer twice and the old header under the new bar, which is what
+   a screenshot shows and a link count does not. The pages that carry someone else's design
+   (`/p/`, `/build`, `/invoice/`, `/secret/`) stay out of the bar: `_OMX_SKIP` is unchanged.
+6. **The shell was being applied twice.** `_head` printed its stylesheet without `id="omx-css"`,
+   which is the id the layer uses to know a page already has the system, so every page built by
+   `omx.page` came back through the layer and got a second stylesheet, a second footer and a second
+   tab bar. `/plans` printed the same footer twice on live; a rendered page shows it and a link
+   count does not. The id is on the style block now, `gate()` carries its own gate CSS, and a page
+   that prints its own `<footer>` keeps it instead of gaining a second.
+7. **`docs/TESTING.md` §0e**: the DOM says present, the image says visible. `/plans` printed its
+   footer twice while every count said the page was right; a screenshot showed it. Visual work is
+   judged by the picture.
+8. **The 30-day rule for a module nothing imports** (Main, 22 Dec 10:37 EET): named in
+   `DEAD_CODE_PENDING` with a reason and a date, and the gate fails once an entry is over 30 days
+   old. «مش يفضل للأبد لأنه ممكن نحتاجه» - that is what let the design layer rot. The list is empty
+   today and the rule was proved with a probe entry dated 1 November: the gate failed it at 51 days.
+9. **The live suite's partial-answer test was wrong, and is fixed**: on live 3.5.734 all five parts
+   came back and the test still demanded «جاوبت على». It now asserts the rule - a gap is named when
+   a gap exists - instead of the line that usually carries it.
+
+Verified: default suite 149 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10 on the tree and 10/10 on a fresh clone at `5f9d205` with this patch. Nothing in the answer
+path changed: the only `api.py` change is the version line.
+
+Note: 3.5.734 (`5f9d205`) reached the tree without an entry here, against the rule at the top of this
+file; hosting owns that entry.
+
+---
+
+## 22 December 2026 - 3.5.734
+
+Base: 3.5.733 (`e7f7117`). Files: `app/omega/api.py`, `Dockerfile`, `Dockerfile.legacy`, this file.
+
+**The design layer came back, in full.** 3.5.707 wired `omega.omx` into `api.py`: the import block
+`from .omx import (OMX_CSS as _OMX_CSS, inject_page as _omx_inject, enhance_landing as
+_omx_enhance_landing, tools_index as _omx_tools_index, page as _omx_page, extra_card as
+_omx_extra_card)`, the `@app.middleware("http")` design layer, `_OMX_TOOLS_LEAD`, `_OMX_TOOLS_DESC`,
+`_OMX_SKIP`, `_omx_facts`, `_omx_tool_cards`, and the word «منتج» in place of «بند». The 3.5.711
+patch was cut from a tree that predated 3.5.707, so `git apply` found those places empty, put the old
+copy back and reported no conflict. `git log -S'from .omx import'` returns exactly two commits:
+`3b9bf01` added it, `16ae30d` (3.5.711) removed it. Nothing else in 3.5.734 changed.
+
+1. **Restored from `3b9bf01`**: the import block, the design-layer middleware, and the five
+   constants it reads. `@app.middleware("http")` count is back to **7** (was 6); `_omx_` / `_OMX_`
+   references in `api.py` are **19**; the marker counts match 3.5.707 one for one.
+2. **«بند» -> «منتج»**: 4 occurrences in the catalog copy, 0 of «بند» left in `/plans`.
+3. **`Dockerfile.legacy`** now opens with `# NOT USED - the live image is built from ./Dockerfile`.
+   The file builds from the old GitLab base and nothing references it; on 22 December a full
+   diagnosis was built on it by mistake.
+
+What this did **not** do: it did not fix the paragraph budget (3.5.733 measured «0 من 3» in 15.0s on
+the live, worse than 3.5.732's 10.2s), and it did not touch the layout. It restored the base the
+design work sits on, and old flaws from 3.5.707 are back with it - by design.
+
+Verified: `ci_guard` PASSED (urlopen 107, swallowed 468, duplicate 3), gate-set GREEN, default suite
+146 passed / 4 failed (the documented lock failures). Live: deploy `dep-dcl39e2fngtc739v4bs0`,
+`/ready` twice on 3.5.734 with `started_at 2026-12-22T08:29:06Z` and uptime 41.6 -> 45.7. `/plans`
+200, 68,688 bytes, «منتج» x4, «بند» x0, 283 `omx-` markers; `/tools` 92,320 bytes, 481 `omx-`
+markers; the nav bar renders on both. Screenshots light and dark of `/plans` differ.
+
+---
+
 ## 22 December 2026 - 3.5.733
 
 Base: 3.5.732. Files: `app/omega/api.py`, `tests/test_split_signal.py`, this file.

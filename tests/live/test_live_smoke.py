@@ -68,11 +68,19 @@ def test_two_visitors_do_not_share_context(base):
     assert "عمر" not in a, a[:200]
 
 def test_a_partial_answer_says_how_much_it_covered(client):
-    """Main, 22 Dec 09:08 EET: never let a partial answer pass as a full one."""
+    """Main, 22 Dec 09:08 EET: never let a partial answer pass as a full one.
+
+    3.5.734 live, 10:34 EET: all five came back, and this test failed for the wrong reason - it
+    demanded the disclosure line even when there was no gap. The rule is about a gap that exists,
+    not about printing a line every time (same mistake as the coverage gate on 3.5.732)."""
     q = ("عايز خمس حاجات: سعر الدولار النهاردة، عاصمة كندا، مين مؤلف كتاب الأيام، "
          "سعر الذهب عيار 21 النهاردة، ومتى اتبنى برج القاهرة؟")
     a, s = client.ask(q)
-    assert "جاوبت على" in a and "ماعرفتهوش" in a, a[:300]
+    covered = sum(m in a for m in ("الدولار", "أوتاوا", "طه حسين", "الذهب", "برج القاهرة"))
+    if covered == 5:
+        assert "ماعرفتهوش" not in a, a[:300]
+    else:
+        assert "جاوبت على" in a and "ماعرفتهوش" in a, a[:300]
 
 def test_a_price_question_gets_a_number_or_says_it_could_not_read_one(client):
     """Main, 22 Dec 09:29 EET: a number with a source, or «I found the source and could not read
@@ -101,3 +109,13 @@ def test_an_open_part_inside_a_multi_ask_goes_to_the_model(client):
     first = a.split("\n")[0] if "\n" in a else a
     assert "ماعرفتهوش" not in first.split("٢)")[0], a[:300]
     assert len(first) > 60, a[:300]
+
+def test_lab_carries_the_shared_bar(client):
+    """Main, 22 Dec 10:36 EET: /lab had four links in the DOM where /tools has seven - it built
+    its own <head> and never used the shell, so the design layer repainted it without a bar."""
+    with client.opener.open(client.base + "/lab", timeout=45) as r:
+        assert r.status == 200
+        body = r.read().decode("utf-8", "replace")
+    assert '<nav class="omx-nav"' in body, body[:300]
+    assert 'href="/tools"' in body and 'href="/plans"' in body, body[:300]
+    assert 'id="go"' in body and 'id="out"' in body, "the page's own ids must survive the shell"

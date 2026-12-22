@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.723"
+VERSION = "3.5.725"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -17701,6 +17701,14 @@ _ACCOUNT_HTML = """<!doctype html>
     <div id="slist"></div>
     <div class="hint">كل سطر هنا جهاز داخل على حسابك. لو شفت جهاز مش بتاعك، أنهِ جلسته وغيّر كلمة السر.</div>
   </section>
+  <!-- 3.5.725 (Main 09:25): the delete page existed and answered 200, and nothing on the account
+       page pointed at it. A path nobody can find is not a path: Google asks for one that is
+       reachable from the product, not one that exists at a URL. -->
+  <section class="acc" id="del">
+    <div class="st"><span class="dot"></span><span>حذف الحساب</span></div>
+    <div class="hint">تقدر تحذف حسابك بنفسك في أي وقت. الحذف بيمسح المحادثات والإعدادات والملفات،
+      وبيوقف خطتك على الموقع. <a href="/account/delete">صفحة حذف الحساب</a>.</div>
+  </section>
 </main>
 
 <script>
@@ -18807,7 +18815,10 @@ async def api_account(request: Request):
     sub = str(user.get("sub") or user.get("email") or "")[:120]
     gsub = _google_sub(request)
     g = _GOOGLE.get("obj")
-    connected, email = False, None
+    # 3.5.725 (Main 09:25): the page said email = null for an account that signed up with an
+    # email, because this only ever read the GOOGLE row. The session carries the address; the
+    # Google connection only overrides it when there is one.
+    connected, email = False, (str(user.get("email") or "").strip() or None)
     if g is not None and gsub:
         try:
             st = g.status(gsub) or {}
@@ -18821,6 +18832,21 @@ async def api_account(request: Request):
     _tier = _tier_of(sub or "")
     _limit = _tier.get("daily_messages")
     _used = 0
+    _calls_n = 0
+    # 3.5.725 (Main 09:25): the page read `omega_model_usage` while the cap charges
+    # `omega_msg_day`, and it read it with the bare sub while the charge writes «s:» + sub. Two
+    # tables and two keys behind one number: a fact answer makes no model call, so a real
+    # customer saw 0 of 500 while the gate counted every message. The page now reads the table
+    # and the key the cap actually uses, so the number shown is the number enforced.
+    try:
+        _vid = str(request.cookies.get(_ANON_COOKIE) or "").strip()
+        _mkey = (("s:" + sub) if sub else
+                 (("v:" + _vid[:120]) if _vid else ("ip:" + _web_ip(request))))
+        _used = int(await _in_exec(_msg_day_get, _mkey))
+    except Exception as _ue:  # noqa: BLE001 - an unreadable counter is "0 used", never a 500
+        _guard_err("api_account_used")
+        logging.getLogger("omega.model").info("account used read failed %r", _ue)
+        _used = 0
     # 3.5.696 (Main 23:28): the write side says which identity it charged; the read side says
     # which identity it asked for. Same page, same day, two hashes - one comparison.
     try:
@@ -18838,15 +18864,14 @@ async def api_account(request: Request):
         _r = await _in_exec(_neon_sql,
                             "SELECT COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
                             "WHERE day=$1::date AND client_id=$2", [_day, sub])
-        _calls = int(((_r or {}).get("rows") or [{}])[0].get("n") or 0)
-        _used = int(round(_calls / float(CALLS_PER_MESSAGE)))
+        _calls_n = int(((_r or {}).get("rows") or [{}])[0].get("n") or 0)
     except Exception:  # noqa: BLE001 - an unreadable counter is "0 used", never a 500
         _guard_err("api_account_usage")
         _used = 0
     return JSONResponse({"google": connected, "email": email,
                          "plan": {"id": _tier.get("id"), "name": _tier.get("name"),
                                   "limit": _limit},
-                         "used_messages": _used},
+                         "used_messages": _used, "model_calls": _calls_n},
                         headers={"cache-control": "no-store"})
 
 

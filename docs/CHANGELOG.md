@@ -38,6 +38,29 @@ from reaching the model. The value rule (a price question must carry the price) 
 Verified: default suite 116 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
 ten 10/10, and a live test per capital that fails on the historical name.
 
+## 22 December 2026 - 3.5.725
+
+Base: `0c910c9` (3.5.721). Files: `app/omega/api.py`, `tests/test_account_usage.py`, this file.
+
+**The number on the page was not the number the cap enforces, and the address was missing.** Three
+measured defects from Main, 22 Dec 09:25 EET.
+
+1. **`used_messages` read the wrong table with the wrong key.** The cap charges `omega_msg_day` with
+   the key `«s:» + sub` (`_msg_day_bump`, api.py:41334, called at 41413); the page read
+   `omega_model_usage` with the bare `sub`. A deterministic answer (a fact, a price, a refusal)
+   makes no model call, so a real customer saw `0` of 500 while the gate counted every message. The
+   page now reads the same table and the same key as the charge, and the model-call figure is its
+   own field (`model_calls`) so the two can never be confused again.
+2. **`email` was null for an account that signed up with an email**, because the page only ever read
+   the Google row. It now comes from the session, and the Google connection overrides it when there
+   is one.
+3. **The delete page was reachable only by typing the URL.** `/account/delete` answered 200 with a
+   full page and nothing in the product pointed at it. The account page now carries the link.
+
+Verified: default suite 114 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, and
+four unit tests: the page number equals the gate's number and its key, the address comes from the
+session, the model-call figure has its own field, and the delete link is in the page.
+
 ---
 
 ## 22 December 2026 - 3.5.721

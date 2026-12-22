@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.719
+
+Base: 3.5.718. Files: `app/omega/api.py`, `tests/test_support_form.py`, this file.
+
+**P15 and P16 from the QE scan: the contact form on our own site.** The scanner found 52 conditions
+passing and 2 failing, both on a page of ours: a form that lets an empty or malformed value reach the
+server (P15), and fields with no name a screen reader can read (P16).
+
+1. **The form** (`_SUPPORT_FORM`, now a module constant instead of a local string so it can be
+   tested): `type="text"` and a `name` on every input, a real `<label for>` plus `aria-label` on all
+   three fields, `autocomplete="name"` and `autocomplete="email"`, `minlength="5"` and `required` on
+   the message.
+2. **The check behind it** (`_support_contact_ok`): the form is for convenience and a client can skip
+   any attribute it likes, so the server refuses a malformed contact with
+   «اكتب إيميل صحيح أو رقم موبايل، أو سيب الخانة فاضية.» Empty stays allowed: the field is optional.
+
+`autocomplete="username"` is kept on the login form rather than `email`: for a sign-in field the
+standard token is `username`, and it is what pairs with `current-password` in a password manager.
+
+Verified: default suite 103 passed / 3 failed (the documented lock-test failures), `ci_guard` PASSED,
+`/contact` renders 200 with every field labelled, the ten on the tree 10/10.
+
+---
+
 ## 22 December 2026 - 3.5.718
 
 Base: 3.5.716 + 3.5.717. Files: `app/omega/api.py`, `tests/test_rate_identity.py`,

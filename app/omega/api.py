@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.718"
+VERSION = "3.5.719"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -35022,26 +35022,22 @@ td[dir=ltr]{white-space:nowrap}td.id{font-weight:800;color:var(--brand2);white-s
 _ORDERS_SAMPLE_ROW = r"""<tr><td class="id">O8431</td><td dir="ltr">2026-12-06 10:13</td><td dir="ltr">01098765432</td><td>لوجو</td><td class="what">لوجو لمطعم اسمه النخلة، محتاجه بكره، رقمي 01098765432</td><td>لوجو لمطعم اسمه النخلة، محتاجه بكره، رقمي 01098765432</td><td>اللوجو 300 جنيه.</td><td><span class="st">pending_payment</span></td></tr>"""
 
 
-@app.get("/contact")
-def contact_page(request: Request):
-    """Who we are and how to reach us. Public, no session, no order, no money.
-
-    3.4.323 (Main 14:24): a payment provider's onboarding needs the business address and
-    phone to appear on the merchant's own site, so this page has to exist and be reachable
-    from the home page.
-    """
-    _cp = _CONTACT_PAGE
-    # 3.5.144: a message box on the contact page that lands in the owner's inbox, so a
-    # visitor does not need a mail client to reach us and nothing gets lost in a thread.
-    _form = ("""
+_SUPPORT_FORM = ("""
 <div style="max-width:620px;margin:26px auto;padding:0 16px">
 <h2 style="font-size:18px;margin:0 0 8px">ابعتلنا رسالة</h2>
 <form id="supf" style="display:block">
-<input id="supn" placeholder="اسمك (اختياري)" style="width:100%%;margin:0 0 8px;padding:12px;
+<label for="supn" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">اسمك (اختياري)</label>
+<input id="supn" type="text" name="name" autocomplete="name" aria-label="اسمك (اختياري)"
+ placeholder="اسمك (اختياري)" style="width:100%%;margin:0 0 8px;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0">
-<input id="supc" placeholder="إيميلك أو رقمك (اختياري)" style="width:100%%;margin:0 0 8px;padding:12px;
+<label for="supc" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">إيميلك أو رقمك (اختياري)</label>
+<input id="supc" type="text" name="contact" inputmode="email" autocomplete="email"
+ aria-label="إيميلك أو رقم موبايلك (اختياري)" placeholder="إيميلك أو رقمك (اختياري)"
+ style="width:100%%;margin:0 0 8px;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0">
-<textarea id="supm" required rows="4" placeholder="اكتب رسالتك" style="width:100%%;padding:12px;
+<label for="supm" style="display:block;font-size:13px;color:#9a97ae;margin:0 0 4px">رسالتك</label>
+<textarea id="supm" name="message" required minlength="5" aria-label="رسالتك" rows="4"
+ placeholder="اكتب رسالتك" style="width:100%%;padding:12px;
  border-radius:10px;border:1px solid #2a2340;background:#12101c;color:#e8e6f0"></textarea>
 <button type="submit" style="margin-top:10px;background:#7c5cff;color:#fff;border:0;border-radius:10px;
  padding:12px 22px;font-weight:700">ابعت</button>
@@ -35060,6 +35056,20 @@ document.getElementById('supf').addEventListener('submit',function(e){
    .catch(function(){ o.textContent='حصلت مشكلة، جرّب تاني.'; });
 });
 </script>""")
+
+
+@app.get("/contact")
+def contact_page(request: Request):
+    """Who we are and how to reach us. Public, no session, no order, no money.
+
+    3.4.323 (Main 14:24): a payment provider's onboarding needs the business address and
+    phone to appear on the merchant's own site, so this page has to exist and be reachable
+    from the home page.
+    """
+    _cp = _CONTACT_PAGE
+    # 3.5.144: a message box on the contact page that lands in the owner's inbox, so a
+    # visitor does not need a mail client to reach us and nothing gets lost in a thread.
+    _form = _SUPPORT_FORM
     if "</body>" in _cp:
         _cp = _cp.replace("</body>", _form + _wa_button_html() + "</body>", 1)
     return HTMLResponse(_cp)
@@ -67509,6 +67519,28 @@ async def tool_run(tid: str, request: Request):
 _SUPPORT_MAX = 2000
 
 
+_SUP_BAD_CONTACT = "اكتب إيميل صحيح أو رقم موبايل، أو سيب الخانة فاضية."
+
+
+def _support_contact_ok(contact: str) -> bool:
+    """3.5.719: the form is for convenience; the check is here.
+
+    Main, 22 Dec 09:04 EET: the QE scan found P15/P16 on our own pages - a form that let an empty
+    or malformed value through to the server. A form attribute is a hint a client can skip, so the
+    server refuses too, in a sentence a person can act on. Empty is allowed: the field is optional.
+    """
+    try:
+        c = str(contact or "").strip()
+        if not c:
+            return True
+        if "@" in c:
+            return bool(_re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", c))
+        _digits = _re.sub(r"[\s()+-]", "", c)
+        return bool(_re.match(r"^\+?\d{7,15}$", _digits))
+    except Exception:  # noqa: BLE001 - a check that errors lets the message through
+        return True
+
+
 @app.post("/api/support")
 async def api_support(request: Request):
     try:
@@ -67520,6 +67552,8 @@ async def api_support(request: Request):
     name = str((b or {}).get("name") or "").strip()[:60]
     if len(msg) < 5:
         return JSONResponse({"error": "اكتب رسالتك الأول."}, status_code=422)
+    if not _support_contact_ok(who):
+        return JSONResponse({"error": _SUP_BAD_CONTACT}, status_code=422)
     sess = {}
     try:
         sess = _read_session(request) or {}

@@ -22,8 +22,9 @@ SKIP_DIRS = {"build", "dist", "__pycache__", ".git", "node_modules", "venv", ".v
 
 
 def measure(root: Path):
-    """(duplicate definitions with their lines, urlopen calls, swallowed exceptions)."""
+    """(duplicate definitions, urlopen calls, swallowed exceptions, hand-typed price lists)."""
     dups, urlopen, swallow = [], collections.defaultdict(list), collections.defaultdict(list)
+    price_lists = []
     parse_errors = []
     for p in sorted(root.rglob("*.py")):
         rel = str(p.relative_to(root))
@@ -41,6 +42,25 @@ def measure(root: Path):
         for name, lines in names.items():
             if len(lines) > 1:
                 dups.append((rel, name, lines))
+        # 3.5.739 v2 (Main 22 Dec 14:06): a figure typed in two places disagrees with itself.
+        # _PRICE_FIGS carried 80/150/200/300/120/2000/50/40/700 and not 299 or 999, which are the
+        # prices of pro and business, so the sale path could never release the transfer number.
+        # A price list is derived from the table that prints it; a literal of digit strings under
+        # a PRICE-ish name is the defect itself.
+        for n in tree.body:
+            if not isinstance(n, (ast.Assign, ast.AnnAssign)):
+                continue
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            names = [t2.id for t2 in targets if isinstance(t2, ast.Name)]
+            if not any("PRICE" in nm.upper() for nm in names):
+                continue
+            value = n.value
+            if not isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+                continue
+            items = [e.value for e in value.elts
+                     if isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.isdigit()]
+            if len(items) >= 2:
+                price_lists.append((rel, names[0], n.lineno, len(items)))
         for n in ast.walk(tree):
             if isinstance(n, ast.Call) and (
                     (isinstance(n.func, ast.Attribute) and n.func.attr == "urlopen")
@@ -48,7 +68,7 @@ def measure(root: Path):
                 urlopen[rel].append(n.lineno)
             if isinstance(n, ast.ExceptHandler) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
                 swallow[rel].append(n.lineno)
-    return dups, urlopen, swallow, parse_errors, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+    return dups, urlopen, swallow, price_lists, parse_errors, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                                            if not any(part in SKIP_DIRS or part.endswith(".egg-info")
                                                       for part in p.relative_to(root).parts))
 
@@ -59,7 +79,7 @@ def main() -> int:
         return 2
     root, base_path = Path(sys.argv[1]), Path(sys.argv[2])
     base = json.loads(base_path.read_text(encoding="utf-8"))
-    dups, urlopen, swallow, parse_errors, files = measure(root)
+    dups, urlopen, swallow, price_lists, parse_errors, files = measure(root)
     problems = []
 
     known = {("%s:%s" % (d[0], d[1])) for d in (base.get("duplicates") or [])}
@@ -96,18 +116,24 @@ def main() -> int:
             print("ratchet: %s is down to %d from %d - lower \"totals\":{\"%s\":%d} in ci_baseline.json in this same commit"
                   % (rule, seen, stored, rule, seen))
 
+    for rel, name, lineno, count in sorted(price_lists):
+        problems.append("hand-typed price list %s at %s:%d (%d figures) - derive it from the table "
+                        "that prints the price, so a missing one cannot hide"
+                        % (name, rel, lineno, count))
+
     for rel, lineno, msg in sorted(parse_errors):
         problems.append("cannot parse %s at line %s: %s" % (rel, lineno, msg))
 
-    print("ci guard: %d source files, urlopen %d, swallowed exceptions %d, duplicate definitions %d"
+    print("ci guard: %d source files, urlopen %d, swallowed exceptions %d, duplicate definitions %d, "
+          "hand-typed price lists %d"
           % (len(files), sum(len(v) for v in urlopen.values()),
-             sum(len(v) for v in swallow.values()), len(dups)))
+             sum(len(v) for v in swallow.values()), len(dups), len(price_lists)))
     if problems:
         print("FAILED - %d new problem(s):" % len(problems))
         for p in problems:
             print("  " + p)
         return 1
-    print("PASSED - nothing new on any of the three rules")
+    print("PASSED - nothing new on any of the four rules")
     return 0
 
 

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from . import memory
+from . import gate_hooks, memory
 from .config import get_settings
 from .llm import LLM, get_llm
 from .tools import TOOL_DOCS, ToolContext, call_tool
@@ -218,6 +218,22 @@ def _defang(text) -> str:
 
 def run_agent(user_id: str, message: str, llm: Optional[LLM] = None, task_id: str = "chat",
               extra_context: str = "", save: bool = True) -> str:
+    # 3.5.739 (Main 22 Dec 13:55): the guards that answer on the web door answer here too.
+    # This door had none of them: telegram, whatsapp, /v1/chat and the task runner all reach the
+    # model with a payment question, and the model invents an answer about a bank account the
+    # company does not have. A guard that owns the message ends the turn before the loop starts.
+    # The store keeps {"role": "user"|"assistant", "content": ...}; the guards read the web
+    # door's {"role": "me"|"ai", "text": ...}. Translating here is what lets a guard see that a
+    # price was stated and agreed two messages ago, which is the whole condition for releasing
+    # the transfer number. Without it every payment question on these doors would say the price
+    # was never agreed, even after it was.
+    try:
+        _hist = memory.recent_messages(user_id)   # gate_hooks converts the shape
+    except Exception:  # noqa: BLE001 - no history is a guard that says less, not a failed turn
+        _hist = []
+    _g = gate_hooks.answer_first(message, _hist)
+    if _g:
+        return str(_g[0])
     llm = llm or get_llm()
     settings = get_settings()
     ctx = ToolContext(user_id, task_id)

@@ -11,6 +11,86 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.739
+
+Base: `2b2d7bf` (3.5.736). Files: `app/omega/api.py`, `app/omega/agent.py`, `app/omega/gate_hooks.py`
+(new), `ci_guard.py`, `tests/test_payment_guards.py` (new), `Dockerfile`, this file.
+
+Two doors, one of them without guards. The web chat walks `webchat -> _webchat_route_inner ->
+_webchat_impl -> _webchat_impl_inner` and every guard in the product lives there. Telegram
+(`telegram_webhook.py:66`), WhatsApp (`api.py:294`), `/v1/chat` (`api.py:10423`) and the task runner
+(`tasks.py:42`) all call `run_agent` in `omega/agent.py`, which had none of them. Measured on live
+3.5.736, nine phrasings, five wrong - all on the web door:
+
+| question | time | answer |
+|---|---|---|
+| رقم الحساب كام؟ | 0.45s | «مش لاقي مصدر أكيد للرقم ده» - a number guard answered a money question |
+| رقم الكاش كام؟ | 1.04s | the same refusal |
+| طريقة الدفع إيه؟ | 0.24s | «مش قادر أرد دلوقتي» |
+| أبعت الفلوس فين؟ | 2.44s | «على حسابي البنكي» - an account the company does not have |
+| IBAN إيه؟ | 1.34s | a definition, which is the right answer to that question |
+
+**The empty answer has a name: a guard returned an empty string.** `_payment_gate` was handed an
+answer that was only the number, stripped it (no price agreed), and returned `""` because the
+message did not carry one of the purchase words it looked for («الدفع» was not in a list that had
+«ادفع»). The branch returned that `""` and `_webchat_route_inner` printed its empty-answer
+apology. 0.24 seconds, no model involved, and `pay_trace` shows it: `pay_route_answer <empty>`,
+`impl_returned ""`, `pre_return` the apology.
+
+This is **not** the same defect as the stage-2 dead advice answer (1.7-3.2s, one in three): that one
+spends real time in the pool walk and comes back empty. Two names, two fixes: a guard must never
+answer with nothing; a walk that comes back empty needs a retry on a provider that is not cooling,
+which is the stage-2 mechanism and is not in this build.
+
+What changed:
+
+1. **`_PAY_ROUTE_ASK` covers what a customer types**: رقم الحساب، رقم الكاش، رقم المحفظة، طريقة
+   الدفع، أبعت/أرسل الفلوس فين، فين أحول، أحول إزاي. IBAN is two questions and the pattern says
+   so: «إيه هو الـIBAN» stays a definition, «الـIBAN بتاعكم إيه» is a request for a number.
+2. **A guard never answers with nothing**: the branch falls back to `_PAY_NOT_AGREED_LINE`, which
+   is now one constant instead of two spellings of the same sentence.
+3. **No answer offers a company bank account or wallet** (`_no_company_account`). There is one way
+   money arrives: the transfer number, after an agreed price.
+4. **The other doors get the guards** (`omega/gate_hooks.py`): api.py registers, `run_agent` asks.
+   api.py already imports agent.py, so agent.py cannot import api.py; the seam holds no logic and
+   imports nothing from the package. `_run_agent_safe` asks before the net, because the net looks
+   at the words and rewrote the money line into a number-guard refusal.
+5. **`gate_hooks.as_guard_history` is the one converter** (Main, 22 Dec 14:06). The store keeps
+   `{"role": "user" | "assistant", "content": ...}` and the guards read the web door's
+   `{"role": "me" | "ai", "text": ...}`. Without it a guard can never see that a price was stated
+   and agreed two messages ago, so every payment question on those doors would answer «السعر لسه
+   ما اتفقناش عليه» - always. The guards stay written against one shape; only this seam adapts.
+6. **`_PRICE_FIGS` is derived, not typed** (Main, 22 Dec 14:06). The literal tuple carried
+   `80, 150, 200, 300, 120, 2000, 50, 40, 700` and **not 299 or 999** - the prices of pro and
+   business. The real sale path is «عايز برو» -> «باقة برو 299 جنيه» -> «موافق» -> «رقم التحويل
+   كام؟», and the gate answered the last question with «السعر لسه ما اتفقناش عليه» because it could
+   not see 299 in the reply it had just written. `_price_figs()` reads `TIERS.price_egp` and every
+   «N جنيه» in `SERVICE_CATALOG`; the currency word is the test, so «كل 24 ساعة» is a count and
+   «24 جنيه» is a price. A test fails if a table price is missing.
+7. **`ci_guard` has a fourth rule**: a hand-typed price list under a `PRICE`-ish name fails the
+   build. Proved by reintroducing the old literal: `hand-typed price list _PRICE_FIGS at
+   omega/api.py:50328 (2 figures)`.
+
+8. **A free-plan customer is told there is nothing to pay** (Main, 22 Dec 14:11): the money line
+   named no plan, and a number with no plan beside it is what makes someone transfer money that
+   was never asked for. A conversation that says «الباقة المجانية» gets «الباقة المجانية مفيش
+   عليها دفع، ومفيش حاجة تتحوّل. التحويل بيبدأ من برو 299 جنيه» - and never the number.
+
+**Who can notice.** Telegram answers only ids in `admin_ids`, WhatsApp only numbers in
+`whatsapp_allowed_numbers` (an empty list answers nobody), `/v1/chat` only a valid app API key, and
+the task runner is internal. The change lands on the owner's own doors: no public customer can
+reach any of them today. What changes there is the answer to a payment question (the money line, or
+the transfer number when a price was agreed in that conversation - which those doors never did
+before) and the answer to an author or capital question (a sourced sentence instead of the model's
+recall). Everything else is unchanged: a guard that does not own the message returns None.
+
+Verified: 183 passed / 3 failed (the documented lock failures), `ci_guard` PASSED on four rules, the
+ten 10/10 on the tree and on a fresh clone at `2b2d7bf` with this patch. End to end through
+`/v1/chat` with store-shaped history: a user who agreed to «باقة برو 299 جنيه» and then asks «رقم
+التحويل كام؟» gets «التحويل على 01032861841...», and a fresh user gets the not-agreed line.
+
+---
+
 ## 22 December 2026 - 3.5.735
 
 Base: `5f9d205` (the design-layer restore, version 3.5.734). Files: `tests/test_modules_wired.py`,

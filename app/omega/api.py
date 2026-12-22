@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.736"
+VERSION = "3.5.739"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -15596,12 +15596,24 @@ def _run_agent_safe(*args, **kwargs):
     answer produced here now runs through _answer_net, the same one the task runner and the
     knowledge base use.
     """
-    ans = _run_agent_safe_raw(*args, **kwargs)
     try:
         _msg = (str(args[1]) if len(args) >= 2
                 else str(kwargs.get("message") or kwargs.get("msg") or ""))
     except Exception:  # noqa: BLE001
         _msg = ""
+    # 3.5.739 (Main 22 Dec 13:55): the guards answer first, and their answer is final. They were
+    # reached one layer down, inside run_agent, and the net then rewrote the money line into a
+    # number-guard refusal - «مش لاقي الرقم اللي سألت عنه في المصدر» - because the net looks at
+    # the words and not at who wrote the answer. Asking here is also the faster path: no model.
+    try:
+        _g = _gate_hooks.answer_first(_msg, [])
+        if _g:
+            _pay_trace("run_agent_safe:guard", _msg, _g[0])
+            return str(_g[0])
+    except Exception as _gg:  # noqa: BLE001 - a guard never silences a channel
+        _guard_err("net:run_agent_guard")
+        logging.getLogger("omega.core").debug("door guard skipped %r", _gg)
+    ans = _run_agent_safe_raw(*args, **kwargs)
     try:
         return _answer_net(_msg, ans, [], 0)
     except Exception:  # noqa: BLE001 - a net that errors must not silence a channel
@@ -46060,6 +46072,13 @@ async def _webchat_impl_inner(request: Request):
         # has not been stated yet. Either way no model writes this sentence.
         _hp = [h for h in (body.get("history") or []) if isinstance(h, dict)]
         _payp = _payment_gate("رقم التحويل: " + _TRANSFER_NUM, _hp, msg)
+        if not _payp:
+            # 3.5.739 (Main 22 Dec 13:55): this branch returned "" and the route turned it into
+            # «مش قادر أرد دلوقتي، جرّب تاني بعد لحظة» in 0.24s - no model involved. Measured on
+            # live 3.5.736 with «طريقة الدفع إيه؟»: the gate was handed an answer that was only
+            # the number, stripped it (no price agreed), and the message did not carry one of the
+            # purchase words it looked for. A payment question always has an answer about money.
+            _payp = _PAY_NOT_AGREED_LINE
         if _TRANSFER_NUM in _payp:
             logging.getLogger("omega.core").info("payment gate: transfer number released")
             return {"answer": "حوّل على %s وابعت سكرين شوت التحويل." % _TRANSFER_NUM,
@@ -47113,6 +47132,11 @@ async def _webchat_impl_inner(request: Request):
             _guard_err("_webchat:tidy_fences")
         _stage("payment_gate")
         answer = _payment_gate(answer, _chat_hist, msg)
+        try:
+            answer = _no_company_account(answer, msg)
+        except Exception as _nca:  # noqa: BLE001 - a guard never costs a reply
+            _guard_err("webchat:company_account")
+            logging.getLogger("omega.core").debug("company account guard skipped %r", _nca)
         # 3.5.646 (Main 14:54): a payment-route question is answered about money. The gate
         # above only acts on an answer that already carries the number, so an answer about
         # SWIFT codes sailed through it untouched.
@@ -50268,7 +50292,40 @@ def _payment_ask(msg) -> bool:
     return any(w in low for w in _PAY_ASK_WORDS)
 _AGREE_WORDS = ("موافق", "تمام", "اتفقنا", "ماشي", "أوكي", "اوكي", "ok", "أدفع", "ادفع",
                 "خلاص", "ينفع")
-_PRICE_FIGS = ("80", "150", "200", "300", "120", "2000", "50", "40", "700")
+def _price_figs():
+    """Every figure the product prints as a price, read from the tables that print it.
+
+    3.5.739 v2 (Main 22 Dec 14:06): the list was typed by hand - ("80", "150", "200", "300",
+    "120", "2000", "50", "40", "700") - and it did not carry 299 or 999, which are the prices of
+    pro and business. The real sale path is «عايز برو» -> «باقة برو 299 جنيه» -> «موافق» ->
+    «رقم التحويل كام؟», and the gate answered the last question with «السعر لسه ما اتفقناش عليه»
+    because it could not see 299 in the reply it had just written. A figure typed in two places
+    disagrees with itself; this one is derived, and a test fails if a table price is missing.
+    """
+    out = set()
+    for tier in TIERS:
+        try:
+            price = int(tier.get("price_egp") or 0)
+        except Exception:  # noqa: BLE001 - a tier without a readable price adds nothing
+            price = 0
+        if price > 0:
+            out.add(str(price))
+    for row in SERVICE_CATALOG:
+        for key in ("price_text", "line"):
+            text = str(row.get(key) or "")
+            # the currency word is the whole test: «كل 24 ساعة» is a count, «24 جنيه» is a price
+            for raw in _re.findall(
+                    r"(?<![\d,])(\d{1,3}(?:,\d{3})+|\d{1,5})(?![\d])\s*(?:جنيه|ج\.م|EGP)",
+                    text):
+                flat = raw.replace(",", "")
+                if int(flat) < 10:      # a count, not a price
+                    continue
+                out.add(flat)
+                out.add(raw)             # the answer may print it with the comma
+    return tuple(sorted(out, key=lambda s: (len(s), s)))
+
+
+_PRICE_FIGS = _price_figs()
 
 
 # 3.5.646 (Main 14:54): the sentence the owner approved, word for word. It carries the three
@@ -50276,6 +50333,44 @@ _PRICE_FIGS = ("80", "150", "200", "300", "120", "2000", "50", "40", "700")
 # after the owner confirms the transfer - never on the customer's word.
 _PAY_READY_LINE = ("التحويل على 01032861841 — فودافون كاش أو إنستاباي. ابعت صورة التحويل هنا، "
                    "والاشتراك بيتفعّل بعد التأكد إنه وصل.")
+# 3.5.739: the sentence a payment question gets before a price was stated and agreed. It lived in
+# two places as two spellings of the same line; now it is one constant, and every path that has
+# nothing to say about money says this instead of nothing.
+_PAY_NOT_AGREED_LINE = ("السعر لسه ما اتفقناش عليه. قولي محتاج إيه بالظبط وأنا أقولك السعر، "
+                        "وبعد ما توافق عليه أديك رقم التحويل.")
+
+# 3.5.739 v3 (Main 22 Dec 14:11): a customer on the free plan asking where to send money was
+# getting a transfer number while owing nothing. A number with no plan beside it is what makes
+# someone transfer money that was never asked for, so the plan is named in the answer.
+_FREE_PLAN_WORDS = ("مجاني", "مجانا", "مجانًا", "مجانية", "الباقة المجانية", "باقة مجانية",
+                    "free plan")
+_PAY_FREE_LINE = ("الباقة المجانية مفيش عليها دفع، ومفيش حاجة تتحوّل. التحويل بيبدأ من برو 299 جنيه.")
+
+# 3.5.739 (Main 22 Dec 13:55): «أبعت الفلوس فين؟» was answered «ابعتهالي على حسابي البنكي أو
+# محفظتك الإلكترونية» - a sentence that invents a bank account the company does not have. There
+# is one way money arrives: the transfer number, released after a price is agreed. Any sentence
+# that offers a company bank account, IBAN or wallet is that invention, whatever the model meant.
+_COMPANY_ACCOUNT = _re.compile(
+    r"(?:حساب(?:ي|نا|نا\s*ال)?\s*(?:ال)?بنك|(?:ال)?حساب\s*البنكي\s*(?:بتاعنا|الخاص\s*بينا)"
+    r"|محفظ(?:تي|تنا|ة\s*الشركة|ه\s*الشركة)"
+    r"|(?:iban|آيبان|ايبان)\s*(?:بتاعنا|الخاص\s*بينا))", _re.I)
+
+
+def _no_company_account(ans, msg="") -> str:
+    """An answer that offers a company account or wallet becomes the money answer.
+
+    A payment question gets the line about the price; any other question loses the sentence that
+    carried the invention and keeps the rest, because the rest was about something else.
+    """
+    t = str(ans or "")
+    if not _COMPANY_ACCOUNT.search(t):
+        return t
+    logging.getLogger("omega.core").info("company account claim removed")
+    if _payment_ask(msg) or _PAY_ROUTE_ASK.search(str(msg or "")):
+        return _PAY_NOT_AGREED_LINE
+    keep = [s for s in _re.split(r"(?<=[.!?؟\n])\s+", t) if not _COMPANY_ACCOUNT.search(s)]
+    out = " ".join(s.strip() for s in keep if s.strip()).strip()
+    return out or _PAY_NOT_AGREED_LINE
 
 # 3.5.646: a question that asks for the payment ROUTE, not a question about international
 # transfers. «رقم التحويل كام؟» was answered with an explanation of SWIFT codes - a correct
@@ -50290,7 +50385,20 @@ _PAY_ROUTE_ASK = _re.compile(
     # Not «إزاي أحوّل»: that is a file conversion («حوّل الصورة لـPDF») as often as it is a
     # transfer, and the money answer to a conversion question is worse than the miss. A real
     # transfer question says «أحوّل على فين», which the line above already catches.
-    r"|فودافون\s*كاش|إنستاباي|انستاباي)")
+    r"|فودافون\s*كاش|إنستاباي|انستاباي"
+    # 3.5.739 (Main 22 Dec 13:55): measured on live 3.5.736, these seven phrasings were answered
+    # by a number guard («مش لاقي مصدر أكيد للرقم ده»), by a model sentence about a bank account
+    # the company does not have, or by an empty answer. They are what a customer types.
+    r"|رقم\s*(?:ال)?(?:حساب|كاش|محفظة|محفظه|موبايل|فودافون)"
+    r"|(?:طريقة|طريقه|وسيلة|وسيله)\s*(?:ال)?دفع"
+    r"|(?:أبعت|ابعت|أرسل|ارسل|أحوّل|احول|أحول)\s*(?:ال)?(?:فلوس|مبلغ|المبلغ|مليم|جنيه)"
+    r"|(?:الفلوس|المبلغ)\s*(?:على|علي|فين|فى\s*فين|في\s*فين)"
+    r"|فين\s*(?:أحوّل|احول|أحول|أبعت|ابعت|أدفع|ادفع)"
+    r"|أحوّل\s*إزاي|احول\s*ازاي|أحول\s*ازاي|أحوّل\s*ازاي|أحول\s*إزاي|احول\s*إزاي"
+    # IBAN is two questions. «إيه هو الـIBAN؟» asks what it is and a definition is the right
+    # answer; «الـIBAN بتاعكم إيه» asks for a number, and that is a payment-route question.
+    r"|(?:رقم\s*)?(?:ال)?(?i:iban|آيبان|ايبان)\s*(?:كام|بتاع|الخاص|عندكم|عندك)"
+    r"|(?i:iban|آيبان|ايبان)\s*(?:بتاعكم|بتاعك|الخاص\s*بيكم))")
 
 
 def _pay_route_answer(msg, history) -> str:
@@ -50315,8 +50423,10 @@ def _pay_route_answer(msg, history) -> str:
                 if str(h.get("role")) != "ai":
                     if any(w in str(h.get("text") or "").lower() for w in _AGREE_WORDS):
                         return _PAY_READY_LINE
-        return ("السعر لسه ما اتفقناش عليه. قولي محتاج إيه بالظبط وأنا أقولك السعر، "
-                "وبعد ما توافق عليه أديك رقم التحويل.")
+        _said = (m + " " + " ".join(str(h.get("text") or "") for h in hist)).lower()
+        if any(w in _said for w in _FREE_PLAN_WORDS):
+            return _PAY_FREE_LINE
+        return _PAY_NOT_AGREED_LINE
     except Exception:  # noqa: BLE001 - a money answer never breaks a turn
         return ""
 
@@ -50449,6 +50559,41 @@ def _year_type_guard(msg, ans, sources=None):
         return ans
 
 
+def _door_guard(message, history):
+    """The one guard the other doors ask for (3.5.739). Same answers the web door gives.
+
+    Telegram, whatsapp, /v1/chat and the task runner reach omega.agent.run_agent, which has none
+    of this module's guards. Registering them here keeps one definition of the money answer and
+    one definition of the fact answer, on every door.
+    """
+    try:
+        _pay = _pay_route_answer(message, history)
+        if _pay:
+            _pay_trace("door_guard:pay", message, _pay)
+            return _pay, []
+    except Exception as _g1:  # noqa: BLE001
+        _guard_err("door_guard:pay")
+        logging.getLogger("omega.core").debug("door pay guard skipped %r", _g1)
+    try:
+        _fw = _fact_wanted(message)
+        if _fw:
+            _fa = _fact_lookup(_fw["ent"], _fw["kind"], _fw["q"])
+            if _fa:
+                _pay_trace("door_guard:fact", message, _fa[0])
+                return _fa[0], list(_fa[1] or [])
+    except Exception as _g2:  # noqa: BLE001
+        _guard_err("door_guard:fact")
+        logging.getLogger("omega.core").debug("door fact guard skipped %r", _g2)
+    return None
+
+
+try:
+    from . import gate_hooks as _gate_hooks
+    _gate_hooks.register(_door_guard)
+except Exception as _gr:  # noqa: BLE001 - a door without guards is the door as it was
+    logging.getLogger("omega.core").warning("door guards not registered: %r", _gr)
+
+
 def _payment_gate(ans, history, current="") -> str:
     """The transfer number only after a price for this job was stated here and agreed to.
 
@@ -50483,14 +50628,15 @@ def _payment_gate(ans, history, current="") -> str:
     # stands; if the number was all of it, the reply is a failed answer, not a sales pitch.
     _stripped = _re.sub(r"\s*رقم التحويل[:\s]*%s" % _re.escape(_TRANSFER_NUM), " ", a).strip()
     _stripped = _re.sub(r"\s{2,}", " ", _stripped)
-    if not any(w in _cur for w in ("أدفع", "ادفع", "تحويل", "أحول", "احول", "فيزا", "فودافون",
-                                   "محفظة", "محفظه", "كاش", "فلوس", "سعر", "بكام", "تكلفة",
-                                   "أطلب", "اطلب", "عايز", "محتاج", "أشتري", "اشتري")):
+    if not any(w in _cur for w in ("أدفع", "ادفع", "دفع", "الدفع", "تحويل", "أحول", "احول",
+                                   "فيزا", "فودافون", "محفظة", "محفظه", "كاش", "فلوس", "سعر",
+                                   "بكام", "تكلفة", "أطلب", "اطلب", "عايز", "محتاج", "أشتري",
+                                   "اشتري", "حساب", "iban", "آيبان", "ايبان", "أبعت", "ابعت",
+                                   "أرسل", "ارسل", "طريقة", "طريقه")):
         if _stripped and not _price_sentence(_stripped):
             return _stripped
         return ""
-    return ("السعر لسه ما اتقالش في الكلام ده. قولي محتاج إيه بالظبط وأنا أقولك سعره، "
-            "وبعد ما توافق عليه أديك رقم التحويل.")
+    return _PAY_NOT_AGREED_LINE
 
 
 _SCAN_REFUSAL = ("فحص أمان الموقع جوه خطة أعمال: فحص سلبي بيقرا اللي الموقع بيعلنه بنفسه — "

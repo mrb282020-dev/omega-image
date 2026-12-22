@@ -39,7 +39,7 @@ html[data-theme="light"]{
 
 /* ============================================================ base */
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;overflow-x:clip}
 body{
   margin:0;color:var(--omx-ink);font-family:var(--omx-font);
   font-size:15px;line-height:1.75;-webkit-font-smoothing:antialiased;
@@ -353,6 +353,12 @@ textarea.omx-inp{resize:vertical;line-height:1.7}
   background:linear-gradient(180deg,rgba(28,19,48,.94),rgba(15,10,28,.96));
   border:1px solid var(--omx-line-2)}
 html[data-theme="light"] .omx-prod .omx-card{background:#fff}
+.omx-theme{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;margin-inline-start:6px;border-radius:50%;border:1px solid var(--omx-line);background:var(--omx-panel-2);color:var(--omx-ink);cursor:pointer;flex:0 0 auto;-webkit-tap-highlight-color:transparent}
+.omx-theme:active{transform:scale(.96)}
+.omx-theme .omx-i-moon{display:none}
+.omx-theme .omx-i-sun{display:inline-flex}
+html[data-theme="light"] .omx-theme .omx-i-sun{display:none}
+html[data-theme="light"] .omx-theme .omx-i-moon{display:inline-flex}
 .omx-prod .omx-price{margin:0;font-size:30px;font-weight:800;letter-spacing:-.02em}
 .omx-prod .omx-price small{font-size:12.5px;font-weight:600;color:var(--omx-mut);margin-inline-start:5px}
 .omx-prod .omx-pnote{margin:6px 0 10px;font-size:12px;color:var(--omx-mut);line-height:1.6}
@@ -403,6 +409,8 @@ _ICON = {
     "shield": '<path d="M12 3.2 5 6v6c0 4.3 3 7.6 7 8.8 4-1.2 7-4.5 7-8.8V6z"/>',
     "clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.6V12l3.4 2"/>',
     "arrow": '<path d="M15 6.5 9.5 12l5.5 5.5"/>',
+    "moon": '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/>',
 }
 
 CATS = {
@@ -438,6 +446,15 @@ def mark(cls="omx-mark"):
     return '<span class="%s"><span>Ω</span></span>' % cls
 
 
+def _theme_btn():
+    """The one theme switch: an icon in the bar, on every page, same storage key as the
+    drawer. aria-label says what the tap will do, not what the page is now."""
+    return ('<button type="button" class="omx-theme" id="omxTheme" onclick="omxTheme()"'
+            ' aria-label="التبديل للوضع الفاتح" title="الوضع">'
+            '<span class="omx-i-moon">' + icon("moon", 17) + '</span>'
+            '<span class="omx-i-sun">' + icon("sun", 17) + '</span></button>')
+
+
 def topbar(active="", auth=""):
     links = "".join(
         '<a href="%s"%s>%s</a>' % (href, ' aria-current="page"' if href == active else "", esc(label))
@@ -450,7 +467,7 @@ def topbar(active="", auth=""):
             '<span class="omx-sp"></span>'
             '<div class="omx-auth">' + (auth or
                 '<a class="omx-btn sm ghost" href="/">' + icon("chat", 14) + ' المحادثة</a>')
-            + '</div></header>')
+            + '</div>' + _theme_btn() + '</header>')
 
 
 def tabbar(active=""):
@@ -470,6 +487,18 @@ def footer():
             '<a href="https://t.me/gscbnebot" target="_blank" rel="noopener">تليجرام</a></div>'
             '<p class="omx-cp">© 2026 OMEGA AI — عمر عبده عوض</p></footer>')
 
+_THEME_BTN_JS = ("function omxThemeLabel(){var b=document.getElementById('omxTheme');"
+                "if(!b)return;var l=document.documentElement.getAttribute('data-theme')==='light';"
+                "b.setAttribute('aria-label',l?'التبديل للوضع الغامق':'التبديل للوضع الفاتح');}"
+                "function omxTheme(){var d=document.documentElement;"
+                "var n=d.getAttribute('data-theme')==='light'?'dark':'light';"
+                "d.setAttribute('data-theme',n);"
+                "try{localStorage.setItem('omega_theme',n)}catch(e){}"
+                "var m=document.querySelector('meta[name=theme-color]');"
+                "if(m)m.setAttribute('content',n==='light'?'#f6f4ff':'#07040f');"
+                "omxThemeLabel();}"
+                "document.addEventListener('DOMContentLoaded',omxThemeLabel);omxThemeLabel();")
+
 _THEME_JS = ("(function(){try{var t=localStorage.getItem('omega_theme');"
              "if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}"
              "catch(e){}})();")
@@ -488,7 +517,7 @@ def _head(title, desc="", index=False, extra=""):
             '<link rel="preconnect" href="https://fonts.googleapis.com">'
             '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
             '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap">'
-            '<script>' + _THEME_JS + '</script>'
+            '<script>' + _THEME_JS + _THEME_BTN_JS + '</script>'
             '<style id="omx-css">' + OMX_CSS + '</style>' + extra + '</head>')
 
 
@@ -1018,6 +1047,11 @@ def active_for(path):
     return "/" if p in ("/", "/login", "/signup", "/welcome") else ""
 
 
+_BODY_OPEN = _re.compile(r"(<body[^>]*>)", _re.I)
+_HTML_OPEN = _re.compile(r"<html([^>]*)>", _re.I)
+_HEAD_OPEN = _re.compile(r"(<head[^>]*>)", _re.I)
+
+
 def inject_page(html, path="/", auth=""):
     """One pass over any public page: shared bar, shared tokens, footer and phone tabs.
 
@@ -1028,22 +1062,39 @@ def inject_page(html, path="/", auth=""):
         return html
     active = active_for(path)
     gate = ('class="stage"' in html or "class='stage'" in html)
+    had_footer = "<footer" in html
     h = html
     if "<body>" in h:
         h = h.replace("<body>", '<body class="%s">' % ("omx-gate-body" if gate else "omx-pub"), 1)
+    barred = False
     if "<!--omx-->" in h:
         h = h.replace("<!--omx-->", topbar(active, auth), 1)
+        barred = True
     elif _PBAR.search(h):
         h = _PBAR.sub(lambda m: topbar(active, auth), h, count=1)
+        barred = True
     elif _BTOP.search(h):
         h = _BTOP.sub(lambda m: topbar(active, auth), h, count=1)
+        barred = True
     elif gate:
         h = h.replace('<main class="stage">', topbar(active, auth) + '<main class="stage">', 1)
         h = h.replace("<main class='stage'>", topbar(active, auth) + "<main class='stage'>", 1)
+        barred = True
+    if not barred:
+        # a page with no bar of its own still gets the shared one, right after <body>
+        h = _BODY_OPEN.sub(lambda m: m.group(1) + topbar(active, auth), h, count=1)
+    if "data-theme=" not in h[:400]:
+        # the page brought its own <html>; the theme is the layer's, not the page's
+        h = _HTML_OPEN.sub(lambda m: '<html' + m.group(1) + ' data-theme="dark">', h, count=1)
+    if 'id="omx-theme"' not in h:
+        h = _HEAD_OPEN.sub(lambda m: (m.group(1) + '<meta name="theme-color" content="#07040f">'
+                                      + '<script id="omx-theme">' + _THEME_JS + _THEME_BTN_JS
+                                      + '</script>'), h, count=1)
     css = OMX_CSS + (OMX_GATE_CSS if gate else OMX_LEGACY_CSS)
     h = h.replace("</head>", '<style id="omx-css">' + css + '</style></head>', 1)
     # 3.5.735: a page that already prints its own footer keeps it. /plans carried one and the
     # layer appended a second, so the live page ended with the same footer twice.
-    if not gate and "</body>" in h and "<footer" not in h:
-        h = h.replace("</body>", footer() + tabbar(active) + "</body>", 1)
+    if not gate and "</body>" in h:
+        tail = tabbar(active) if had_footer else footer() + tabbar(active)
+        h = h.replace("</body>", tail + "</body>", 1)
     return h

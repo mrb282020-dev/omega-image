@@ -66,3 +66,24 @@ def test_a_third_open_part_is_said_plainly(monkeypatch):
     body = got[0]
     assert "مش هينفذ دلوقتي" in body or "محتاج وقت أطول" in body
     assert "٢ من ٣" in body
+
+
+def test_an_open_part_that_returns_nothing_says_so_instead_of_unknown(monkeypatch):
+    # 3.5.733: the question may well have an answer - we just did not get to it
+    monkeypatch.setattr(api, "_pool_answer", lambda *a, **k: "")
+    got = api._multi_engine("اكتب فقرة عن القاهرة؟ واكتب فقرة عن أسوان؟")
+    assert got is not None
+    assert "محتاج وقت أطول" in got[0]
+    assert "ماعرفتهوش" not in got[0].split("جاوبت على")[0]
+
+
+def test_each_open_part_gets_its_own_timeout(monkeypatch):
+    seen = []
+
+    def _fake(system, prompt, timeout=14.0, max_tokens=420, **k):
+        seen.append(timeout)
+        return "فقرة قصيرة عن القاهرة تكفي للاختبار ده، وفيها كلام كتير عن البلد."
+
+    monkeypatch.setattr(api, "_pool_answer", _fake)
+    api._multi_engine("اكتب فقرة عن القاهرة؟ واكتب فقرة عن أسوان؟")
+    assert len(seen) == 2 and all(t == 6.0 for t in seen), seen

@@ -11,6 +11,30 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.733
+
+Base: 3.5.732. Files: `app/omega/api.py`, `tests/test_split_signal.py`, this file.
+
+**The budget belongs to the part, not to the message.** Live 3.5.732, 10:16 EET: three open parts
+came back «0 من 3» in 10.2s. The six seconds were spent on the message, so the first part ate the
+budget, the second was cut, and the first was reported «ماعرفتهوش» for the same reason - worse than
+letting it take its time.
+
+1. **Six seconds per open part** (`_PART_BUDGET`), **twelve for the whole message**
+   (`_MSG_BUDGET`).
+2. **The first two open parts always run.** A third is told plainly it is not happening now.
+3. **An open part never reads as unanswerable.** When the budget is out, or the model returns
+   nothing, the line is «الجزء ده محتاج وقت أطول من اللي عندي دلوقتي» - the question may well have an
+   answer, we just did not get to it.
+
+Measured on the tree: three open parts -> two paragraphs and one honest line, **2 of 3**, in under a
+second with a stub and bounded by the two budgets with a real model.
+
+Verified: default suite 147 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10.
+
+---
+
 ## 22 December 2026 - 3.5.732
 
 Base: 3.5.731. Files: `app/omega/api.py`, `tests/test_split_signal.py`, this file.

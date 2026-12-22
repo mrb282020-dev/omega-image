@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.732"
+VERSION = "3.5.733"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41874,10 +41874,13 @@ def _multi_engine(msg):
         lines, srcs, missed = [], [], 0
         _open_calls = [0]
         _t0 = _time.time()
-        # 3.5.732 (Main 10:06): a message that takes ten seconds and comes back empty is worse than
-        # a fast refusal - the person thinks the site is down. The engine now spends at most six
-        # seconds on model parts, and anything after that is said plainly instead of attempted.
-        _BUDGET = 6.0
+        # 3.5.733 (Main 10:16): the budget belongs to the part, not to the message. On 3.5.732 the
+        # six seconds were spent on the message, so the first part ate the budget and the second
+        # was cut - and the first was reported «ماعرفتهوش» for the same reason. Each part gets its
+        # own six seconds, the message has twelve, and a part that runs out of budget says so
+        # instead of reading as an unanswerable question.
+        _PART_BUDGET = 6.0
+        _MSG_BUDGET = 12.0
         for i, seg in enumerate(parts, 1):
             got = None
             try:
@@ -41923,23 +41926,32 @@ def _multi_engine(msg):
                 # 3.5.730 (Main 09:58): a part that is not a fact ask belongs to the model. Two
                 # open parts at most, so one message cannot become an unbounded number of calls.
                 try:
-                    _late = (_time.time() - _t0) > _BUDGET
-                    if _open_part(seg) and _open_calls[0] >= 2:
-                        lines.append("%s) الجزء ده مش هينفذ دلوقتي - ابعتلي كل واحد لوحده وأنا أجاوب."
-                                     % _cap_num(i))
-                        missed += 1
-                        continue
-                    if _open_part(seg) and _late:
-                        lines.append("%s) الجزء ده محتاج وقت أطول من اللي عندي دلوقتي - ابعتلي "
-                                     "كل واحد لوحده وأنا أجاوب." % _cap_num(i))
-                        missed += 1
-                        continue
-                    if _open_part(seg) and _open_calls[0] < 2:
+                    if _open_part(seg):
+                        _spent = _time.time() - _t0
+                        _left = _MSG_BUDGET - _spent
+                        if _open_calls[0] >= 2:
+                            lines.append("%s) الجزء ده مش هينفذ دلوقتي - ابعتلي كل واحد لوحده "
+                                         "وأنا أجاوب." % _cap_num(i))
+                            missed += 1
+                            continue
+                        if _left <= 1.0:
+                            # out of message budget: say it plainly, never «ماعرفتهوش» - the
+                            # question may well have an answer, we just did not get to it
+                            lines.append("%s) الجزء ده محتاج وقت أطول من اللي عندي دلوقتي - ابعتلي "
+                                         "كل واحد لوحده وأنا أجاوب." % _cap_num(i))
+                            missed += 1
+                            continue
                         _open_calls[0] += 1
-                        _gen = str(_pool_answer(WEB_SYSTEM, str(seg)[:600], timeout=14.0,
+                        _gen = str(_pool_answer(WEB_SYSTEM, str(seg)[:600],
+                                                timeout=min(_PART_BUDGET, max(1.0, _left)),
                                                 max_tokens=420) or "").strip()
                         if _gen and not _is_failure_text(_gen) and len(_gen) >= 40:
                             got = (_gen, [])
+                        else:
+                            lines.append("%s) الجزء ده محتاج وقت أطول من اللي عندي دلوقتي - "
+                                         "ابعتلي كل واحد لوحده وأنا أجاوب." % _cap_num(i))
+                            missed += 1
+                            continue
                 except Exception as _oe:  # noqa: BLE001 - one ask never costs the others
                     _log.info("multi ask open failed %r", _oe)
             if _ask_verified(seg, got):

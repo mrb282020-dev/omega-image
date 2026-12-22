@@ -66,3 +66,10 @@ def test_two_visitors_do_not_share_context(base):
     one.ask("اسمي عمر ومحتاج أعرف عاصمة كندا؟")
     a, s = two.ask("اسمي إيه؟")
     assert "عمر" not in a, a[:200]
+
+def test_a_partial_answer_says_how_much_it_covered(client):
+    """Main, 22 Dec 09:08 EET: never let a partial answer pass as a full one."""
+    q = ("عايز خمس حاجات: سعر الدولار النهاردة، عاصمة كندا، مين مؤلف كتاب الأيام، "
+         "سعر الذهب عيار 21 النهاردة، ومتى اتبنى برج القاهرة؟")
+    a, s = client.ask(q)
+    assert "جاوبت على" in a and "ماعرفتهوش" in a, a[:300]

@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.719"
+VERSION = "3.5.720"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41626,6 +41626,62 @@ def _compare_opinion(msg, ans, sources):
         return ans
 
 
+_ASK_SPLIT = _re.compile(r"[؟?]+|\n+|\s*[،,]\s*|\s+و\s*")
+_ASK_MARK = _re.compile(r"(?:^|\s)(?:\d{1,2}\s*[).\-]|[١-٩]\s*[).\-]|[١-٩]\s+)")
+
+
+def _asks_in(msg):
+    """The separate asks in one message, as short keyword lists (3.5.720).
+
+    Main, 22 Dec 09:08 EET: «المشكلة إنه رد رد واحد واثق ومقالش إنه سمع حاجة واحدة بس… ده كذب
+    بالسكوت.» Live 3.5.719, 09:07 EET: a message with five asks came back «مش لاقي مصدر أكيد
+    للرقم ده» - one refusal, no mention that four asks were dropped.
+    """
+    try:
+        t = str(msg or "")
+        _parts = [p.strip() for p in _ASK_SPLIT.split(t) if str(p or "").strip()]
+        asks = []
+        for p in _parts:
+            p = _ASK_MARK.sub(" ", p).strip()
+            words = [w for w in _re.split(r"\s+", p)
+                     if len(w) >= 3 and w not in ("عايز", "محتاج", "قولي", "قول", "ممكن",
+                                                  "لو", "سمحت", "النهاردة", "النهارده",
+                                                  "حاجات", "حاجة", "أسئلة", "اسئلة")]
+            if len(words) >= 2:
+                asks.append(words[:3])
+        return asks
+    except Exception:  # noqa: BLE001 - a parser never costs a reply
+        return []
+
+
+def _multi_ask_line(msg, ans):
+    """The sentence that stops a partial answer from passing as a full one (3.5.720).
+
+    A message with several asks that comes back with one answer has to say how much it covered.
+    Silence reads as coverage, and a person who is told «ملقتش مصدر» believes the question was
+    handled.
+    """
+    try:
+        asks = _asks_in(msg)
+        if len(asks) < 2:
+            return ans
+        a = str(ans or "")
+        if not a.strip():
+            return ans
+        covered = 0
+        for words in asks:
+            if any(w in a for w in words):
+                covered += 1
+        if covered >= len(asks) - 1:
+            return ans
+        if "من " + _cap_num(len(asks)) in a or "من " + str(len(asks)) in a:
+            return ans
+        return (a.rstrip() + " جاوبت على %s من %s بس - الباقي ماعرفتهوش، "
+                "اسألني عنهم واحد واحد وأنا أجاوب." % (_cap_num(covered), _cap_num(len(asks))))
+    except Exception:  # noqa: BLE001 - a disclosure never costs a reply
+        return ans
+
+
 def _stale_year_answer(msg, ans, cur_year=None) -> bool:
     """3.5.715: a price question answered with a year that is not this one.
 
@@ -42876,6 +42932,14 @@ async def _webchat_route_inner(request: Request):
             except Exception as _sye:  # noqa: BLE001 - a guard never fails a reply
                 _guard_err("webchat:stale_year")
                 logging.getLogger("omega.webchat").info("stale year check failed %r", _sye)
+            # 3.5.720: a message with several asks says how many it covered, always.
+            try:
+                _ma = _multi_ask_line(_own_msg, resp.get("answer"))
+                if _ma != resp.get("answer"):
+                    resp["answer"] = _ma
+                    _note_replace(resp, "multi_ask")
+            except Exception as _mae:  # noqa: BLE001 - a disclosure never fails a reply
+                logging.getLogger("omega.webchat").info("multi ask line failed %r", _mae)
             # 3.5.715: an opinion ask is said as an opinion, and its figures are sourced or gone.
             try:
                 _co = _compare_opinion(_own_msg, resp.get("answer"), resp.get("sources"))

@@ -11,6 +11,34 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.720
+
+Base: 3.5.719. Files: `app/omega/api.py`, `tests/test_multi_ask.py`,
+`tests/live/test_live_smoke.py`, this file.
+
+**A partial answer says how much it covered.** The live suite's first full run (22 Dec 09:06 EET,
+14 passed / 1 failed in 68s) found that a message with five asks came back with one refusal and no
+mention that four asks were dropped. Main: «ده كذب بالسكوت» - silence reads as coverage.
+
+1. **`_asks_in`** splits a message into its separate asks: question marks, newlines, list commas,
+   and enumerations (`1)` `١-`), keeping two or three content words per ask.
+2. **`_multi_ask_line`** counts how many of those asks the answer actually mentions. When it covers
+   fewer than all but one, the answer ends with «جاوبت على X من N بس - الباقي ماعرفتهوش، اسألني
+   عنهم واحد واحد وأنا أجاوب.» A single ask, or an answer that covers them, is left alone.
+3. **The live suite** keeps the coverage gate at 4 of 5 (the engine that will earn it comes after
+   `read:1116`) and adds a separate gate that the disclosure is always there.
+
+Verified on the tree: the five-ask message now reads «مش لاقي مصدر موثوق للإجابة دي. جاوبت على ٠ من
+٥ بس…», and «عاصمة كندا؟» is untouched. Default suite 109 passed / 3 failed (the documented lock
+failures), `ci_guard` PASSED, the ten 10/10.
+
+**Not this build:** `read:1116`. Measured on 3.5.718 at 09:08 EET, three turns: 0.85s, 6.19s, 0.99s
+with `conn_on_loop: 0` and `loop_lag.worst 0.402` throughout - the 5.5s park seen on 3.5.712 did not
+reproduce on the current instance. The work is written up in `NOTES-read1116.md`: fix the caller the
+`/health` stack names, one at a time, gated on `loop_lag.worst` under 0.5s during a turn.
+
+---
+
 ## 22 December 2026 - 3.5.719
 
 Base: 3.5.718. Files: `app/omega/api.py`, `tests/test_support_form.py`, this file.

@@ -92,3 +92,12 @@ def test_an_open_request_is_not_split(client):
 def test_two_asks_are_both_answered(client):
     a, s = client.ask("سعر الدولار؟ وعاصمة كندا؟")
     assert "الدولار" in a and "أوتاوا" in a, a[:250]
+
+def test_an_open_part_inside_a_multi_ask_goes_to_the_model(client):
+    """Live 3.5.729, 09:58 EET: the paragraph came back «ماعرفتهوش» while the same paragraph
+    asked alone came back whole."""
+    a, s = client.ask("اكتب لي فقرة عن القاهرة؟ وإيه عاصمة كندا؟")
+    assert "أوتاوا" in a, a[:300]
+    first = a.split("\n")[0] if "\n" in a else a
+    assert "ماعرفتهوش" not in first.split("٢)")[0], a[:300]
+    assert len(first) > 60, a[:300]

@@ -11,6 +11,29 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.730
+
+Base: 3.5.729. Files: `app/omega/api.py`, `tests/test_split_signal.py`,
+`tests/live/test_live_smoke.py`, this file.
+
+**A part that asks for words goes to the model.** Live 3.5.729, 09:58 EET: «اكتب لي فقرة عن القاهرة؟
+وإيه عاصمة كندا؟» answered the capital and said «ماعرفتهوش» to the paragraph, while the same
+paragraph asked alone came back whole. The engine treated every part as a fact ask.
+
+1. **`_open_part`** recognises a part that asks for writing, an opinion or an explanation - by cue,
+   and never when the part is a fact or price ask.
+2. **An open part calls the model** (`_pool_answer` with `WEB_SYSTEM`) inside the engine, which
+   already runs on a worker thread. **Two open parts at most per message**, so one message cannot
+   become an unbounded number of model calls.
+3. **It counts only when it returns real content**: at least 40 characters, not a failure line, so
+   the tally still cannot flatter the product.
+
+Verified on the tree: «اكتب لي فقرة عن القاهرة؟ وإيه عاصمة كندا؟» splits into two parts, the first
+open and the second a fact ask; default suite 142 passed / 3 failed (the documented lock failures),
+`ci_guard` PASSED, the ten 10/10. A live gate covers the paragraph inside a multi-ask message.
+
+---
+
 ## 22 December 2026 - 3.5.729
 
 Base: 3.5.727. Files: `app/omega/api.py`, `tests/test_split_signal.py`,

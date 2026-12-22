@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.729"
+VERSION = "3.5.730"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -41813,6 +41813,30 @@ def _split_signal(msg) -> bool:
         return False
 
 
+_OPEN_CUES = _re.compile(
+    r"(?:اكتب|احكي|اشرح|فسّر|فسر|لخص|لخّص|قولي رأيك|رأيك|اكتب لي|write|explain|summar)"
+    r"|(?:^|\s)(?:فقرة|مقال|رسالة|قصة)(?:\s|$)", _re.I)
+
+
+def _open_part(seg) -> bool:
+    """A part that asks for words, not for a fact (3.5.730).
+
+    «اكتب لي فقرة عن القاهرة» is not a fact question, so the fact and price paths cannot answer it
+    and reporting it as unknown is wrong: the model writes paragraphs, and the same paragraph asked
+    alone comes back whole (live 3.5.729, 09:58 EET). A fact ask with a cue - capital, author,
+    price - is never open.
+    """
+    try:
+        t = str(seg or "")
+        if not t.strip():
+            return False
+        if _fact_wanted(t) or _price_word(t):
+            return False
+        return bool(_OPEN_CUES.search(t))
+    except Exception:  # noqa: BLE001 - a predicate never costs a reply
+        return False
+
+
 def _ask_verified(seg, got) -> bool:
     """An answer counts only when it is backed: a card, or the value the ask wanted (3.5.728)."""
     try:
@@ -41846,6 +41870,7 @@ def _multi_engine(msg):
             return None
         _log = logging.getLogger("omega.webchat")
         lines, srcs, missed = [], [], 0
+        _open_calls = [0]
         for i, seg in enumerate(parts, 1):
             got = None
             try:
@@ -41887,6 +41912,18 @@ def _multi_engine(msg):
                             got = (_ans, [])
                 except Exception as _pe:  # noqa: BLE001 - one ask never costs the others
                     _log.info("multi ask price failed %r", _pe)
+            if not got:
+                # 3.5.730 (Main 09:58): a part that is not a fact ask belongs to the model. Two
+                # open parts at most, so one message cannot become an unbounded number of calls.
+                try:
+                    if _open_part(seg) and _open_calls[0] < 2:
+                        _open_calls[0] += 1
+                        _gen = str(_pool_answer(WEB_SYSTEM, str(seg)[:600], timeout=14.0,
+                                                max_tokens=420) or "").strip()
+                        if _gen and not _is_failure_text(_gen) and len(_gen) >= 40:
+                            got = (_gen, [])
+                except Exception as _oe:  # noqa: BLE001 - one ask never costs the others
+                    _log.info("multi ask open failed %r", _oe)
             if _ask_verified(seg, got):
                 lines.append("%s) %s" % (_cap_num(i), str(got[0]).strip()))
                 srcs.extend(got[1] or [])

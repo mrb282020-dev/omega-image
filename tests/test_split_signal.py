@@ -40,3 +40,16 @@ def test_a_sourced_answer_counts():
 
 def test_a_value_answer_without_a_card_counts_when_it_carries_the_value():
     assert api._ask_verified("سعر الدولار النهاردة؟", ("الدولار 53.9 جنيه", [])) is True
+
+
+def test_a_paragraph_ask_is_open():
+    assert api._open_part("اكتب لي فقرة عن القاهرة") is True
+
+
+def test_a_fact_ask_is_not_open():
+    assert api._open_part("عاصمة كندا") is False
+    assert api._open_part("سعر الدولار") is False
+
+
+def test_a_plain_topic_is_not_open():
+    assert api._open_part("برج القاهرة") is False

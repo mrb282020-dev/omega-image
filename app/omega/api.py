@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.727"
+VERSION = "3.5.728"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9611,8 +9611,11 @@ def health(request: Request):
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
-                             "value_missing": dict(_VALUE_MISS),  # 3.5.726: price asks with
-                             # a source and no number, per day - the size of the extraction gap
+                             # 3.5.726: price asks with a source and no number, per day - the
+                             # size of the extraction gap
+                             "value_missing": dict(_VALUE_MISS),
+                             # 3.5.728: proposals whose diff could not be built, per day
+                             "approval_diff_failed": dict(_APPR_DIFF_FAIL),
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              # 3.5.656: the last 24 blocks in order, not the eight largest.
                              "blocks_recent": list(_LOOP_LAG.get("blocks") or []),
@@ -10445,6 +10448,22 @@ def get_task(task_id: str):
     return rows[0]
 
 
+_APPR_DIFF_FAIL = {"day": "", "n": 0}
+
+
+def _appr_diff_failed(exc) -> str:
+    """3.5.728: the sentence an unbuildable diff speaks, and the count behind it."""
+    try:
+        _today = _time.strftime("%Y-%m-%d", _time.gmtime())
+        if _APPR_DIFF_FAIL.get("day") != _today:
+            _APPR_DIFF_FAIL["day"] = _today
+            _APPR_DIFF_FAIL["n"] = 0
+        _APPR_DIFF_FAIL["n"] = int(_APPR_DIFF_FAIL.get("n") or 0) + 1
+    except Exception as _ce:  # noqa: BLE001 - a counter never costs the sentence
+        logging.getLogger("omega.appr").debug("diff fail counter skipped %r", _ce)
+    return "مش قادر أبني الـdiff (%s)" % type(exc).__name__
+
+
 @app.get("/v1/approvals", dependencies=[Depends(require_api_key)])
 def list_approvals(status: str = "pending"):
     if status not in {"pending", "approved", "rejected"}:
@@ -10462,14 +10481,22 @@ def list_approvals(status: str = "pending"):
         _r["details_full"] = _d
         _diff = ""
         try:
-            if isinstance(_d, dict) and _d.get("new_content") is not None and _d.get("target_path"):
+            if not isinstance(_d, dict) or _d.get("new_content") is None or not _d.get("target_path"):
+                _diff = _appr_diff_failed(ValueError("no target_path/new_content"))
+            else:
                 _p = Path(str(_d["target_path"]))
-                _old = _p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True) if _p.is_file() else []
-                _diff = "".join(difflib.unified_diff(
-                    _old, str(_d["new_content"]).splitlines(keepends=True),
-                    fromfile=str(_d["target_path"]), tofile=str(_d["target_path"]) + " (proposed)"))[:20000]
-        except Exception:  # noqa: BLE001 - a diff that cannot be built never hides the code
-            _diff = ""
+                if not _p.is_file():
+                    _diff = _appr_diff_failed(FileNotFoundError(str(_p)))
+                else:
+                    _old = _p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+                    _diff = "".join(difflib.unified_diff(
+                        _old, str(_d["new_content"]).splitlines(keepends=True),
+                        fromfile=str(_d["target_path"]), tofile=str(_d["target_path"]) + " (proposed)"))[:20000]
+        except Exception as _de:  # noqa: BLE001 - a diff that cannot be built never hides the code
+            # 3.5.728 (Main 09:44): an empty string here read as "no change", so an admin could
+            # approve a proposal while seeing nothing. A diff that cannot be built now says so
+            # and names the exception; the count is on /health so the rate is visible.
+            _diff = _appr_diff_failed(_de)
         _r["diff"] = _diff
     return rows
 

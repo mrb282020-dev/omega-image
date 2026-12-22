@@ -11,6 +11,26 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.727
+
+Base: 3.5.726. Files: `app/omega/api.py`, `tests/test_account_usage.py`, this file.
+
+**The account page finds the address, and says which layer it came from.** Main, 22 Dec 09:36 EET: a
+customer who signed up with an email still saw an account page with no address, which leaves them
+unable to tell two accounts apart, gives support nothing to search, and puts every notice and reset
+on a field the session may not carry.
+
+`_auth_email_session` does put the email in the session, so the session is asked first. When it
+arrives without one - an older session path, or a bearer token - the user row is asked by `sub`.
+The response now carries `email_source` (`session` / `row` / `google` / `none`), so the next report
+says which layer answered instead of guessing which layer lost it.
+
+Verified: default suite 130 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, and
+three unit tests: session wins and says `session`, row answers when the session has none and says
+`row`, neither means null and says `none`.
+
+---
+
 ## 22 December 2026 - 3.5.726
 
 Base: `40e8cc5` (3.5.723). Files: `app/omega/api.py`, `tests/test_value_rule.py`,

@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.726"
+VERSION = "3.5.727"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -18821,11 +18821,30 @@ async def api_account(request: Request):
     # email, because this only ever read the GOOGLE row. The session carries the address; the
     # Google connection only overrides it when there is one.
     connected, email = False, (str(user.get("email") or "").strip() or None)
+    _email_src = "session" if email else "none"
+    # 3.5.727 (Main 09:36): a customer who signed up with an email saw an account page with no
+    # address. `_auth_email_session` does carry it, so the session is the first place to look and
+    # the row is the second: a session written by an older path, or a bearer token, can arrive
+    # with the sub alone. `email_source` says which one answered, so the next report is a fact
+    # instead of a guess about which layer lost it.
+    if not email and sub:
+        try:
+            _row = _auth_store().user_by_id(sub) or {}
+            email = (str(_row.get("email") or "").strip() or None)
+            if email:
+                _email_src = "row"
+        except Exception as _re2:  # noqa: BLE001 - an unreadable row is not a 500
+            _guard_err("api_account_email")
+            logging.getLogger("omega.model").info("account email row read failed %r", _re2)
     if g is not None and gsub:
         try:
             st = g.status(gsub) or {}
             connected = bool(st.get("connected"))
-            email = (str(st.get("email") or "") or None) if connected else None
+            if connected:
+                _ge = (str(st.get("email") or "") or None)
+                if _ge:
+                    email = _ge
+                    _email_src = "google"
         except Exception:  # noqa: BLE001 - an unreadable row is "not connected", never a 500
             _guard_err("api_account_status")
     # 3.5.196 (Main 12:08, item 4): the account page carries the plan and today's usage, from
@@ -18873,7 +18892,8 @@ async def api_account(request: Request):
     return JSONResponse({"google": connected, "email": email,
                          "plan": {"id": _tier.get("id"), "name": _tier.get("name"),
                                   "limit": _limit},
-                         "used_messages": _used, "model_calls": _calls_n},
+                         "used_messages": _used, "model_calls": _calls_n,
+                         "email_source": _email_src},
                         headers={"cache-control": "no-store"})
 
 

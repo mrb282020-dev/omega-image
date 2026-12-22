@@ -1,4 +1,4 @@
-# version 3.5.726
+# version 3.5.727
 # The image is built from this repo, not from a previous app image.
 #
 # What changed and why: until 3.5.549 every build started FROM the previous app image, copied

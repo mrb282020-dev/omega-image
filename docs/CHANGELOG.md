@@ -11,6 +11,31 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.718
+
+Base: 3.5.716 + 3.5.717. Files: `app/omega/api.py`, `tests/test_rate_identity.py`,
+`docs/TESTING.md`, this file.
+
+**The chat limit counts a person, not an address, and it is two limits.** Main, 22 Dec 08:12 EET:
+the 40/hour rule keyed by IP was the wrong shape for this product. Most of OMEGA's users in Egypt are
+on mobile behind CGNAT, so dozens of people leave through one address and the wall punished
+strangers for each other. It also could not tell a burst from abuse.
+
+1. **`_rl_identity`** - the signed-in session is the key; a visitor gets the anon cookie the browser
+   already carries; only a caller with neither falls back to the address.
+2. **Two walls on `/api/webchat`** - 240 per hour (`_RL_RULES`) and 20 per minute (`_RL_BURST`). The
+   burst stops a flood; the hourly cap stops sustained abuse. `retry-after` is unchanged.
+3. **`_rl_refuse`** - the 429 body carries one Arabic sentence in `message` and in `answer`, because
+   the page reads `answer` and a script reads `message`. A person who is told «429» leaves.
+
+`docs/TESTING.md`: the measured 40/hour is kept as history and marked as replaced, so the next
+person does not budget a suite against a number that no longer exists.
+
+Verified: default suite 96 passed / 3 failed (the documented lock-test failures), `ci_guard` PASSED,
+the ten on the tree 10/10.
+
+---
+
 ## 22 December 2026 - 3.5.716
 
 Base: `caa48a8` (3.5.715). Files: `app/omega/api.py`, `tests/live/`, `tests/test_isolation.py`,

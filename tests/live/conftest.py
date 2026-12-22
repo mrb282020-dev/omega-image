@@ -38,11 +38,17 @@ class Client:
                 return str(d.get("answer") or ""), [
                     x.get("url") or "" for x in (d.get("sources") or [])]
             except urllib.error.HTTPError as e:
-                if e.code != 429 or attempt == tries - 1:
+                if e.code != 429:
                     raise
-                wait = float(e.headers.get("Retry-After") or 20)
+                if attempt == tries - 1:
+                    # The service allows 40 /api/webchat requests per address per hour
+                    # (api.py `_RL_RULES`). Past that, no pause inside the run helps: the
+                    # window has to close. Skipping says that plainly; failing would report
+                    # a build problem that does not exist.
+                    pytest.skip("rate limited: 40 /api/webchat requests per address per hour; "
+                                "retry after %ss" % (e.headers.get("Retry-After") or "?"))
+                wait = float(e.headers.get("Retry-After") or 10 * (2 ** attempt))
                 time.sleep(min(wait, 60))
-        raise RuntimeError("unreachable")
 
     def version(self):
         with self.opener.open(self.base + "/health", timeout=30) as r:

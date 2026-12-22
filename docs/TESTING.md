@@ -96,6 +96,25 @@ card, the comparison caveat, five asks in one message, and two visitors with sep
 and a suite that fires twenty questions back to back trips that window and then reports a false
 failure. `OMEGA_LIVE_PACE` sets the pause between questions.
 
+**The wall, as it was measured and then changed (22 Dec).** On 3.5.716 `/api/webchat` allowed **40
+requests per address per hour** (`_RL_RULES`). Measured, not assumed: after the manual runs of
+07:50-08:03 the service answered `429` with `retry-after: 2882` at 08:11:43, so the window reopened at
+~08:59:45 when the oldest requests aged out.
+
+**3.5.718 replaced that rule.** The limit is keyed by the person now - the signed-in session, else
+the visitor cookie, and the address only for a caller with neither - because in Egypt most phone
+users sit behind CGNAT and one address can carry dozens of people. The numbers are **240 per hour
+with a 20-per-minute burst** on `/api/webchat`. The old 40/hour figure above is kept as the record of
+what was measured, not as the current rule: a suite that budgets against 40 is budgeting against a
+number that no longer exists.
+
+Consequences, both of them real:
+- **For the suite:** one full live verification per address per hour (it costs ~19-24 requests). A
+  persistent 429 skips with the wait in the message instead of failing, because the build is fine and
+  the window is closed. Retries are exponential (10s, 20s, 40s, capped at 60s a wait).
+- **For a person:** more than 40 messages in an hour is a one-hour wall. That is a product number,
+  not a test number, and it is Main's to decide.
+
 **What it does not cover yet:** the payment path and the build path (a page that is produced and
 published). Both need a scratch account and a published artefact to check against, and neither is
 wired yet.

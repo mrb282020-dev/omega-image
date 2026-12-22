@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.716"
+VERSION = "3.5.718"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -1188,9 +1188,14 @@ def _probe_cid() -> str:
 # What it protects: the paths that spend a model turn, a voice clip, a file, a build, or a
 # login attempt. What it must never touch: the owner's own session, the probe/watch key, and
 # anything internal, because those are the calls that certify the site is alive.
+# 3.5.718 (Main 08:12): the chat limit is per person, not per address, and it is two limits.
+# The old rule was 40/hour keyed by IP, and in Egypt most phone users sit behind CGNAT - dozens
+# of people leave through one address - so the wall punished strangers for each other. Keyed by
+# session, the same 40/hour would have been right, but a single cap cannot tell a burst from
+# abuse: 240/hour with a 20/minute burst stops flooding and still lets a person work.
 _RL_RULES = (
-    ("/api/webchat", 40, 3600.0),
-    ("/api/webchat/stream", 40, 3600.0),
+    ("/api/webchat", 240, 3600.0),
+    ("/api/webchat/stream", 240, 3600.0),
     ("/api/chat/image", 60, 3600.0),
     ("/api/voice", 30, 3600.0),
     ("/api/tts", 30, 3600.0),
@@ -1206,6 +1211,12 @@ _RL_RULES = (
 _BODY_MAX_BYTES = 2 * 1024 * 1024
 _BODY_MAX_UPLOAD = 24 * 1024 * 1024
 _BODY_UPLOAD_PATHS = ("/api/file", "/api/voice", "/api/kb/upload", "/api/chat/image")
+_RL_BURST = {
+    # short window, stops one caller from firing a burst; the hourly cap above is the long wall
+    "/api/webchat": (20, 60.0),
+    "/api/webchat/stream": (20, 60.0),
+    "/api/bot/ask": (60, 60.0),
+}
 _RL_LOGIN = 40          # login and sign-in starts per address per hour
 _RL_LOGIN_WINDOW = 3600.0
 _RL_STATE = {}
@@ -1223,6 +1234,27 @@ def _rl_ip(request: Request) -> str:
         return str(_client_ip(request) or "unknown")[:64]
     except Exception:  # noqa: BLE001
         return "unknown"
+
+
+def _rl_identity(request: Request) -> str:
+    """Who the limit counts against: the person, not the address (3.5.718).
+
+    Main, 22 Dec 08:12: «مستخدمين أوميجا في مصر على موبايل، ومعظمهم ورا CGNAT» - dozens of
+    people leave through one address, so an IP-keyed wall punished strangers for each other. The
+    signed-in session is the person; a visitor gets the anon cookie the browser already carries;
+    only a caller with neither falls back to the address.
+    """
+    try:
+        sess = _read_session(request) or {}
+        sub = str(sess.get("sub") or sess.get("email") or "").strip()
+        if sub:
+            return "s:" + sub[:120]
+        vid = str(request.cookies.get(_ANON_COOKIE) or "").strip()
+        if vid:
+            return "v:" + vid[:120]
+    except Exception as _rle:  # noqa: BLE001 - an identity that errors falls back to the address
+        logging.getLogger("omega.rl").info("rate identity failed %r", _rle)
+    return "ip:" + _rl_ip(request)
 
 
 def _rl_exempt(request: Request) -> bool:
@@ -1257,6 +1289,32 @@ def _rl_hit(bucket: str, ip: str, limit: int, window: float):
         return True, 0
 
 
+def _rl_refuse(rule, retry, path, burst=False, limit=None):
+    """The 429 a person reads. 3.5.718: a visitor never sees a bare code.
+
+    Main, 22 Dec 08:12: «مستخدم بيشوف «429» مش هيفهم حاجة وهيمشي.» The body carries the same
+    sentence in `message` and in `answer`, because the page reads `answer` and a script reads
+    `message`, and neither should have to know the other's field.
+    """
+    try:
+        _mins = max(1, int((retry or 0) // 60) + 1)
+        if burst:
+            _line = ("استنى ثانية واحدة وابعت تاني - وصلت لـ%s رسالة في الدقيقة. "
+                     "جرّب بعد %s ثانية." % (_cap_num(int(limit or rule[1])),
+                                             _cap_num(max(1, int(retry or 1)))))
+        else:
+            _line = ("استنى شوية قبل ما تبعت تاني. الحد %s رسالة في الساعة، "
+                     "وبيرجع بعد %s دقيقة." % (_cap_num(rule[1]), _cap_num(_mins)))
+        return JSONResponse({"error": "rate_limited", "retry_after": retry,
+                             "message": _line, "answer": _line},
+                            status_code=429,
+                            headers={"retry-after": str(retry), "cache-control": "no-store"})
+    except Exception as _rfe:  # noqa: BLE001 - a refusal must still refuse
+        logging.getLogger("omega.rl").info("refusal body failed %r", _rfe)
+        return JSONResponse({"error": "rate_limited", "retry_after": retry},
+                            status_code=429, headers={"retry-after": str(retry)})
+
+
 def _rl_check(request: Request):
     """None when the request may go through, else a 429 response."""
     try:
@@ -1274,21 +1332,18 @@ def _rl_check(request: Request):
             return None
         if _rl_exempt(request):
             return None
-        ok, retry = _rl_hit(rule[0], _rl_ip(request), rule[1], rule[2])
+        who = _rl_identity(request)
+        _burst = _RL_BURST.get(rule[0])
+        if _burst:
+            ok, retry = _rl_hit(rule[0] + ":burst", who, _burst[0], _burst[1])
+            if not ok:
+                return _rl_refuse(rule, retry, path, burst=True, limit=_burst[0])
+        ok, retry = _rl_hit(rule[0], who, rule[1], rule[2])
         if ok:
             return None
         _guard_err("rl:" + rule[0])
         logging.getLogger("omega.rl").info("rate limited %s on %s", rule[0], path)
-        return JSONResponse({"error": "rate_limited", "retry_after": retry,
-                             # Main 00:49: the caller's sentence, word for word.
-                             # 3.5.186 (Main 11:24): a visitor must know which wall they hit.
-                             # This one is the hourly pause, not the day's allowance.
-                             "message": ("استنى شوية قبل ما تبعت تاني. الحد %s رسالة في الساعة، "
-                                         "وبيرجع بعد %s دقيقة."
-                                         % (_cap_num(rule[1]),
-                                            _cap_num(max(1, int((retry or 0) // 60) + 1))))},
-                            status_code=429,
-                            headers={"retry-after": str(retry), "cache-control": "no-store"})
+        return _rl_refuse(rule, retry, path)
     except Exception:  # noqa: BLE001 - a limiter that errors must never block a real request
         _guard_err("rl:error")
         return None

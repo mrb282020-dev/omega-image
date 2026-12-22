@@ -269,3 +269,22 @@ or, with the app's dependencies installed in a virtualenv:
 pip install -r requirements.lock -r requirements-dev.txt
 python -m pytest -q          # pytest.ini points at tests/
 ```
+
+## When revert_guard refuses a line, read the line before you skip it
+
+`revert_guard` refuses any added line that exists in this branch's history and was removed later.
+That is the right default: 3.5.711 restored a whole design layer by accident. But **a line coming
+back is not always a revert.** Two worked examples:
+
+- **3.5.736, `omx.py`, `if not gate and "</body>" in h:`** - the guard refused it. The line was not
+  a restore: 3.5.735 had tightened it with `and "<footer" not in h`, and 3.5.736 replaced that
+  runtime check with `had_footer`, computed from the page *before* any modification. The old form
+  asked "is there a footer right now", which depends on who ran first; the new one asks "did the page
+  arrive with one", which does not. A refinement, not a revert. Approved by Main on 22 Dec 10:59.
+- **3.5.735** - six hits, all false: five lines were removed from `app/omega/api (2).py`, a
+  duplicate file, and landed in `tests/test_modules_wired.py`; one was already present in the base
+  file. The guard now compares per file and skips lines already in the base version.
+
+So: read the line, name the reason it came back, and say whether the old form was worse. A hit with
+no explanation is still a stop. Do not add an exemption to make the gate quiet - fix the gate or
+justify the line.

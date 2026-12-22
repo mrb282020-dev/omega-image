@@ -11,6 +11,38 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.713
+
+Base: `347fa35` (3.5.712). Files: `app/omega/api.py`, `tests/test_stale_row_and_refusal.py`, this
+file.
+
+**A figure has to belong to now, and a give-up has to read as a refusal.** Three fixes, all on the
+answer path, from the live twenty-question run of 3.5.712 at 07:26 EET.
+
+1. **Stale figure (`_row_year_is_stale`).** «سعر البنزين في مصر؟» answered «… الغاز الطبيعي في مصر
+   عام 2006 إلى 0.45 جنيه» with a source card: a real figure, a real card, the wrong year. A page
+   whose title or lead carries an older year and not the current one is about that year, and its
+   figure is not today's price. Rejected as `old_year_title` / `old_year_lead`. A page that states
+   the current year anywhere passes, so a current price page that also cites history survives.
+2. **A sourced fact answer is translated, never re-answered (`_fact_sourced_answer`).** «what is the
+   capital of canada?» came back «أوتاوا. من معرفتي» with no card while the fact path had answered
+   «عاصمة كندا هي أوتاوا، حسب ويكي بيانات.» with the card. The English-language fix now leaves a
+   Wikidata-sourced answer to the translation leg instead of replacing it with a fresh English leg
+   that knows nothing about the source. Open for 3.5.714: a deterministic English sentence for the
+   two fact templates, so this no longer depends on a model call.
+3. **The give-up line is a refusal (`_GAVE_UP_LINE`).** «مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل
+   تاني» read as half an answer. It now says the answer could not be completed from a source it can
+   vouch for and that it will not guess, and it stays tellable apart from `_UNSOURCED_REFUSAL`.
+
+Not in this build: the fuel/phone wrapper rows (a Google News RSS link answers HTTP 400 to urllib and
+its id does not decode to a URL, so the wrapper leg is dropped rather than served by the browser),
+and the health-ministry number check.
+
+Verified: full suite 68 passed / 3 failed (the three documented lock-test failures), `ci_guard`
+PASSED (urlopen 107, swallowed 468, duplicates 3, unchanged), the ten questions on the tree 10/10.
+
+---
+
 ## 22 December 2026 - 3.5.712
 
 Base: `16ae30d` (3.5.711). Files: `app/omega/api.py`, `Dockerfile`, `tests/test_class_claim.py`,

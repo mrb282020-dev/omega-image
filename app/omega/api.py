@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.712"
+VERSION = "3.5.713"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16472,7 +16472,12 @@ _FACT_AUTHOR_CUES = ("مين مؤلف", "من مؤلف", "مين الف", "مي�
                      "مؤلف", "who wrote", "author of")
 _FACT_CAPITAL_CUES = ("عاصمة", "capital of", "capital")
 _FACT_Q_NOISE = ("مين", "من", "إيه", "ايه", "ما", "هو", "هي", "دلوقتي", "الحالي", "؟", "?",
-                 "قولي", "قول", "عايز", "اعرف", "أعرف", "ممكن", "لو", "سمحت", "بتاع", "بتاعة")
+                 "قولي", "قول", "عايز", "اعرف", "أعرف", "ممكن", "لو", "سمحت", "بتاع", "بتاعة",
+                 # 3.5.713: an English question keeps its question words in the subject too, so
+                 # «what is the capital of canada?» searched for «what is the of canada», found
+                 # nothing, and the curated row answered «أوتاوا» with no card (live, 3.5.712).
+                 "what", "whats", "is", "are", "the", "of", "a", "an", "who", "which", "in",
+                 "for", "tell", "me", "please", "current", "now", "what's")
 
 _FACT_AUTHOR_RE = _re.compile(
     r"(?:من\s+تأليف|تأليف|مؤلف(?:ه|ها|الكتاب)?|بقلم|كتبه|كتبها)\s*[:\-]?\s*"
@@ -47176,6 +47181,35 @@ def _price_ceiling(msg) -> int:
     return _PRICE_CEILING
 
 
+def _row_year_is_stale(title, lead, cur_year=None) -> str:
+    """3.5.713: a page that says it is about a past year is not today's price.
+
+    Live 3.5.712, 22 Dec 07:26 EET: «سعر البنزين في مصر؟» came back «... الغاز الطبيعي في مصر
+    عام 2006 إلى 0.45 جنيه» with a source card. The figure was real, the card was real, and the
+    answer was still wrong: a 2006 gas price served as today's petrol price is worse than a
+    refusal, because the person cannot tell it is stale. A page about today carries this year or
+    no year in its title and lead; an older year there means the page is about that year.
+
+    Returns "" when the row is current, else the reason for the log.
+    """
+    try:
+        import datetime as _dt
+        _cur = int(cur_year or _dt.date.today().year)
+        _yr = _re.compile(r"(?<!\d)(19\d\d|20\d\d)(?!\d)")
+        _t_years = [int(y) for y in _yr.findall(str(title or ""))]
+        _l_years = [int(y) for y in _yr.findall(str(lead or "")[:600])]
+        # a page that states this year anywhere is about now, even if it also cites history
+        if _cur in _t_years or _cur in _l_years:
+            return ""
+        if any(y < _cur for y in _t_years):
+            return "old_year_title"
+        if any(y < _cur for y in _l_years):
+            return "old_year_lead"
+        return ""
+    except Exception:  # noqa: BLE001 - a check never costs the row
+        return ""
+
+
 def _price_from_pages(msg, rows) -> str:
     """Prices read off the pages a price question points at, with the range and the source.
 
@@ -47249,6 +47283,12 @@ def _price_from_pages(msg, rows) -> str:
         _body = _srch_norm(str(txt or ""))
         if _prod and not any(t in _body for t in _prod):
             _log.info("price row rejected reason=product_not_on_page url=%s", url[:90])
+            continue
+        # 3.5.713: the figure has to belong to now, not to the year the page is about.
+        _stale = _row_year_is_stale(ptitle, str(txt or "")[:600])
+        if _stale:
+            _log.info("price row rejected reason=%s title=%r url=%s",
+                      _stale, str(ptitle or "")[:40], url[:90])
             continue
         # 3.5.251 (Main 23:52): miamicenters wrote «خصومات حتي 10000 جنيه» in a promo banner
         # and the extractor read 10,000 as the phone's price, then offered it as the cheapest
@@ -48835,6 +48875,20 @@ def _project_price_guard(msg, ans) -> str:
         return ans
 
 
+def _fact_sourced_answer(a) -> bool:
+    """3.5.713: an answer the fact path built from Wikidata carries its own card.
+
+    Live 3.5.712, 22 Dec 07:26 EET: «what is the capital of canada?» came back «أوتاوا. من
+    معرفتي» with no card. The fact path had answered «عاصمة كندا هي أوتاوا، حسب ويكي بيانات.»
+    with the card, and the English-language fix replaced it with a fresh English leg that knew
+    nothing about the source. A sourced answer is translated, never re-answered.
+    """
+    try:
+        return "حسب ويكي بيانات" in str(a or "")
+    except Exception:  # noqa: BLE001 - a predicate never costs a reply
+        return False
+
+
 def _content_guard(msg, ans):
     """3.4.503: the last check on the words before the client reads them."""
     try:
@@ -48902,7 +48956,7 @@ def _content_guard(msg, ans):
         try:
             if _is_en_q(msg) and any("\u0600" <= ch <= "\u06ff" for ch in _a):
                 _tn = _TURN.get({})
-                if not _tn.get("lang_fix"):
+                if not _tn.get("lang_fix") and not _fact_sourced_answer(_a):
                     _tn["lang_fix"] = True
                     _en = ""
                     try:
@@ -50573,7 +50627,10 @@ def _gave_up_log(why: str) -> None:
         pass
 
 
-_GAVE_UP_LINE = "مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني."
+# 3.5.713 (Main 07:41): «مقدرتش أجيب إجابة كاملة، جرّب تسأل بشكل تاني» بلا كارت مش رفض،
+# ده نص إجابة - العميل بيقرأه كأن الرد اتقطع. الجملة بقت رفض كامل ومقصود.
+_GAVE_UP_LINE = ("مقدرتش أكمّل الإجابة دي من مصدر أتأكد منه المرة دي، ومش هخمّن. "
+                  "لو تحب، اسألني تاني بعد شوية.")
 _LEG_FIRST_PLAIN = 12.0
 _LEG_FIRST_SEARCH = 14.0
 _LEG_SECOND = 5.0

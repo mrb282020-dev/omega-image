@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.713"
+VERSION = "3.5.714"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16713,6 +16713,61 @@ def _wikidata_author(q: str, ent: str):
     return "", None
 
 
+def _is_en_ent(ent) -> bool:
+    """3.5.714: an entity written in Latin letters is an English ask.
+
+    The fact path is handed the entity, not the question, so «what is the capital of canada?»
+    arrives as «canada». The script of the name decides which of the two approved sentences is
+    used, and no model is involved in either.
+    """
+    try:
+        t = str(ent or "")
+        return bool(t) and not any("\u0600" <= ch <= "\u06ff" for ch in t)
+    except Exception:  # noqa: BLE001 - a check never costs an answer
+        return False
+
+
+def _en_label(ent, val, kind, src=None) -> str:
+    """The English label for the answer's value, or the value we already have.
+
+    A Wikidata claim returns its label in the edition it was asked in, so the Arabic edition
+    gives «أوتاوا». The English sentence needs «Ottawa». Asking the English edition is one more
+    request and no new source: same entity, same claim. When it fails the Arabic label stands
+    rather than an empty sentence.
+    """
+    try:
+        if kind == "capital":
+            _v, _s = _wikidata_capital(ent, "en")
+            return _v or val
+        _qid = str((src or {}).get("url") or "").rsplit("/", 1)[-1]
+        if _qid.startswith("Q"):
+            _names = []
+            for _aq in _wikidata_claim(_qid, "P50")[:3]:
+                _lbl = _wikidata_label(_aq, "en")
+                if _lbl and _lbl not in _names:
+                    _names.append(_lbl)
+            if _names:
+                return " and ".join(_names)
+    except Exception as _ele:  # noqa: BLE001 - the label we have is still an answer
+        logging.getLogger("omega.webchat").info("english label failed %r", _ele)
+    return val
+
+
+def _en_ent(ent) -> str:
+    """3.5.714: the name as an English sentence needs it - a plain title, first letter up.
+
+    The entity arrives as the person typed it («canada», «the canada»), and the approved
+    sentence reads «The capital of Canada is Ottawa». No translation, no model: only the
+    article and the capital letter change, so the name stays the name.
+    """
+    try:
+        t = str(ent or "").strip().strip("«»\"' ")
+        t = _re.sub(r"^(?:the|a|an)\s+", "", t, flags=_re.I)
+        return t[:1].upper() + t[1:] if t else t
+    except Exception:  # noqa: BLE001 - a name never costs an answer
+        return str(ent or "")
+
+
 def _fact_lookup(ent: str, kind: str, q: str = ""):
     """(answer, sources) from the source's own claim, or None. Blocking: call it off the loop."""
     try:
@@ -16722,6 +16777,13 @@ def _fact_lookup(ent: str, kind: str, q: str = ""):
                 if val and cap_src:
                     logging.getLogger("omega.webchat").info(
                         "fact lookup capital ent=%r val=%r", ent, val)
+                    # 3.5.714 (Main 07:43): an English question gets the English sentence
+                    # built here, not a model translation of the Arabic one. Main approved the
+                    # wording byte for byte; a translated sentence is a second path that can
+                    # invent, and this one cannot.
+                    if _is_en_ent(ent):
+                        return "The capital of %s is %s, per Wikidata." % (
+                            _en_ent(ent), _en_label(ent, val, "capital")), [cap_src]
                     return "عاصمة %s هي %s، حسب ويكي بيانات." % (ent, val), [cap_src]
             logging.getLogger("omega.webchat").info("fact lookup: no capital claim for %r", ent)
             return None
@@ -16730,6 +16792,9 @@ def _fact_lookup(ent: str, kind: str, q: str = ""):
             _disp = _re.sub(r"^(?:كتاب|رواية|قصيدة|ديوان|مسرحية)\s+", "", ent.strip("«» "))
             logging.getLogger("omega.webchat").info(
                 "fact lookup author ent=%r val=%r src=%r", ent, val, src.get("url"))
+            if _is_en_ent(ent):
+                return "«%s» was written by %s, per Wikidata." % (
+                    _en_ent(_disp), _en_label(_disp, val, "author", src)), [src]
             return "«%s» من تأليف %s، حسب ويكي بيانات." % (_disp, val), [src]
         logging.getLogger("omega.webchat").info("fact lookup: no author claim for %r", ent)
         return None

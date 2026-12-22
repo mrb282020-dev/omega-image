@@ -11,6 +11,33 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.714
+
+Base: `f90fac6` (3.5.713). Files: `app/omega/api.py`, `tests/test_fact_sentences.py`, this file.
+
+**The English fact answer is built, not translated.** Main approved the two sentences byte for byte
+(22 Dec 07:43 EET):
+
+- `The capital of {country} is {capital}, per Wikidata.`
+- `«{book}» was written by {author}, per Wikidata.`
+
+The fact path now decides by the script of the entity name (`_is_en_ent`), not by the question, and
+builds the approved sentence itself. The value is the English label of the same claim
+(`_en_label`): the Arabic edition returns «أوتاوا» and the approved sentence needs «Ottawa», so the
+English edition of the same entity is asked for its label. Same entity, same claim, no model. A
+translated sentence was a second path that could invent; this one cannot.
+
+Verified on the tree: «what is the capital of canada?» -> `The capital of Canada is Ottawa, per
+Wikidata.` with the Q16 card; «عاصمة كندا؟» unchanged.
+
+Not in this build: the device-comparison rule Main asked for in the same message. Locally the models
+are unreachable, so the comparison never reaches the guard that refuses it and a change there could
+not be measured on the tree - the failure mode of 3.5.710. It moves to 3.5.715, where the live
+`pay_trace` names the guard that fires (the same method that showed the health-ministry number was
+already refusing cleanly on 3.5.712).
+
+---
+
 ## 22 December 2026 - 3.5.713
 
 Base: `347fa35` (3.5.712). Files: `app/omega/api.py`, `tests/test_stale_row_and_refusal.py`, this

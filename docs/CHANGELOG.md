@@ -11,6 +11,37 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 22 December 2026 - 3.5.726
+
+Base: `40e8cc5` (3.5.723). Files: `app/omega/api.py`, `tests/test_value_rule.py`,
+`tests/live/test_live_smoke.py`, this file.
+
+**A question that asked for a value gets the value, or a sentence that says the source had none.**
+Live, 22 Dec 09:15 EET: «سعر بنزين 92 النهاردة كام؟» answered «أسعار البنزين والسولار 10 ديسمبر 2026.
+(المصدر: أهل مصر)» - a real source, a real date, no price.
+
+Main set the order of outcomes (22 Dec 09:29 EET): a number with its source is the goal; «I found the
+source but could not read the number out of it» is honest and useful; a title with no number is
+vague; a blanket refusal is the worst of the four. The rule follows that order exactly:
+
+- **a value in the answer** -> the answer stands;
+- **a source in hand, no value** -> `_VALUE_NO_NUMBER`: «لقيت مصدر للسؤال ده، بس ماقدرتش أطلّع الرقم
+  منه بثقة، ومش هخمّن. المشكلة عندنا في قراءة المصدر، مش عندك.» - and the card is kept;
+- **nothing behind it** -> the existing refusal.
+
+The kind is read from the question, because a date is a number: price wants a currency amount, a year
+question wants a four digit year, a height question wants a number with متر. `«عام»` is not a year
+ask - matching it turned «مين مؤلف كتاب مئة عام من العزلة؟» into a year question and refused a
+correct answer, which the ten caught at 09:23 EET.
+
+**The gap is counted, not hidden:** `/health` carries `value_missing` (day and count), so the size of
+the extraction problem is a number each day instead of an impression.
+
+Verified: default suite 123 passed / 3 failed (the documented lock failures), `ci_guard` PASSED, the
+ten 10/10, and a live test that accepts a pound amount or the honest sentence and fails on a title.
+
+---
+
 ## 22 December 2026 - 3.5.723
 
 Base: `0c910c9` (3.5.721). Files: `app/omega/api.py`, `tests/test_current_claim.py`, this file.

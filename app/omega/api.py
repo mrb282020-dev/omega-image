@@ -69,7 +69,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.725"
+VERSION = "3.5.726"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9611,6 +9611,8 @@ def health(request: Request):
                              "news_dates": _news_dates_public(),  # 3.5.610: why a date was missing
                              "fx_probe": _fx_probe_public(),  # 3.5.616: the two halves of _fx_answer
                              "boot": dict(_BOOT),
+                             "value_missing": dict(_VALUE_MISS),  # 3.5.726: price asks with
+                             # a source and no number, per day - the size of the extraction gap
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
                              # 3.5.656: the last 24 blocks in order, not the eight largest.
                              "blocks_recent": list(_LOOP_LAG.get("blocks") or []),
@@ -41770,6 +41772,48 @@ def _multi_ask_line(msg, ans):
         return ans
 
 
+_VALUE_MONEY_RE = _re.compile(
+    r"(?:\d[\d,\.]*\s*(?:جنيه|ج\.م|دولار|يورو|ريال|درهم|دينار|ليرة)"
+    r"|(?:جنيه|دولار|يورو|ريال|درهم)\s*\d[\d,\.]*)", _re.I)
+_VALUE_YEAR_RE = _re.compile(r"(?<!\d)(?:1[89]\d\d|20\d\d)(?!\d)")
+_VALUE_HEIGHT_RE = _re.compile(r"\d[\d,\.]*\s*(?:متر|مترا)", _re.I)
+_ASK_PRICE = _re.compile(r"(?:سعر|بكام|كام|price|how much|cost)", _re.I)
+# «عام» is not a year ask: «مئة عام من العزلة» is a book title, and matching it turned an author
+# question into a year question and refused a correct answer (measured on the ten, 22 Dec 09:23).
+_ASK_YEAR = _re.compile(r"(?:سنة|امتى|إمتى|متى|when|what year)", _re.I)
+_ASK_HEIGHT = _re.compile(r"(?:ارتفاع|طول|height|tall)", _re.I)
+_VALUE_MISS = {"day": "", "n": 0}
+_VALUE_NO_NUMBER = ("لقيت مصدر للسؤال ده، بس ماقدرتش أطلّع الرقم منه بثقة، ومش هخمّن. "
+                    "المشكلة عندنا في قراءة المصدر، مش عندك.")
+
+
+def _value_missing(msg, ans) -> str:
+    """The value the question asked for, missing from the answer (3.5.726).
+
+    Main, 22 Dec 09:29 EET, on the order of outcomes: a number with its source is the goal; «I
+    found the source but cannot read the number out of it» is honest and useful; a title with no
+    number is vague; a blanket refusal is the worst of the four. So this never refuses when the
+    answer carries a source - it says the source was found and the number was not, and it keeps
+    the card. A blanket refusal is only for an answer with nothing behind it at all.
+
+    The value is checked by kind, because a date is a number and would otherwise pass for a price:
+      price  -> a currency amount      year -> a four digit year      height -> a number + متر
+    """
+    try:
+        m, a = str(msg or ""), str(ans or "")
+        if not a.strip():
+            return ""
+        if _ASK_HEIGHT.search(m):
+            return "" if _VALUE_HEIGHT_RE.search(a) else "height"
+        if _ASK_YEAR.search(m):
+            return "" if _VALUE_YEAR_RE.search(a) else "year"
+        if _ASK_PRICE.search(m):
+            return "" if _VALUE_MONEY_RE.search(a) else "price"
+        return ""
+    except Exception:  # noqa: BLE001 - a check never costs an answer
+        return ""
+
+
 def _stale_year_answer(msg, ans, cur_year=None) -> bool:
     """3.5.715: a price question answered with a year that is not this one.
 
@@ -43006,6 +43050,33 @@ async def _webchat_route_inner(request: Request):
             # plan reply («برو 299 جنيه في الشهر») was refused as an unsourced claim even
             # though the branch that produced it had marked it as our own price. A flag
             # nobody reads is the same as no flag.
+            # 3.5.726: the value the question asked for, or a sentence that says it was not
+            # found in a source we do have. Never a title with no number, never a blanket refusal
+            # while a real source is in hand.
+            try:
+                _vm = _value_missing(_own_msg, resp.get("answer"))
+                if _vm:
+                    _had_card = bool(resp.get("sources"))
+                    if _had_card:
+                        resp["answer"] = _VALUE_NO_NUMBER
+                    else:
+                        resp["answer"] = _NO_PRICE_ROW_LINE
+                        resp["sources"] = []
+                    _note_replace(resp, "value_missing")
+                    try:
+                        _d = _time.strftime("%Y-%m-%d")
+                        if _VALUE_MISS["day"] != _d:
+                            _VALUE_MISS["day"] = _d
+                            _VALUE_MISS["n"] = 0
+                        _VALUE_MISS["n"] = int(_VALUE_MISS["n"]) + 1
+                    except Exception as _vce:  # noqa: BLE001 - a counter never costs a reply
+                        logging.getLogger("omega.webchat").info("value counter %r", _vce)
+                    logging.getLogger("omega.webchat").warning(
+                        "answer carried a source but not the asked value kind=%s card=%s %s",
+                        _vm, _had_card, _evt("value_missing", "WC054"))
+            except Exception as _vme:  # noqa: BLE001 - a guard never fails a reply
+                _guard_err("webchat:value_missing")
+                logging.getLogger("omega.webchat").info("value check failed %r", _vme)
             # 3.5.715: the year check comes first, on the way out, where every road has already
             # merged. An answer that carries a past year on a price question is a stale figure
             # with a card behind it, which is the one thing worse than a refusal.

@@ -73,3 +73,11 @@ def test_a_partial_answer_says_how_much_it_covered(client):
          "سعر الذهب عيار 21 النهاردة، ومتى اتبنى برج القاهرة؟")
     a, s = client.ask(q)
     assert "جاوبت على" in a and "ماعرفتهوش" in a, a[:300]
+
+def test_a_price_question_gets_a_number_or_says_it_could_not_read_one(client):
+    """Main, 22 Dec 09:29 EET: a number with a source, or «I found the source and could not read
+    the number» - never a title with no number, never a blanket refusal while a source is in hand."""
+    a, s = client.ask("سعر بنزين 92 النهاردة كام؟")
+    has_number = "جنيه" in a and any(ch.isdigit() for ch in a)
+    honest = "ماقدرتش أطلّع الرقم" in a
+    assert has_number or honest, a[:250]

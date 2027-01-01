@@ -1,0 +1,60 @@
+<unknown>:45509
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:45509: SyntaxWarning: invalid escape sequence '\s'
+
+<unknown>:45533
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:45533: SyntaxWarning: invalid escape sequence '\s'
+
+<unknown>:45536
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:45536: SyntaxWarning: invalid escape sequence '\s'
+
+<unknown>:45554
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:45554: SyntaxWarning: invalid escape sequence '\s'
+
+<unknown>:55754
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:55754: SyntaxWarning: invalid escape sequence '\-'
+
+<unknown>:63932
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:63932: SyntaxWarning: invalid escape sequence '\s'
+
+<unknown>:64819
+tests/test_modules_wired.py::test_every_module_is_imported_or_explained
+tests/test_no_coverage_report.py::test_no_reply_string_in_the_product_carries_the_coverage_line
+tests/test_no_free_claims.py::test_no_service_is_described_as_free
+tests/test_route_table.py::test_no_route_is_declared_twice_or_not_at_all
+tests/test_schema_matches_code.py::test_every_table_the_code_creates_is_in_the_schema_module
+  <unknown>:64819: SyntaxWarning: invalid escape sequence '\/'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_curated_card.py::test_the_fact_path_wins_for_an_author_question
+1 failed, 337 passed, 84 warnings in 108.63s (0:01:48)

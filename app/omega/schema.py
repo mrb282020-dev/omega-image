@@ -1,19 +1,19 @@
 """The whole Postgres schema, in one place, created at boot.
 
-3.5.743 (Main 04:48): every table used to be created lazily - the first time a feature ran -
-so on a fresh database (the Oregon project of 22 Dec) twelve features were dead for ten days
-and the code swallowed the error, which made "no data" and "no table" look the same. The DDL
-below is the code's own, collected here so it runs once at startup, idempotently, before the
-app serves a request. A failure is logged at error level and named on /health.
+3.5.743 (Main 04:48): every table used to be created lazily - the first time a feature ran - so on a
+fresh database (the Oregon project of 22 Dec) twelve features were dead for ten days and the code
+swallowed the error, which made "no data" and "no table" look the same.
+
+3.5.744 (Main 04:57): the list below is no longer written by hand. It is generated from the code by
+the same AST scan that produced it (`tools/schema_scan.py`), and `tests/test_schema_matches_code.py`
+re-runs that scan on every build - so a table the code creates cannot be missing from this file,
+which is the only way the boot check measures the code instead of measuring itself.
+
+The six SQLite tables in app/omega/db.py (tasks, approvals, messages, notes, proposals, audit_log)
+are NOT here: they belong to the local store, not to Postgres.
 """
 
-# 3.5.743: these six are the SQLite store's own tables (app/omega/db.py, init_db). They are NOT
-# part of the Postgres schema, and the first version of this file listed them as if they were -
-# /health then reported three of them "missing" on a database that was in perfect shape. A check
-# that cries wolf is a check people stop reading.
-LOCAL_ONLY = {"tasks", "approvals", "messages", "notes", "proposals", "audit_log"}
-
-ALL_TABLES = (
+TABLES = (
     # --- acc_company ---
     """CREATE TABLE IF NOT EXISTS acc_company (
         id text PRIMARY KEY,
@@ -58,44 +58,15 @@ ALL_TABLES = (
         paid_on text NOT NULL,
         note text,
         created_at text NOT NULL)""",
-    # --- approvals ---
-    """CREATE TABLE IF NOT EXISTS approvals (
-    id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL,
-    action TEXT NOT NULL,
-    details TEXT NOT NULL,
-    fingerprint TEXT,
-    status TEXT NOT NULL DEFAULT 'pending',
-    requested_by TEXT NOT NULL,
-    decided_by TEXT,
-    consumed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    decided_at TEXT,
-    expires_at TEXT
-)""",
-    # --- audit_log ---
-    """CREATE TABLE IF NOT EXISTS audit_log (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor TEXT NOT NULL,
-    event TEXT NOT NULL,
-    details TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)""",
-    # --- messages ---
-    """CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT NOT NULL,
-    role TEXT NOT NULL,
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)""",
-    # --- notes ---
-    """CREATE TABLE IF NOT EXISTS notes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT NOT NULL,
-    content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)""",
+    # --- bot_lead ---
+    """CREATE TABLE IF NOT EXISTS bot_lead(
+         id text PRIMARY KEY, key text, name text, phone text, question text, answer text,
+         at text, ip text)""",
+    # --- bot_site ---
+    """CREATE TABLE IF NOT EXISTS bot_site(
+         key text PRIMARY KEY, owner_sub text, name text, lang text, greeting text,
+         hours text, handoff text, faq_json text, created_at text, active int,
+         items_json text, updated_at text)""",
     # --- omega_anim_jobs ---
     """CREATE TABLE IF NOT EXISTS omega_anim_jobs (id text PRIMARY KEY, ts timestamptz DEFAULT now(), client_id text, ask text, scene jsonb, status text, reason text, mp4_url text, seconds real, updated timestamptz DEFAULT now())""",
     # --- omega_anon_messages ---
@@ -146,35 +117,15 @@ ALL_TABLES = (
     """CREATE TABLE IF NOT EXISTS omega_tool_usage (client_id text NOT NULL, day date NOT NULL, tool text NOT NULL, calls int NOT NULL DEFAULT 0, PRIMARY KEY (client_id, day, tool))""",
     # --- omega_visits ---
     """CREATE TABLE IF NOT EXISTS omega_visits(day date NOT NULL, visitor text NOT NULL, bucket int NOT NULL, n int NOT NULL DEFAULT 0, first_at timestamptz DEFAULT now(), PRIMARY KEY(day, visitor, bucket))""",
-    # --- proposals ---
-    """CREATE TABLE IF NOT EXISTS proposals (
-    id TEXT PRIMARY KEY,
-    title TEXT NOT NULL,
-    rationale TEXT NOT NULL,
-    target_path TEXT NOT NULL,
-    new_content TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    proposed_by TEXT NOT NULL,
-    decided_by TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    decided_at TEXT
-)""",
-    # --- tasks ---
-    """CREATE TABLE IF NOT EXISTS tasks (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    prompt TEXT NOT NULL,
-    status TEXT NOT NULL,
-    plan TEXT,
-    report TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)""",
+    # --- sub_client ---
+    """CREATE TABLE IF NOT EXISTS sub_client(
+         id text PRIMARY KEY, cid text, email text, name text, plan text, price_egp bigint,
+         months int, started_on text, ends_on text, status text, ref text, note text,
+         created_at text)""",
+    # --- sub_event ---
+    """CREATE TABLE IF NOT EXISTS sub_event(
+         id text PRIMARY KEY, sub_id text, kind text, amount_egp bigint, at text, note text)""",
 )
-
-
-TABLES = tuple(t for t in ALL_TABLES
-               if t.split("(")[0].split()[-1] not in LOCAL_ONLY)
 
 
 def names():

@@ -16,9 +16,12 @@ def test_one_ask_is_one():
     assert len(api._asks_in(ONE)) <= 1
 
 
-def test_a_partial_answer_says_how_much_it_covered():
-    out = api._multi_ask_line(FIVE, "مش لاقي مصدر أكيد للرقم ده، فمش هخمّن.")
-    assert "جاوبت على" in out and "ماعرفتهوش" in out
+def test_a_partial_answer_is_left_alone():
+    """3.5.751 (Main, 1 Jan 09:46 EET): the coverage count used to be appended here and reached
+    customers in 7 of 8 advice replies, contradicting the answer above it. It is a number for the
+    log now; the reply is untouched."""
+    ans = "مش لاقي مصدر أكيد للرقم ده، فمش هخمّن."
+    assert api._multi_ask_line(FIVE, ans) == ans
 
 
 def test_a_full_answer_is_not_stamped():

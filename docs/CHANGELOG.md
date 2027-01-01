@@ -49,6 +49,29 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.752
+
+Base: 3.5.751. Files: `app/omega/api.py`, `tests/test_no_coverage_report.py` (new),
+`tests/test_multi_ask.py`, `tests/test_split_signal.py`, `docs/ENGINEERING.md`, `Dockerfile`, this
+file. The version moved to 3.5.752 because 3.5.751 was already live when the leak was measured;
+DevTok therefore takes 3.5.753.
+
+**The coverage sentence is out of the customer's reply** (Main, 1 Jan 09:46 EET). Measured live on
+3.5.751: 7 of 8 advice replies ended with «جاوبت على ٠ من ٣ بس - الباقي ماعرفتهوش، اسألني عنهم واحد
+واحد وأنا أجاوب.» The answer above it was right. Three faults in one line: it contradicted the
+answer it was glued to, its numbers had no referent (the question had one part), and it is a report
+about the product written into the product's reply. Two sites appended it - `_multi_ask_line` and
+the multi-ask engine - and both now log the count instead and leave the reply exactly as it was.
+
+Guard: `tests/test_no_coverage_report.py` (2) - a partial multi-ask reply is returned unchanged, and
+an AST walk over every string constant in `app/omega/` fails the build if «جاوبت على» or «والباقي
+ماعرفتهوش» reappears anywhere. Comments are not string constants, so the note that quotes the line
+is still allowed.
+
+Recorded, not built: a catalogue price question («بكام المقال وبكام السيرة الذاتية؟») returns the
+market-price refusal, because a price word reaches the price router before the catalogue. Row 10 of
+the open queue, and it belongs with `classify()`.
+
 Tests: `tests/test_browser_read_cap.py` (4) - the ceiling is above the measured 10.7s, a read
 inside it returns its text, a read that runs out raises within the budget, an empty page is an
 error. `tests/test_browser_gate.py` gains two: a hung handler is cancelled with 504 and the slot is

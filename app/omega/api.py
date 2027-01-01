@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.751"
+VERSION = "3.5.752"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -42253,9 +42253,9 @@ def _multi_engine(msg):
         if not lines:
             return None
         body = "\n".join(lines)
-        if missed:
-            body += ("\nجاوبت على %s من %s، والباقي ماعرفتهوش - اسألني عنه لوحده وأنا أحاول."
-                     % (_cap_num(len(parts) - missed), _cap_num(len(parts))))
+        # 3.5.751 (Main, 1 Jan 09:46 EET): the coverage sentence used to be appended here - an
+        # internal count in the customer's face, contradicting the answer it was glued to. It is a
+        # number for the log, so it stays in the log.
         _log.info("multi engine asks=%d answered=%d missed=%d cards=%d",
                   len(parts), len(parts) - missed, missed, len(srcs))
         return body, srcs
@@ -42285,10 +42285,13 @@ def _multi_ask_line(msg, ans):
                 covered += 1
         if covered >= len(asks) - 1:
             return ans
-        if "من " + _cap_num(len(asks)) in a or "من " + str(len(asks)) in a:
-            return ans
-        return (a.rstrip() + " جاوبت على %s من %s بس - الباقي ماعرفتهوش، "
-                "اسألني عنهم واحد واحد وأنا أجاوب." % (_cap_num(covered), _cap_num(len(asks))))
+        # 3.5.751 (Main, 1 Jan 09:46 EET): measured live on 7 of 8 advice replies - the answer was
+        # correct and the tail said «جاوبت على ٠ من ٣ بس». It contradicted the answer, its numbers
+        # had no referent (one part in the question), and it is an internal coverage count, not a
+        # sentence for a customer. The count goes to the log; the reply is left exactly as it is.
+        _log.info("multi ask partial: covered=%d of=%d, reply left alone",
+                  covered, len(asks))
+        return ans
     except Exception:  # noqa: BLE001 - a disclosure never costs a reply
         return ans
 

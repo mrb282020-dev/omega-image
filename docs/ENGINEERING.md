@@ -50,6 +50,7 @@ next session starts here, not from a grep.
 | 8 | Inbound WhatsApp stored and shown to the owner only | a message from an allowed number appears on the owner page; a refused sender appears as a refusal without text | not started. Nothing inbound is stored today |
 | 9 | Telegram alert for new messages, orders, codes, outages | a real inbound produces one alert with a first line and a pointer; a verification code arrives whole; our own probes produce none | blocked until the webhooks are exercised by a real sender |
 
+| 10 | A catalogue price question is answered from the catalogue, not as a market price | «بكام المقال وبكام السيرة الذاتية؟» answers the catalogue price; it must not return «مش لاقي مصدر واضح عن السعر النهاردة» | **named, not started** (Main, 1 Jan 09:46 EET, measured on 3.5.751): a price word sends the ask to the market-price router before the catalogue is consulted - the same keyword-router defect as row 7, and it belongs with `classify()` |
 | K-002 | A plan question never carries the transfer number | «بكام خطة برو؟» answers with the price and no number; live on 647 it returned the price **plus** the transfer number and «ابعت صورة التحويل هنا» in the first reply, 1.35s | open, and it belongs with row 4 - the same defect, a money fact with no agreed price behind it |
 
 ## What the counts are, and what they were reported as

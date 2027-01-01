@@ -65,7 +65,9 @@ def test_a_third_open_part_is_said_plainly(monkeypatch):
     assert got is not None
     body = got[0]
     assert "مش هينفذ دلوقتي" in body or "محتاج وقت أطول" in body
-    assert "٢ من ٣" in body
+    # 3.5.751 (Main, 1 Jan 09:46 EET): the per-part sentence stays; the coverage count does not.
+    assert "جاوبت على" not in body, body
+    assert "والباقي ماعرفتهوش" not in body, body
 
 
 def test_an_open_part_that_returns_nothing_says_so_instead_of_unknown(monkeypatch):

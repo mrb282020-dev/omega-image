@@ -1,57 +1,73 @@
-"""3.5.755: an answer to a price question is never a dead end.
+"""A price answer is never a dead end - tested through the chat's own entry point.
 
-Measured live 1 Jan 10:16 EET on 3.5.754: «بكام الـCV؟» answered «الـ CV متاح على أي خطة.» - 23
-characters. True, and empty. Removing the false free claim took the offer with it, so a customer who
-asked about a price got a sentence that told them nothing and invited nothing.
+3.5.755 put the offer inside `_catalog_price_answer` and tested it by calling that function with
+rows already in hand. It passed, and it proved nothing: measured on the tree, «بكام الـCV؟» never
+reached that function at all - it answered `_NO_PRICE_ROW_LINE` (72 characters, ending «جرّب تسأل
+تاني بعد شوية»), and «عايز أعمل سيرة ذاتية» answered 23 characters from a different branch. A test
+that hands a function its arguments is a test of the function; a customer walks the route.
 
-The rule these tests hold is not a character count for its own sake. A price answer that carries a
-**number** is complete at 21 characters («تصميم البوست 65 جنيه.») - the figure is the answer. A
-price answer that carries **no number** has to carry the next step, or it is a dead end: that is
-what 23 characters meant, and that is what fails here.
+Main, 1 Jan 10:25 EET: the offer belongs at the end of the reply path, and the test has to walk the
+same entrance the message walks.
+
+The rule, in full:
+- an answer with a **figure** is complete and is left alone;
+- an answer with **no figure** carries a next step the customer or the product can take;
+- «جرّب تسأل تاني بعد شوية» is patience, not a next step.
 """
 import conftest  # noqa: F401 - puts the app tree on sys.path
 
 import re
 
+import pytest
+from starlette.testclient import TestClient
+
 import omega.api as api
 
 NEXT_STEP = "أقدر أبدأ"
+PATIENCE = "جرّب تسأل تاني بعد شوية"
+
+# The questions Omar and the style trainer actually ask, matched to the catalogue and not.
+ASKS = ["بكام الـCV؟", "بكام الغلاف؟", "سعر الغلاف", "بكام المقال", "بكام السيرة الذاتية",
+        "عايز أعمل سيرة ذاتية", "بكام البوست؟", "بكام موقع شركة؟", "بكام الفيديو؟"]
 
 
-def _answers():
-    for row in api.SERVICE_CATALOG:
-        name = str(row.get("name") or "")
-        yield name, api._catalog_price_answer([row], "بكام " + name)
+@pytest.fixture()
+def client():
+    return TestClient(api.app)
 
 
-def test_an_answer_without_a_price_carries_a_next_step():
-    offenders = []
-    for name, ans in _answers():
-        if re.search(r"\d", ans):
-            continue                      # a figure is the answer; it needs nothing added
-        if NEXT_STEP not in ans or len(ans) < 45:
-            offenders.append((name, len(ans), ans))
-    assert not offenders, offenders
+_N = [0]
 
 
-def test_an_answer_with_a_price_still_carries_its_price():
-    """The other half: nothing may be emptied in the name of a longer reply."""
-    offenders = []
-    for row in api.SERVICE_CATALOG:
-        line = str(row.get("line") or "")
-        if not re.search(r"\d", line):
-            continue
-        name = str(row.get("name") or "")
-        ans = api._catalog_price_answer([row], "بكام " + name)
-        if not re.search(r"\d", ans):
-            offenders.append((name, ans))
-    assert not offenders, offenders
+def _ask(client, q):
+    """One visitor per question. The chat allows 20 messages a minute per identity, and a test
+    file that fires nineteen on one cookie measures that limit instead of the answer - which is
+    exactly how the ten-question runner lied to me earlier today."""
+    _N[0] += 1
+    r = client.post("/api/webchat", json={"message": q},
+                    headers={"origin": "https://omega-ai-z5fx.onrender.com",
+                             "cookie": "omega_visitor=price-dead-end-%d" % _N[0]}).json()
+    return str(r.get("answer") or "")
 
 
-def test_the_cv_answer_that_was_23_characters_is_not_a_dead_end():
-    rows = [r for r in api.SERVICE_CATALOG if str(r.get("name")) == "سيرة ذاتية"]
-    ans = api._catalog_price_answer(rows, "بكام الـCV؟")
-    assert NEXT_STEP in ans, ans
-    assert len(ans) > 40, (len(ans), ans)
-    # and it still makes no claim about the price, because the pricing model is undecided
-    assert "مجاني" not in ans.replace("المجاني", ""), ans
+@pytest.mark.parametrize("q", ASKS)
+def test_every_price_question_through_the_chat_ends_with_a_step(client, q):
+    a = _ask(client, q)
+    assert a.strip(), (q, "empty answer")
+    if re.search(r"\d", a):
+        return                      # the figure is the answer; nothing is added to it
+    assert NEXT_STEP in a, ("رد سعر بلا خطوة تالية: %r -> %r" % (q, a))
+    assert PATIENCE not in a, ("رد سعر بيطلب الصبر بدل خطوة: %r -> %r" % (q, a))
+
+
+def test_a_priced_answer_keeps_its_figure(client):
+    a = _ask(client, "بكام البوست؟")
+    assert re.search(r"\d", a), a
+    assert NEXT_STEP not in a, "an answer that carries its price needs no offer: %r" % (a,)
+
+
+def test_no_price_answer_claims_a_service_is_free(client):
+    for q in ASKS:
+        a = _ask(client, q)
+        assert "مجاني على أي خطة" not in a, (q, a)
+        assert "free on any plan" not in a.lower(), (q, a)

@@ -49,6 +49,34 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.756
+
+Base: live 3.5.755 (`666460b`, 08:24:14Z). Files: `app/omega/api.py`,
+`tests/test_price_answer_is_not_a_dead_end.py`, `Dockerfile`, this file.
+
+**The next step moves to the exit of the reply path, and the test moves to the chat's door** (Main,
+1 Jan 10:25 EET). 3.5.755 put the offer inside `_catalog_price_answer` and tested it by handing
+that function its rows. It passed and proved nothing: on the tree, «بكام الـCV؟» never reached that
+function - it answered `_NO_PRICE_ROW_LINE`, 72 characters ending «جرّب تسأل تاني بعد شوية» - and
+«عايز أعمل سيرة ذاتية» answered 23 characters from another branch. **A test that hands a function
+its arguments is a test of the function; a customer walks the route.**
+
+- `_price_next_step` runs at the outermost exit of the turn, so every branch that produces a final
+  answer passes it: the catalogue, the price refusal, and the ones nobody has looked at yet.
+- A price answer **with** a figure is left alone («تصميم البوست 65 جنيه.» needs nothing added).
+  A price answer **without** one gets «أقدر أبدأ فيه لو تحب.».
+- **«جرّب تسأل تاني بعد شوية» is patience, not a next step** - it asks the customer to wait, not to
+  do anything - so the refusal lines now end with the offer instead: `_NO_PRICE_ROW_LINE` and
+  `_PRICE_NO_SOURCE`.
+- The offer inside `_catalog_price_answer` is gone. One place, or it is two places that disagree.
+
+Tests: `tests/test_price_answer_is_not_a_dead_end.py` (11) - nine real questions («بكام الـCV؟»,
+«سعر الغلاف», «بكام المقال», «بكام السيرة الذاتية», «عايز أعمل سيرة ذاتية», «بكام البوست؟», «بكام
+موقع شركة؟», «بكام الفيديو؟») driven through `POST /api/webchat` with the raw message, a priced
+answer that keeps its figure and gets no offer, and no answer claiming a service is free.
+
+---
+
 ## 1 January 2027 - 3.5.755
 
 Base: live 3.5.754 (`8725f06`, deployed 08:15:43Z). Files: `app/omega/api.py`,

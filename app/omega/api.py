@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.755"
+VERSION = "3.5.756"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16508,12 +16508,9 @@ def _catalog_price_answer(rows, low=""):
                     _one += (" ولو تقصد فحص الفيديو أو الصورة، فده %s"
                              % str(_r.get("price_text") or "").rstrip("."))
                     break
-        # 3.5.755 (Main, 1 Jan 10:16 EET): «بكام الـCV؟» answered «الـ CV متاح على أي خطة.» -
-        # 23 characters, true, and a dead end. Removing the free claim removed the offer that
-        # travelled with it. The price stays neutral (the model is undecided), and the next step
-        # comes back: an offer is not a price claim, so it is safe under all four pricing models.
-        if not _re.search(r"\d", _one) and "أقدر أبدأ" not in _one:
-            _one += " أقدر أبدأ فيه لو تحب."
+        # 3.5.756: the offer is not added here. It was, in 3.5.755, and the real path never
+        # reached this branch - `_price_next_step` at the end of the reply does it for every
+        # branch at once. One place, or it is two places that disagree.
         return _one
     _lines = [str(r.get("line") or r.get("price_text") or "").strip() for r in rows[:3]]
     return ("فيه أكتر من حاجة بالاسم ده، وكل واحدة سعرها مختلف: " + " | ".join(_lines)
@@ -24900,7 +24897,7 @@ def _host_of(r) -> str:
 # chair and the ticket question produced model-voice wordings because no deterministic answer
 # existed for a price question with no row - the model was free to refuse in its own words, and
 # a refusal in the model's voice is one prompt change away from a confident wrong number.
-_NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية.")
+_NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. أقدر أبدأ فيه لو تحب.")
 # 3.5.629 (Main 11:36, approved wording): three facts, three sentences. One string used to mean
 # "we could not reach the page", "we found the answer and threw it away", and "that is not in our
 # list", so a reader could not tell an outage from a guard eating a correct answer, and neither
@@ -30274,7 +30271,7 @@ def _task_steps(goal: str) -> list:
 # جنيه» and zero sources behind it, because the answer guards were written into the chat route
 # and not into the engine. A client cannot tell which door an answer came through, so every door
 # this file owns passes the same net now.
-_PRICE_NO_SOURCE = "مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. جرّب تسأل تاني بعد شوية."
+_PRICE_NO_SOURCE = "مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. أقدر أبدأ فيه لو تحب."
 _UNSOURCED_RANGE = _re.compile(
     r"(?:متوسط|يتراوح|بتتراوح|بين)\s*[^\d\u0660-\u0669]{0,14}[\d\u0660-\u0669][\d.,\u0660-\u0669]*"
     r"\s*(?:و|إلى|الى|-|لـ)\s*[\d\u0660-\u0669]", _re.I)
@@ -45739,6 +45736,13 @@ async def _webchat_impl(request: Request):
                 res["answer"] = _a
     except Exception:  # noqa: BLE001 - verification never fails a turn
         _guard_err("webchat:code_verify")
+    # 3.5.756 (Main, 1 Jan 10:25 EET): the outermost exit of the chat turn, which is where every
+    # branch merges - the catalogue answer, the price refusal, and the ones I have not seen. A
+    # guard inside one branch is a guard on the branch you happened to look at.
+    try:
+        res["answer"] = _price_next_step(_msg, res.get("answer"))
+    except Exception:  # noqa: BLE001 - a next step never costs a reply
+        _guard_err("webchat:next_step")
     return res
 
 
@@ -55429,6 +55433,43 @@ _DOT_THEN_ARABIC = _re.compile(r"(?<=[^\d\s.])\.(?=[\u0621-\u064A])")
 _DOT_THEN_NUMBER = _re.compile(r"(?<=[^\d\s.])\.(?=\d{1,2}\.)")
 
 
+# 3.5.756 (Main, 1 Jan 10:25 EET): the next step belongs at the end of the reply path, not inside
+# one function. The offer I put in `_catalog_price_answer` was reached by a test that called that
+# function with rows already in hand - and by nobody on the real path: measured on the tree,
+# «بكام الـCV؟» answered `_PRICE_NO_SOURCE` (72 characters, ending «جرّب تسأل تاني بعد شوية») and
+# «عايز أعمل سيرة ذاتية» answered 23 characters from a different branch. Two branches, one offer,
+# and the offer was in neither. So it moves here, where every reply passes exactly once.
+_NEXT_STEP = "أقدر أبدأ فيه لو تحب."
+# «جرّب تسأل تاني بعد شوية» is patience, not a next step: it asks the customer to wait, not to do
+# anything. For a price question it is replaced by the offer.
+_PATIENCE = "جرّب تسأل تاني بعد شوية."
+_PRICE_ASK_RE = _re.compile(r"(?:بكام|بكم|كام|سعر|أسعار|اسعار|تكلفة|تكلفه|price|cost)", _re.I)
+_SERVICE_HINT = tuple(str(r.get("name") or "") for r in SERVICE_CATALOG) + (
+    "سيرة", "سي في", "cv", "resume", "لوجو", "غلاف", "مقال", "بوست", "فيديو", "موقع", "بوت",
+    "ترجمة", "وصف منتج", "مراجعة")
+
+
+def _price_next_step(msg: str, ans: str) -> str:
+    """A price answer with no figure carries a next step. A price answer with a figure is left."""
+    try:
+        a = str(ans or "")
+        m = str(msg or "")
+        if not a.strip() or not m:
+            return ans
+        low = m.lower()
+        if not _PRICE_ASK_RE.search(low) and not any(w in low for w in _SERVICE_HINT):
+            return ans
+        if _re.search(r"\d", a):
+            return ans                       # the figure is the answer; nothing is added to it
+        if _NEXT_STEP in a:
+            return ans
+        if _PATIENCE in a:
+            return a.replace(_PATIENCE, _NEXT_STEP).strip()
+        return a.rstrip() + " " + _NEXT_STEP
+    except Exception:  # noqa: BLE001 - a next step never costs a reply
+        return ans
+
+
 def _final_clean(ans, msg="", srcs=None):
     """Last pass on every reply: no citation tag without a real source behind it, and no
     stray diacritics inside colloquial Arabic."""
@@ -55570,6 +55611,8 @@ def _final_clean(ans, msg="", srcs=None):
         if isinstance(a, str) and a:
             a = _DOT_THEN_NUMBER.sub(". ", a)
             a = _DOT_THEN_ARABIC.sub(". ", a)
+        # 3.5.756: the last thing that happens to every reply, after every guard.
+        a = _price_next_step(mm, a)
         if _fcs and (_fcs[-1][1] - _fcs[0][1]) > 1.5:
             logging.getLogger("omega.clean").info(
                 "final_clean steps: %s",

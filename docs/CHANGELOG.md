@@ -49,6 +49,44 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.754
+
+Base: live 3.5.753 (93cf954, the `/ready` fix that hosting deployed at 08:02Z). **The first
+numbering of this build was 3.5.753, cut on 3.5.752 and therefore missing the `/ready` fix** - Main
+caught it before it shipped (1 Jan 10:08 EET). Rule from here: read `/ready` from the live service
+and take the next number from it, not from the last number anyone said out loud. This patch is cut
+on the live tree and `git apply --check` was run against a clone of it, not against the tree it was
+written on.
+
+Base: 3.5.752. Files: `app/omega/api.py`, `tests/test_no_free_claims.py` (new), `Dockerfile`, this
+file.
+
+**The product stops confirming that a priced service is free** (Main, 1 Jan 10:02 EET). Measured on
+live 3.5.752, 4 of 8 replies carried «مجانًا على أي خطة» about services that are priced or sit
+inside a paid plan: «تصميم اللوجوهات ... متاحة مجانًا على أي خطة» while the logo is a 300 EGP row,
+and «وصف المنتجات ... متاحة مجانًا» while a product description is inside Pro or Business. A wrong
+price with a confident sentence is the worst kind of wrong: the customer acts on it.
+
+The pricing model itself is undecided (open queue item 11, four models in the product at once), so
+the move that is safe in all four is the same - **stop confirming free**. Nothing here changes a
+price or a description; it removes a claim:
+
+- The catalogue's three `مجاني على أي خطة` rows (cover, article, CV) and the logo's «ومجاني جوه أي
+  باكج» now say «متاح/التفاصيل حسب الباكج». No price moved.
+- The English mirror lines said «free on any plan» for post design, cover, article and CV - two of
+  them beside an Arabic row that carries a price. They say «available on any plan» now.
+- The prompt clause that licensed a free claim when the catalogue said so is gone; it now forbids
+  the claim outright: «ممنوع تقول عن أي خدمة إنها مجانية ... الحياد: «متاحة» بس». The price-list
+  rule says the same in one line.
+- The free-tools pages' «مجانًا من أوميجا» became «من أوميجا» (24 strings), and the CV-summary and
+  post SEO lines lost «مجانًا». The lead already says «من غير حساب», which is the useful fact.
+
+Guard: `tests/test_no_free_claims.py` (2) - line by line, a service name beside a free word fails
+the build unless the line names the Free plan as a tier («المجاني»), or is the free sample, or is a
+rule forbidding the claim. And the catalogue itself may not carry a free claim.
+
+---
+
 ## 1 January 2027 - 3.5.752
 
 Base: 3.5.751. Files: `app/omega/api.py`, `tests/test_no_coverage_report.py` (new),

@@ -153,3 +153,11 @@ BUILD_LESSONS.md
 api_3.5.*.py             the version-named snapshots each build was made from (history)
 Dockerfile.523 .legacy .life .browser   the older build recipes (history, not used by the site)
 ```
+
+## Known debt
+
+- Two orphan images sit in GHCR for commits whose tests failed (`sha-bb8709fa…`, `sha-5da7778c…`),
+  left by the pipeline that pushed before it tested. Nothing tags them `latest` and no rollback
+  reaches them. They cannot be deleted from here: the registry API answers 405 UNSUPPORTED and the
+  token in use has no packages scope. Left in place on purpose (Main, 1 Jan 05:15) - the pipeline
+  no longer creates more of them.

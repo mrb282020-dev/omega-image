@@ -15,7 +15,8 @@ from omega import api
 def test_counter_attributes_a_call_by_address():
     assert api._net_guess("https://api.github.com/repos/mreb/omega-jobs/contents/a.py") == "anim"
     assert api._net_guess("https://api.github.com/repos/x/y/contents/index.html") == "publish"
-    assert api._net_guess("https://api.cloudflare.com/client/v4/accounts/1/ai/run/x") == "publish"
+    # 3.5.746 (Main 05:15): inference is not publishing - same base URL, different spending.
+    assert api._net_guess("https://api.cloudflare.com/client/v4/accounts/1/ai/run/x") == "infer"
     assert api._net_guess("https://ep-1.us-west-2.aws.neon.tech/sql") == "store"
     assert api._net_guess("https://generativelanguage.googleapis.com/v1/models") == "other"
 

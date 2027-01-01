@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.745"
+VERSION = "3.5.746"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -69038,7 +69038,7 @@ except Exception as _exc:  # noqa: BLE001 - a module that fails must not stop th
 _NET = {"minute": {}, "total": {}, "at": _time.time()}
 _NET_CTX = threading.local()
 _NET_LOCK = threading.Lock()
-_NET_CLASSES = ("memory", "store", "uploads", "publish", "anim", "other")
+_NET_CLASSES = ("memory", "store", "uploads", "publish", "infer", "serve", "anim", "other")
 
 
 def _net_cls(name):
@@ -69080,6 +69080,11 @@ def _net_guess(url):
     u = u.lower()
     if "omega-jobs" in u:
         return "anim"
+    # 3.5.746 (Main 05:15): Cloudflare AI runs on the same /client/v4 base as the publishing API,
+    # so inference was being counted as "publish". That inflates the publishing number and hides
+    # the inference one - and the first question anyone asks is "what are we paying for".
+    if "/ai/run/" in u or "/ai/models" in u:
+        return "infer"
     if "api.github.com" in u or "cloudflare.com/client/v4" in u:
         return "publish"
     if "neon.tech" in u:
@@ -69129,6 +69134,33 @@ def _net_loop():
 
 
 threading.Thread(target=_net_loop, name="omega-net", daemon=True).start()
+
+
+# --- 3.5.746 (Main 05:15): the counter was measuring half the story -------------------------------
+# It counted what we SEND to providers and nothing we SERVE to visitors, and the 5.78 GB that
+# stopped the workspace in December was mostly pages, JS and images going out to people opening the
+# site. A counter that watches only the provider half will say "we are fine" while the bill says
+# otherwise. This counts the response bytes too, so the log line separates the two: "serve" is what
+# visitors cost, everything else is what the machinery costs.
+@app.middleware("http")
+async def _om_serve_meter(request, call_next):
+    response = await call_next(request)
+    try:
+        _it = getattr(response, "body_iterator", None)
+        if _it is None:
+            _net_add(len(getattr(response, "body", b"") or b""), "serve")
+        else:
+            async def _counted(_inner=_it):
+                async for _chunk in _inner:
+                    try:
+                        _net_add(len(_chunk) if _chunk else 0, "serve")
+                    except Exception:  # noqa: BLE001 - counting never breaks a response
+                        _guard_err("net:serve_chunk")
+                    yield _chunk
+            response.body_iterator = _counted()
+    except Exception:  # noqa: BLE001 - a meter that fails must not fail the request
+        _guard_err("net:serve")
+    return response
 
 
 # --- 3.5.743 (Main 04:48): the schema is created at boot, not by the first user of a feature ----

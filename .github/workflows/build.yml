@@ -58,10 +58,13 @@ jobs:
           # nothing else. The test stage adds pytest on purpose, so they belong to the production
           # image (next step), not here - running them here would fail for the right reason in the
           # wrong place, which is how a gate teaches people to ignore it.
+          # The lock tests assert that the SHIPPING image holds exactly requirements.lock. The test
+          # stage installs pytest on purpose, so they are measured on the production image by the
+          # next step instead of failing here for the right reason in the wrong place.
           docker run --rm omega-test:"${{ github.sha }}" \
-            python -m pytest -q --ignore=/app/tests/live \
-            --deselect /app/tests/test_lock_matches_environment.py \
-            --deselect /app/tests/test_dependencies.py 2>&1 | tail -60
+            python -m pytest -q --tb=line --ignore=/app/tests/live \
+            --ignore=/app/tests/test_lock_matches_environment.py \
+            --ignore=/app/tests/test_dependencies.py 2>&1 | tail -80
 
       # 3.5.740 (Main 04:03): the lock guarantee, measured where it is true - the image that ships.
       - name: the shipped image holds exactly the lock

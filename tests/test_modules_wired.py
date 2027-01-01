@@ -17,7 +17,11 @@ import warnings
 
 warnings.filterwarnings("ignore", category=SyntaxWarning)  # api.py has old escape sequences
 
-APP = pathlib.Path(__file__).resolve().parents[1] / "app" / "omega"
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+# 3.5.740 (Main 04:29): the repo lays the package out at app/omega, the image at /app/omega with
+# the tests beside it. This gate reads the tree, so it has to find the tree wherever it is - it was
+# failing in the image for the layout, not for dead code, which is a gate lying in the safe direction.
+APP = next((p for p in (_ROOT / "app" / "omega", _ROOT / "omega") if p.is_dir()), _ROOT / "app" / "omega")
 
 # Modules nothing imports on purpose, and cannot be dead code: the entry point and the marker.
 STRUCTURAL = {

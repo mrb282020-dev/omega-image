@@ -53,7 +53,14 @@ BROWSER_KEY = str(os.environ.get("OMEGA_BROWSER_KEY") or "")
 # 3.5.664 (Main 12:37): 50 was the whole turn's patience, and the comment below records one
 # read that took 50.6 seconds. Twelve is enough for an awake instance and short enough that a
 # sleeping one cannot hold a customer.
-BROWSER_BUDGET_S = float(os.environ.get("OMEGA_BROWSER_BUDGET_S") or 12.0)
+BROWSER_BUDGET_S = float(os.environ.get("OMEGA_BROWSER_BUDGET_S") or 25.0)
+# 3.5.751 (Main, 1 Jan 06:49 EET): the read used to be capped at 8 seconds, and the real read on
+# the service is 10.6-10.7 seconds - measured twice by hosting. So every read was cut before the
+# page arrived, the function returned 0 characters, and the map looked open while it was closed:
+# no exception, no log, nothing. A cap below the real time is worse than no cap, because it fails
+# silently. The ceiling is now above the measurement with room, and a read that still runs out
+# raises instead of returning an empty page.
+BROWSER_READ_MAX_S = float(os.environ.get("OMEGA_BROWSER_READ_MAX_S") or 25.0)
 
 
 def _browser_read(url, ms=None):
@@ -79,18 +86,33 @@ def _browser_read(url, ms=None):
         LOG.info("browser warm-up failed in %dms, not reading: %r",
                  int((time.time() - t0) * 1000), exc)
         return 0, ""
-    left = min(max(4.0, ms - (time.time() - t0)), 8.0)
+    # 3.5.751: no floor above the caller's own budget. The old `max(6.0, ...)` guaranteed six
+    # seconds of read against a service that had just refused, and it also overrode a caller that
+    # asked for less. The budget is the budget; only the ceiling above it changed.
+    left = min(BROWSER_READ_MAX_S, max(1.5, ms - (time.time() - t0)))
     try:
         u = BROWSER + "/read?" + urllib.parse.urlencode({"url": url})
         with urllib.request.urlopen(urllib.request.Request(
                 u, headers=dict(HDRS, **{"x-omega-key": BROWSER_KEY})), timeout=left) as r:
             data = json.loads(r.read().decode("utf-8", "ignore") or "{}")
-        if data.get("ok") and str(data.get("text") or "").strip():
-            LOG.info("browser read %s in %dms", url, int((time.time() - t0) * 1000))
-            return 200, str(data.get("text") or "")
-    except Exception as exc:  # noqa: BLE001 - a dead leg is not a broken answer
-        LOG.info("browser read failed %s: %r", url, exc)
-    return 0, ""
+        text = str(data.get("text") or "")
+        if data.get("ok") and text.strip():
+            LOG.info("browser read %s in %dms (%d chars)", url, int((time.time() - t0) * 1000),
+                     len(text))
+            return 200, text
+        # 3.5.751: a 200 with an empty body is the failure that hid this defect. It is now an
+        # error with a name, so the caller and the log both see it.
+        LOG.warning("browser read returned no text for %s after %dms: %r",
+                    _src_host(url), int((time.time() - t0) * 1000),
+                    str(data.get("error") or "")[:80])
+        raise RuntimeError("browser read returned no text for %s" % _src_host(url))
+    except RuntimeError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a dead leg is not a broken answer, but it is said
+        LOG.warning("browser read failed %s after %dms: %r", _src_host(url),
+                    int((time.time() - t0) * 1000), exc)
+        raise RuntimeError("browser read did not finish for %s (%s)"
+                           % (_src_host(url), type(exc).__name__))
 
 
 _WAF_MARK = "Request Rejected"

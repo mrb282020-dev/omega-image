@@ -11,6 +11,55 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 1 January 2027 - 3.5.751 ("open this link" reads through the deployed service)
+
+Base: 3.5.750. Files: `app/omega/api.py`, `tests/test_open_link.py` (new), `Dockerfile`, this file.
+A feature on its own, after 3.5.750 carried the security change alone - Main, 1 Jan 06:31 EET.
+
+**The chat's link opener now reads through `/read`** (Main, 1 Jan 06:28 EET). It used to call the
+embedded client's `_bc.open()`, which posts to `/browser-run` - a route the deployed service does
+not serve (measured 1 Jan 06:13 EET: 404 on GET and POST). Live 1 Jan 06:20 EET, «افتح
+https://example.com» answered «مش بقدر أفتح لينكات خارجية مباشرة» with no tool at all.
+
+- `_open_link(url)` calls `{OMEGA_BROWSER_URL}/read?url=…` with `x-omega-key`, the same route and
+  the same key `source_map` uses. One service, one door.
+- Limits: one page per request, 12s deadline, page text capped at 12000 characters before the
+  tool's own 700. The existing `_tool_gate` still decides who may use it at all.
+- A 401, a 503, a dead service, or HTML where JSON was expected all answer the visitor one line -
+  «مش قادر أفتح الرابط ده دلوقتي.» - and never page text or a trace.
+- A request that also asks for a click or a fill is answered «أقدر أفتح الرابط وأقرا اللي فيه، لكن
+  مش بضغط على حاجة ولا بكتب جوه الصفحة.» (Main approved the wording, 1 Jan 06:31 EET: «مش بضغط»
+  alone reads as pressing, not clicking.)
+- No new `urlopen` site: `_http_text` gained an optional `headers` argument instead, so the guard
+  stays at 107.
+
+**Two defects hosting measured on the deployed pair, both in this build** (Main, 1 Jan 06:49 EET):
+
+1. **The browser read was capped below the real read.** `source_map._browser_read` allowed 8
+   seconds; the deployed service takes **10.6s and 10.7s** for one page, measured twice. So every
+   read was cut before the page arrived and the function returned `0` characters - no exception, no
+   log, a door that looked open. The ceiling is now 25s (`OMEGA_BROWSER_READ_MAX_S`), the floor that
+   overrode a caller's own budget is gone, and a read that still runs out **raises**
+   (`browser read did not finish for <host> (TimeoutError)`) instead of returning an empty page. An
+   empty page with `ok: true` is an error too, not a 200.
+2. **`busy: another page is open` survived until a restart** (three times on hosting). The slot is
+   an `asyncio.Lock` held with `async with`, which releases on an exception - what it does not
+   survive is a handler that never returns. `browser_app.py` now bounds every request with
+   `asyncio.wait_for` (504 on the deadline), so a cancelled handler unwinds through `async with`
+   and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
+   that never comes back is visible before someone restarts the service.
+
+Tests: `tests/test_browser_read_cap.py` (4) - the ceiling is above the measured 10.7s, a read
+inside it returns its text, a read that runs out raises within the budget, an empty page is an
+error. `tests/test_browser_gate.py` gains two: a hung handler is cancelled with 504 and the slot is
+free afterwards, and `/health` carries `busy_s`.
+
+Tests: `tests/test_open_link.py` (6) - no key says not configured, a 401 is a sentence, a dead
+service is not a crash, a page comes back with its title and text and the key travels with the
+call, HTML instead of JSON is refused, and the text is capped.
+
+---
+
 ## 1 January 2027 - 3.5.750 (retention and the owner's consumption page)
 
 Files: `app/omega/retention.py` (new), `app/omega/api.py`, `tests/test_retention.py` (new),

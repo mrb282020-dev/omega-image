@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.750"
+VERSION = "3.5.751"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -4083,6 +4083,47 @@ _JOBS_CAP_MSG = ("وصلت لحد المهام والمراقبة المسموح
                  "أي سؤال عادي أقدر أجاوبك عليه عادي، والمهام ترجع بكرة.")
 _TOOL_OFF_MSG = "الأداة دي متقفلة مؤقتاً. جرّب تاني بعد شوية."
 _GOOGLE_FAIL = "مش قادر أوصل لجوجل دلوقتي. جرّب تاني بعد شوية."
+# 3.5.750 (Main, 1 Jan 06:28 EET): "open this link" reads the page through the deployed browser
+# service's `/read` - the route that exists and that `source_map` already uses - instead of the
+# embedded client's `/browser-run`, which the deployed app does not serve (measured 1 Jan 06:13
+# EET: 404 on both GET and POST). One service, one route, one key.
+_BROWSER_SVC = (_os.environ.get("OMEGA_BROWSER_URL")
+                or "https://omega-browser.onrender.com").rstrip("/")
+_BROWSER_KEY = str(_os.environ.get("OMEGA_BROWSER_KEY") or "")
+_OPEN_LINK_MAX = 12000     # characters of page text we will carry, before the tool's own 700
+_OPEN_LINK_S = 12.0        # one page, one deadline
+
+
+def _open_link(url: str, timeout: float = _OPEN_LINK_S) -> dict:
+    """Read one page through the browser service. Never raises; always returns a dict with `ok`.
+
+    The service answers 401 without the key and 503 when it has no key configured, and both are
+    said to the visitor as "not right now" - never as page text, and never as a stack trace.
+    """
+    if not _BROWSER_KEY:
+        return {"ok": False, "error": "browser_not_configured"}
+    try:
+        raw = _http_text(_BROWSER_SVC + "/read?" + urllib.parse.urlencode({"url": url}),
+                         timeout=timeout, ua="omega-chat",
+                         headers={"x-omega-key": _BROWSER_KEY, "accept": "application/json"})
+    except urllib.error.HTTPError as exc:
+        _guard_err("open_link:http")
+        return {"ok": False, "error": "unauthorized" if exc.code in (401, 403) else "service_down"}
+    except Exception as exc:  # noqa: BLE001 - a dead service is a sentence, not a crash
+        _guard_err("open_link:dead")
+        logging.getLogger("omega.browser").info("open link failed %r", exc)
+        return {"ok": False, "error": "service_down"}
+    try:
+        d = json.loads(raw or "{}")
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "error": "bad_response"}
+    if not d.get("ok"):
+        return {"ok": False, "error": str(d.get("error") or "failed")[:40],
+                "blocked": bool(d.get("blocked"))}
+    return {"ok": True, "url": str(d.get("url") or url), "title": str(d.get("title") or ""),
+            "text": str(d.get("text") or "")[:_OPEN_LINK_MAX]}
+
+
 _BROWSER_ERR = {
     "browser_not_configured": "المتصفح مش متظبط على السيرفر دلوقتي.",
     "browser_budget_used": "وصلت لحد فتح الصفحات المسموح بيه النهاردة. الباقي بكرة.",
@@ -4093,6 +4134,10 @@ _BROWSER_ERR = {
     "ambiguous_label": "فيه أكتر من خانة بالاسم ده، فمكتبتش حاجة.",
     "host_changed": "الصفحة حولت لموقع تاني، فوقفت عند كده.",
     "private_address": "العنوان ده مش مسموح أفتحه.",
+    # 3.5.750: the service is there but refuses us, or is not there at all. One line for both.
+    "unauthorized": "مش قادر أفتح الرابط ده دلوقتي.",
+    "service_down": "مش قادر أفتح الرابط ده دلوقتي.",
+    "bad_response": "مش قادر أفتح الرابط ده دلوقتي.",
     "bad_url": "اللينك لازم يبدأ بـ https، ومش هفتحه غير كده.",
     "captcha": "الصفحة فيها تحقق بشري، ومش بعديه.",
     "daily_cap": "وصلت لحد فتح الصفحات المسموح بيه النهاردة.",
@@ -8142,8 +8187,7 @@ def _tool_answer(request, msg: str):
             _gate = _tool_gate(cid, "browser")
             if _gate:
                 return _gate
-            _bc = _SECRETS.get("browser_obj")
-            if not _bc:
+            if not _BROWSER_KEY:
                 return _tool_reply(_BROWSER_ERR["browser_not_configured"], "browser", {"error": "not_configured"})
             _u = _burl.group(0).rstrip(".,،)]")
             _hm = _re.match(r"https?://([^/]+)", _u)
@@ -8163,12 +8207,12 @@ def _tool_answer(request, msg: str):
                         _steps.append({"op": "press", "key": "Enter"})
                     elif _t:
                         _steps.append({"op": "click", "text": _t[:120]})
-            try:
-                _r = _bc.open(cid, _host, _u, _steps or None)
-            except Exception as _be:  # noqa: BLE001 - a failed step is said, never guessed
-                _code = str(_be)
-                return _tool_reply(_BROWSER_ERR.get(_code, "المتصفح مقدرش ينفذ الطلب."), "browser",
-                                   {"error": _code})
+            if _steps:
+                # 3.5.750 (Main, 1 Jan 06:28 EET): reading is what this path does now. Saying so is
+                # better than parsing a click and silently not doing it. Wording for Main.
+                return _tool_reply("أقدر أفتح الرابط وأقرا اللي فيه، لكن مش بضغط على حاجة "
+                                   "ولا بكتب جوه الصفحة.", "browser", {"error": "read_only"})
+            _r = _open_link(_u)
             if not _r.get("ok"):
                 _code = str(_r.get("error") or "")
                 _extra = (" (%s)" % _r.get("count")) if _r.get("count") else ""
@@ -23672,8 +23716,14 @@ def _gemini_answer_raw(system: str, prompt: str, timeout: float = 20.0, max_toke
     return _groq_answer(system, prompt, timeout, max_tokens)
 
 
-def _http_text(url: str, timeout: float = 6.0, ua: str = _SEARCH_UA) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept-Language": "ar,en;q=0.8"})
+def _http_text(url: str, timeout: float = 6.0, ua: str = _SEARCH_UA, headers=None) -> str:
+    # 3.5.750 (Main, 1 Jan 06:28 EET): `headers` is how the browser service is called now that it
+    # needs the shared key. One helper with an optional header beats a second urlopen site: the
+    # guard counts those, and a new one would be a new place for a request to be made from.
+    _h = {"User-Agent": ua, "Accept-Language": "ar,en;q=0.8"}
+    if headers:
+        _h.update({str(k): str(v) for k, v in dict(headers).items()})
+    req = urllib.request.Request(url, headers=_h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 

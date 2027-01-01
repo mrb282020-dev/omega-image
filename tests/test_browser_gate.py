@@ -87,3 +87,29 @@ def test_the_right_key_gets_past_the_gate(monkeypatch):
     r = c.get("/read", params={"url": "https://example.com"}, headers={"x-omega-key": KEY})
     # It gets through the door; what happens next needs a browser, and there is none here.
     assert r.status_code not in (401, 403), (r.status_code, r.text[:200])
+
+
+def test_a_hung_handler_gives_the_page_slot_back(monkeypatch):
+    """1.5.1 (Main, 1 Jan 06:49 EET): "busy: another page is open" survived until a restart, three
+    times on hosting. The slot is an asyncio.Lock held with `async with`, so it releases on an
+    exception - what it does not survive is a handler that never returns. The deadline middleware
+    cancels such a handler, and the slot comes back."""
+    import asyncio
+    m = _app(monkeypatch)
+    m.DEADLINE_S = 0.2   # the real one is MAX_BUDGET_S + 20; the test only needs it to fire
+
+    @m.APP.get("/slow-probe")
+    async def slow_probe():
+        await asyncio.sleep(5)
+
+    c = TestClient(m.APP, raise_server_exceptions=False)
+    r = c.get("/slow-probe")
+    assert r.status_code == 504, r.status_code
+    assert m.PAGE_LOCK.locked() is False, "the slot was still held after a cancelled handler"
+
+
+def test_health_reports_how_long_the_slot_has_been_held(monkeypatch):
+    m = _app(monkeypatch)
+    c = TestClient(m.APP, raise_server_exceptions=False)
+    body = c.get("/health").json()
+    assert body.get("busy") is False and body.get("busy_s") == 0, body

@@ -30,6 +30,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 TIMEOUT_MS = int(os.environ.get("PAGE_TIMEOUT_MS") or 15000)
 # One page at a time: the lock makes a second caller wait instead of starting a second Chromium.
 PAGE_LOCK = asyncio.Lock()
+_BUSY_AT = {"at": 0.0}
 MAX_BUDGET_S = 120
 MEM_CAP_MB = int(os.environ.get("MEM_CAP_MB") or 420)
 MAX_PAGES = 12
@@ -68,6 +69,23 @@ def _key_state(got: str):
     if not got or not hmac.compare_digest(want, str(got)):
         return False, 401, "unauthorized"
     return True, 200, ""
+
+
+# 1.5.1 (Main, 1 Jan 06:49 EET): "busy: another page is open" stayed until a restart, three
+# times on hosting. The slot is an asyncio.Lock held with `async with`, which releases on an
+# exception - so the lock is not leaking by itself: a handler that never returns never exits the
+# block, and the next caller waits forever. The cure is to bound the handler, not to force the
+# lock: a cancelled handler unwinds through `async with` and gives the slot back.
+# One request, one deadline. Read at call time so a test can shorten it without a new app.
+DEADLINE_S = MAX_BUDGET_S + 20
+
+
+@APP.middleware("http")
+async def _deadline(request, call_next):
+    try:
+        return await asyncio.wait_for(call_next(request), timeout=DEADLINE_S)
+    except asyncio.TimeoutError:
+        return JSONResponse({"ok": False, "error": "timeout"}, status_code=504)
 
 
 @APP.middleware("http")
@@ -340,7 +358,12 @@ async def health():
     return {"ok": True, "service": "omega-browser", "version": VERSION,
             "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked(),
             # 1.5.1: whether the door is armed, never the key itself.
-            "key_set": len(str(os.environ.get(KEY_ENV) or "")) >= 32}
+            "key_set": len(str(os.environ.get(KEY_ENV) or "")) >= 32,
+            # 1.5.1: how long the one-page slot has been held. A number that keeps climbing is a
+            # handler that will never give it back, and that is what "busy until restart" looked
+            # like from the outside.
+            "busy_s": int(max(0.0, time.time() - float(_BUSY_AT.get("at") or 0)))
+            if PAGE_LOCK.locked() else 0}
 
 
 @APP.get("/fingerprint")
@@ -359,6 +382,7 @@ async def fingerprint(url: str, force: int = 0, since: str = ""):
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         try:
             async with async_playwright() as p:
@@ -392,6 +416,7 @@ async def read(url: str, light: int = 1):
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         try:
             async with async_playwright() as p:
@@ -433,6 +458,7 @@ async def collect(req: Request):
     if PAGE_LOCK.locked():
         return {"ok": False, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         rows, pages = [], []
         mem = _mem_mb()
@@ -687,6 +713,7 @@ async def act(req: Request):
     if PAGE_LOCK.locked():
         return {"ok": False, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         log, shots = [], []
         async with async_playwright() as p:
@@ -747,6 +774,7 @@ async def pdf(url: str):
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         try:
             async with async_playwright() as p:
@@ -782,6 +810,7 @@ async def shot(url: str, full: int = 0, width: int = 1280):
     if PAGE_LOCK.locked():
         return {"ok": False, "url": url, "error": "busy: another page is open"}
     async with PAGE_LOCK:
+        _BUSY_AT["at"] = time.time()
         t0 = time.time()
         try:
             async with async_playwright() as p:

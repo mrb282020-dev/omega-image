@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.761"
+VERSION = "3.5.762"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9740,6 +9740,10 @@ def health(request: Request):
                              "boot": dict(_BOOT),
                              "value_missing": {"day": _time.strftime("%Y-%m-%d"),
                                                "n": _diag_read("value_missing")},  # 3.5.731
+                             # 3.5.762: a leg that answered 200 with no text. Not capacity, and
+                             # not success - the number that keeps «answered» honest.
+                             "empty_200": {"day": _time.strftime("%Y-%m-%d"),
+                                           "n": _diag_read("empty_200")},
                              # 3.5.750: the leak guard's second answer, counted. `n` is a turn
                              # that paid the model twice; `replaced` is a turn where even the
                              # second answer leaked and the visitor got the standing refusal.
@@ -21684,6 +21688,28 @@ _GROQ_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
 _GROQ_DRY = {}
 
 
+# 3.5.762 (Main, 1 Jan 12:28 EET): one table of token floors for reasoning models, read by both
+# call sites. A reasoning model spends the budget thinking and returns 200 with an empty content,
+# which every counter reads as a working leg. Measured 1 Jan: openai/gpt-oss-20b at 320 -> 200,
+# 0 chars; the same leg at 2048 -> 200 in 1.99s, 4169 chars. A figure written inline in two places
+# drifts apart within a week, so it lives here and nowhere else.
+_REASONING_MIN_TOKENS = {
+    "openai/gpt-oss-20b": 2048,
+    "glm-4.5-flash": 2048,
+    "glm-4.7-flash": 2048,
+    "gemma-4-31b-it": 2048,
+}
+
+
+def _cap_for(model, max_tokens) -> int:
+    """The caller's budget, raised to the model's floor. Never lowered."""
+    try:
+        floor = int(_REASONING_MIN_TOKENS.get(str(model or "").lower()) or 0)
+        return max(int(max_tokens or 0), floor)
+    except Exception:  # noqa: BLE001 - a budget never fails a call
+        return int(max_tokens or 0)
+
+
 def _reasoning_low(model: str) -> dict:
     """3.4.424 (Main 15:01): gpt-oss reasons before it writes a word, and on the fast leg that
     was measured at 18 seconds of nothing on half the samples. Low effort is the same answer
@@ -21736,7 +21762,7 @@ def _groq_only(system: str, prompt: str, timeout: float = 20.0, max_tokens: int 
             break
         _asked += 1
         body = json.dumps({
-            "model": model, "temperature": _ans_temp(), "max_tokens": max_tokens,
+            "model": model, "temperature": _ans_temp(), "max_tokens": _cap_for(model, max_tokens),
             **_reasoning_low(model),
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": prompt}],
@@ -22090,14 +22116,15 @@ def _pool_call(url, key, model, system, prompt, timeout, max_tokens, meta=None):
         _acct = (os.environ.get("CLOUDFLARE_ACCOUNT_ID")
                  or os.environ.get("CF_ACCOUNT_ID") or "").strip()
         url = _CF_AI_URL % (_acct, model)
-        body = json.dumps({"temperature": _ans_temp(), "max_tokens": max_tokens,
+        body = json.dumps({"temperature": _ans_temp(), "max_tokens": _cap_for(model, max_tokens),
                            "messages": [{"role": "system", "content": system},
                                         {"role": "user", "content": prompt}]}).encode("utf-8")
         _hdrs = {"content-type": "application/json",
                  "user-agent": "OmegaAI/3.4 (+https://omega-ai-z5fx.onrender.com)",
                  "authorization": "Bearer " + key}
     else:
-        body = json.dumps({"model": model, "temperature": _ans_temp(), "max_tokens": max_tokens,
+        body = json.dumps({"model": model, "temperature": _ans_temp(),
+                           "max_tokens": _cap_for(model, max_tokens),
                            **_rl,
                            "messages": [{"role": "system", "content": system},
                                         {"role": "user", "content": prompt}]}).encode("utf-8")
@@ -22403,6 +22430,12 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
                     continue
                 continue
             if not txt:
+                # 3.5.762 (Main, 1 Jan 12:28 EET): an empty 200 is a failure, and it is counted
+                # as one in /health - a leg that answers with nothing looks healthy in `ok`.
+                try:
+                    _diag_bump("empty_200")
+                except Exception:  # noqa: BLE001 - a counter never costs a leg
+                    pass
                 # 3.4.287: Kilo routes kilo-auto/free to a reasoning model, and with a small
                 # token budget that model spends it all on reasoning and returns empty content.
                 # 3.4.295 (Main 04:39): an empty answer is worse than a 429 - it costs a full
@@ -22421,6 +22454,10 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
                 except Exception:  # noqa: BLE001 - the retry is a courtesy
                     txt = ""
                 if not txt:
+                    try:
+                        _diag_bump("empty_200")
+                    except Exception:  # noqa: BLE001
+                        pass
                     st["last_err"] = "empty twice %s" % model
                     log.warning("pool %s %s empty twice; moving on, not cooled", name, model)
                     continue
@@ -23574,7 +23611,7 @@ def _groq_stream_call(system, prompt, timeout, max_tokens, sink) -> str:
     for model in _GROQ_MODELS:
         body = json.dumps({
             "model": model, "stream": True, "temperature": _ans_temp(),
-            "max_tokens": max_tokens, **_reasoning_low(model),
+            "max_tokens": _cap_for(model, max_tokens), **_reasoning_low(model),
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": prompt}],
         }).encode("utf-8")

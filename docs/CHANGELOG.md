@@ -49,6 +49,37 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.762
+
+Base: live 3.5.761 (`7816e2e`). Files: `app/omega/api.py`, `tests/test_reasoning_token_floor.py`
+(new), `Dockerfile`, this file.
+
+`ci_baseline.json`: swallowed exceptions 473 → 475, api.py 444 → 446, with the reason: the two
+`_diag_bump` calls are wrapped so a counter can never cost a leg - the counter exists to make a
+failure visible, and a counter that can break a call is a new failure.
+
+**A reasoning model gets room to think, from one table** (Main, 1 Jan 12:28 EET). Measured on the
+live pool: `openai/gpt-oss-20b` at a 320-token cap answers **200 with an empty content** - it spends
+the whole budget on `reasoning` - and the same leg at 2048 answers 200 in 1.99s with 4169
+characters. An empty 200 is the worst kind of failure: the leg looks healthy in every counter and
+costs the turn a full attempt.
+
+- `_REASONING_MIN_TOKENS` is one table, read by `_cap_for`, applied at **every** body-building site
+  (`_groq_only`, `_pool_call`, and the two inline `max_tokens` uses that were left). A floor written
+  inline in two places drifts apart within a week; there is no inline cap left.
+- The floor only raises. A caller who asks for 4096 keeps 4096.
+- `empty_200` is counted in `/health` beside `value_missing`, and bumped at both places the pool
+  sees an empty body (the first try and the retry at 1200). A leg that answers with nothing is not
+  capacity, and the number now says so.
+- `_reasoning_low` keeps sending `reasoning_effort: low` for the gpt-oss ids; the cap and the effort
+  are two different knobs and both stay.
+
+Note on the counter: the pool already refused to count an empty body as `ok` (3.4.295/3.4.424) and
+already retried once with 1200 tokens. What was missing was the number in `/health`, and the cap
+that made the empty answer likely in the first place.
+
+---
+
 ## 1 January 2027 - 3.5.761
 
 Base: live 3.5.760. Files: `app/omega/api.py`, `ci_baseline.json`, `tests/test_no_free_claims.py`,

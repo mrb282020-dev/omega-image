@@ -49,6 +49,29 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.755
+
+Base: live 3.5.754 (`8725f06`, deployed 08:15:43Z). Files: `app/omega/api.py`,
+`tests/test_price_answer_is_not_a_dead_end.py` (new), `Dockerfile`, this file.
+
+**An answer to a price question is never a dead end** (Main, 1 Jan 10:16 EET). Measured on live
+3.5.754: «بكام الـCV؟» answered «الـ CV متاح على أي خطة.» - 23 characters. True, and empty. Taking
+the false free claim off the price list took the offer that travelled with it, so a customer who
+asked about a price got a sentence that told them nothing and invited nothing.
+
+The answer stays **neutral about the price** - the pricing model is still Omar's decision (open
+queue item 11) - and gets a next step: «أقدر أبدأ فيه لو تحب.» An offer is not a price claim, so it
+is safe under all four models, and the price goes into its place when he decides.
+
+Only on an answer that carries **no number**. «تصميم البوست 65 جنيه.» is complete at 21 characters
+because the figure is the answer; nothing is added to it.
+
+Guard: `tests/test_price_answer_is_not_a_dead_end.py` (3) - every catalogue answer without a figure
+carries the next step and is longer than 45 characters, every catalogue answer that has a price
+still carries it, and the CV answer specifically is not a dead end and makes no free claim.
+
+---
+
 ## 1 January 2027 - 3.5.754
 
 Base: live 3.5.753 (93cf954, the `/ready` fix that hosting deployed at 08:02Z). **The first

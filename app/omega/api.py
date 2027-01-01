@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.754"
+VERSION = "3.5.755"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -16508,6 +16508,12 @@ def _catalog_price_answer(rows, low=""):
                     _one += (" ولو تقصد فحص الفيديو أو الصورة، فده %s"
                              % str(_r.get("price_text") or "").rstrip("."))
                     break
+        # 3.5.755 (Main, 1 Jan 10:16 EET): «بكام الـCV؟» answered «الـ CV متاح على أي خطة.» -
+        # 23 characters, true, and a dead end. Removing the free claim removed the offer that
+        # travelled with it. The price stays neutral (the model is undecided), and the next step
+        # comes back: an offer is not a price claim, so it is safe under all four pricing models.
+        if not _re.search(r"\d", _one) and "أقدر أبدأ" not in _one:
+            _one += " أقدر أبدأ فيه لو تحب."
         return _one
     _lines = [str(r.get("line") or r.get("price_text") or "").strip() for r in rows[:3]]
     return ("فيه أكتر من حاجة بالاسم ده، وكل واحدة سعرها مختلف: " + " | ".join(_lines)

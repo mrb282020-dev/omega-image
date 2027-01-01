@@ -49,6 +49,44 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.757
+
+Base: live 3.5.756 (`2489f67`, 08:36:27Z). Files: `app/omega/api.py`, `ci_baseline.json`,
+`tests/test_invented_services.py` (new), `tests/test_price_answer_is_not_a_dead_end.py`,
+`Dockerfile`, this file.
+
+**1. A service the product does not sell never reaches a customer** (Main, 1 Jan 10:49 EET).
+Measured on 3.5.756: «إدارة الصفحات» / «إدارة صفحات السوشيال ميديا» in **5 of 8** advice replies -
+the most repeated service name for that question - and it is **not a row in `SERVICE_CATALOG`**. A
+promise nobody can keep is worse than «مش عارف», because the customer plans around it.
+
+- `_drop_invented_services` runs at the door every reply leaves by (`webchat`), after
+  `_webchat_impl`, so no branch can skip it. **A guard on the branch you looked at is not a guard
+  on the branch the customer took** - that lesson cost two builds today.
+- The name goes, **not the sentence**: the first attempt dropped the whole sentence and took a real
+  service with it («إدارة الصفحات أو كتابة المقالات» lost «كتابة المقالات»).
+- The list is explicit: an invented name is not detectable by shape, only by being named. Real
+  names stay out of it - «استوديو التسويق» sells posts and product descriptions and is untouched,
+  and a test holds that.
+- A reply that was nothing but the invented name becomes an offer with a real referent, not a blank.
+
+**2. The offer names what it offers** (same message). «أقدر أبدأ فيه» hung in the air with no
+referent, and a question about two services needs «أي منهم». `_offer_for` reads the catalogue names
+out of the message (article-insensitive: «السيرة الذاتية» matches «سيرة ذاتية», and «CV» matches it
+too) and the offer becomes «أقدر أبدأ في سيرة ذاتية لو تحب.» / «أقدر أبدأ في أي منهم لو تحب.» /
+«أقدر أبدأ في واحدة من الخدمات اللي عندنا لو تحب.». A bare pronoun is not allowed.
+
+`ci_baseline.json`: keyword gates 292 → 293, api.py 266 → 267, **with the reason**: the new gate is
+`_SERVICE_HINT`, a list of catalogue names used to decide whether a message names a service. It is
+a lookup, not an intent router, so it does not belong behind `classify()`; the ratchet is recorded
+here rather than silently bypassed.
+
+Tests: `tests/test_invented_services.py` (8) - the five measured replies, the rest of the sentence
+surviving, a real service untouched, and a reply that was only the invented name.
+`test_price_answer_is_not_a_dead_end.py` gains the naming rule (11 → 12).
+
+---
+
 ## 1 January 2027 - 3.5.756
 
 Base: live 3.5.755 (`666460b`, 08:24:14Z). Files: `app/omega/api.py`,

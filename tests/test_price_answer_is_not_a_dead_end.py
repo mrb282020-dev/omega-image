@@ -71,3 +71,14 @@ def test_no_price_answer_claims_a_service_is_free(client):
         a = _ask(client, q)
         assert "مجاني على أي خطة" not in a, (q, a)
         assert "free on any plan" not in a.lower(), (q, a)
+
+def test_the_offer_names_what_it_offers(client):
+    """Main, 1 Jan 10:49 EET: «أقدر أبدأ فيه» hung in the air with no referent, and a question
+    about two services needs «أي منهم». A bare pronoun is not allowed."""
+    cases = {"بكام الـCV؟": "سيرة ذاتية",
+             "بكام الغلاف؟": "غلاف",
+             "بكام المقال وبكام السيرة الذاتية؟": "أي منهم"}
+    for q, want in cases.items():
+        a = _ask(client, q)
+        assert "أقدر أبدأ فيه" not in a, ("offer with no referent: %r -> %r" % (q, a))
+        assert want in a, ("the offer does not name %r: %r -> %r" % (want, q, a))

@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.756"
+VERSION = "3.5.757"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -24897,7 +24897,7 @@ def _host_of(r) -> str:
 # chair and the ticket question produced model-voice wordings because no deterministic answer
 # existed for a price question with no row - the model was free to refuse in its own words, and
 # a refusal in the model's voice is one prompt change away from a confident wrong number.
-_NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. أقدر أبدأ فيه لو تحب.")
+_NO_PRICE_ROW_LINE = ("مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن.")
 # 3.5.629 (Main 11:36, approved wording): three facts, three sentences. One string used to mean
 # "we could not reach the page", "we found the answer and threw it away", and "that is not in our
 # list", so a reader could not tell an outage from a guard eating a correct answer, and neither
@@ -30271,7 +30271,7 @@ def _task_steps(goal: str) -> list:
 # جنيه» and zero sources behind it, because the answer guards were written into the chat route
 # and not into the engine. A client cannot tell which door an answer came through, so every door
 # this file owns passes the same net now.
-_PRICE_NO_SOURCE = "مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن. أقدر أبدأ فيه لو تحب."
+_PRICE_NO_SOURCE = "مش لاقي مصدر واضح عن السعر النهاردة، فمش هخمّن."
 _UNSOURCED_RANGE = _re.compile(
     r"(?:متوسط|يتراوح|بتتراوح|بين)\s*[^\d\u0660-\u0669]{0,14}[\d\u0660-\u0669][\d.,\u0660-\u0669]*"
     r"\s*(?:و|إلى|الى|-|لـ)\s*[\d\u0660-\u0669]", _re.I)
@@ -42689,6 +42689,16 @@ async def webchat(request: Request):
         except Exception:  # noqa: BLE001
             request.scope["omega_body"] = {}
         resp = await _webchat_route_inner(request)
+        # 3.5.757 (Main, 1 Jan 10:49 EET): the door every reply leaves by, so no branch can skip
+        # it. The guard inside `_webchat_impl` proved the point twice today: a guard on the branch
+        # you looked at is not a guard on the branch the customer took.
+        try:
+            if isinstance(resp, dict):
+                _m0 = str((request.scope.get("omega_body") or {}).get("message") or "")
+                resp["answer"] = _drop_invented_services(resp.get("answer"))
+                resp["answer"] = _price_next_step(_m0, resp.get("answer"))
+        except Exception:  # noqa: BLE001 - the exit guard never fails a reply
+            _guard_err("webchat:exit_guard")
         return resp
     finally:
         # 3.5.662 (Main 11:29): counted FIRST, before any await. The counter used to sit after
@@ -45740,6 +45750,8 @@ async def _webchat_impl(request: Request):
     # branch merges - the catalogue answer, the price refusal, and the ones I have not seen. A
     # guard inside one branch is a guard on the branch you happened to look at.
     try:
+        # 3.5.757: an invented service first - the next step is added to what survives.
+        res["answer"] = _drop_invented_services(res.get("answer"))
         res["answer"] = _price_next_step(_msg, res.get("answer"))
     except Exception:  # noqa: BLE001 - a next step never costs a reply
         _guard_err("webchat:next_step")
@@ -55433,6 +55445,63 @@ _DOT_THEN_ARABIC = _re.compile(r"(?<=[^\d\s.])\.(?=[\u0621-\u064A])")
 _DOT_THEN_NUMBER = _re.compile(r"(?<=[^\d\s.])\.(?=\d{1,2}\.)")
 
 
+# 3.5.757 (Main, 1 Jan 10:49 EET): a service the product does not sell, in the customer's face.
+# Measured on 3.5.756: «إدارة الصفحات» / «إدارة صفحات السوشيال ميديا» in 5 of 8 advice replies -
+# the most repeated service name for that question - and it is not a row in SERVICE_CATALOG. It
+# is a promise nobody can keep, which is worse than «مش عارف». The prompt rule that forbids naming
+# a service outside the catalogue is a rule, and a rule the model may follow is not a guard; this
+# is the guard, at the exit, where every branch passes.
+#
+# The list is explicit on purpose: an invented name is not detectable by shape, only by being
+# named. Add to it every name the style trainer records, and keep the real ones out of it -
+# «استوديو التسويق» is a real row on the studio page and must never be caught here.
+_INVENTED_SERVICES = (
+    "إدارة الصفحات", "ادارة الصفحات", "إدارة صفحات", "ادارة صفحات",
+    "إدارة حسابات السوشيال", "ادارة حسابات السوشيال", "إدارة السوشيال ميديا",
+    "ادارة السوشيال ميديا", "إدارة صفحات السوشيال ميديا", "ادارة صفحات السوشيال ميديا",
+)
+
+
+def _drop_invented_services(ans: str) -> str:
+    """Remove a service the product does not sell, and keep the rest of the sentence.
+
+    Dropping the whole sentence was the first attempt and it cost the customer a real service that
+    sat beside the invented one («إدارة الصفحات أو كتابة المقالات»). So the name goes, with the
+    conjunction that held it, and the sentence stays.
+    """
+    try:
+        a = str(ans or "")
+        if not a or not any(n in a for n in _INVENTED_SERVICES):
+            return ans
+        txt = a
+        for name in sorted(_INVENTED_SERVICES, key=len, reverse=True):
+            if name not in txt:
+                continue
+            esc = _re.escape(name)
+            # «X أو الاسم» / «الاسم أو Y» / «الاسم،» / «الاسم»
+            txt = _re.sub(r"\s*(?:أو\s+)?" + esc + r"\s*(?:أو\s+)?", " ", txt)
+            txt = _re.sub(r"\s*[،,]\s*(?=[،,])", "", txt)
+        lines = []
+        for line in txt.splitlines():
+            line = _re.sub(r"\s{2,}", " ", line).strip()
+            line = _re.sub(r"^\d+[.)]\s*$", "", line).strip()      # a numbered point with nothing left
+            line = line.strip(" ،,-")
+            if line and not _re.fullmatch(r"\d+[.)]", line):
+                lines.append(line)
+        out = "\n".join(lines).strip()
+        if not _re.search(r"[\u0600-\u06FF]", out):   # punctuation and digits are not a reply
+            out = ""
+            # 3.5.757: the reply was nothing but the invented name. An empty reply is worse than a
+            # short one, so it becomes an offer with a real referent instead of a blank.
+            out = "أقدر أبدأ في واحدة من الخدمات اللي عندنا لو تحب."
+        if out != a.strip():
+            logging.getLogger("omega.webchat").warning(
+                "an invented service name was removed from a reply %s", _evt("invented", "WC055"))
+        return out
+    except Exception:  # noqa: BLE001 - a guard never fails a reply
+        return ans
+
+
 # 3.5.756 (Main, 1 Jan 10:25 EET): the next step belongs at the end of the reply path, not inside
 # one function. The offer I put in `_catalog_price_answer` was reached by a test that called that
 # function with rows already in hand - and by nobody on the real path: measured on the tree,
@@ -55449,6 +55518,38 @@ _SERVICE_HINT = tuple(str(r.get("name") or "") for r in SERVICE_CATALOG) + (
     "ترجمة", "وصف منتج", "مراجعة")
 
 
+def _offer_for(msg: str, ans: str) -> str:
+    """The next step, naming what it offers. Main, 1 Jan 10:49 EET: «أقدر أبدأ فيه» hanging with
+    no referent is a fragment, and a question about two services needs «أي منهم» - a single vague
+    pronoun is not allowed."""
+    m = str(msg or "")
+    a = str(ans or "")
+    def _bare(s):
+        """Drop the article from every word: «السيرة الذاتية» and «سيرة ذاتية» are one name."""
+        return " ".join(w[2:] if len(w) > 3 and w.startswith("ال") else w
+                        for w in str(s or "").split())
+
+    def _hit(name, text):
+        if not name:
+            return False
+        n, x = _bare(name), _bare(text)
+        if n and n in x:
+            return True
+        # the customer writes the English name for one service and the catalogue holds the Arabic
+        return n == "سيرة ذاتية" and ("cv" in str(text).lower() or "resume" in str(text).lower())
+
+    named = [str(r.get("name") or "") for r in SERVICE_CATALOG if _hit(str(r.get("name") or ""), m)]
+    if not named:
+        named = [str(r.get("name") or "") for r in SERVICE_CATALOG
+                 if _hit(str(r.get("name") or ""), a)]
+    named = [n for n in dict.fromkeys(named) if n]
+    if len(named) == 1:
+        return "أقدر أبدأ في %s لو تحب." % named[0]
+    if len(named) > 1:
+        return "أقدر أبدأ في أي منهم لو تحب."
+    return "أقدر أبدأ في واحدة من الخدمات اللي عندنا لو تحب."
+
+
 def _price_next_step(msg: str, ans: str) -> str:
     """A price answer with no figure carries a next step. A price answer with a figure is left."""
     try:
@@ -55461,11 +55562,12 @@ def _price_next_step(msg: str, ans: str) -> str:
             return ans
         if _re.search(r"\d", a):
             return ans                       # the figure is the answer; nothing is added to it
-        if _NEXT_STEP in a:
-            return ans
+        offer = _offer_for(m, a)
+        if "أقدر أبدأ" in a:
+            return ans                       # one offer, whichever wording got here first
         if _PATIENCE in a:
-            return a.replace(_PATIENCE, _NEXT_STEP).strip()
-        return a.rstrip() + " " + _NEXT_STEP
+            return a.replace(_PATIENCE, offer).strip()
+        return a.rstrip() + " " + offer
     except Exception:  # noqa: BLE001 - a next step never costs a reply
         return ans
 

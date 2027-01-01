@@ -53,7 +53,39 @@ jobs:
         run: |
           set -euxo pipefail
           docker build --target test -t omega-test:"${{ github.sha }}" . 2>&1 | tail -40
-          docker run --rm omega-test:"${{ github.sha }}" 2>&1 | tail -60
+          # The two lock tests assert that the SHIPPING image holds exactly requirements.lock and
+          # nothing else. The test stage adds pytest on purpose, so they belong to the production
+          # image (next step), not here - running them here would fail for the right reason in the
+          # wrong place, which is how a gate teaches people to ignore it.
+          docker run --rm omega-test:"${{ github.sha }}" \
+            python -m pytest -q --ignore=/app/tests/live \
+            --deselect /app/tests/test_lock_matches_environment.py \
+            --deselect /app/tests/test_dependencies.py 2>&1 | tail -60
+
+      # 3.5.740 (Main 04:03): the lock guarantee, measured where it is true - the image that ships.
+      - name: the shipped image holds exactly the lock
+        run: |
+          set -euxo pipefail
+          IMG="ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}"
+          docker run --rm -v "$PWD/requirements.lock:/mnt/requirements.lock:ro" --entrypoint python "$IMG" - <<'PYEOF'
+          import importlib.metadata as md
+          import re, sys
+          lock = {}
+          for line in open("/mnt/requirements.lock", encoding="utf-8"):
+              line = line.strip()
+              if not line or line.startswith("#") or "==" not in line:
+                  continue
+              name, ver = line.split("==", 1)
+              lock[re.sub(r"[-_.]+", "-", name).lower()] = ver.strip()
+          have = {re.sub(r"[-_.]+", "-", d.metadata["Name"] or "").lower(): d.version
+                  for d in md.distributions() if d.metadata["Name"]}
+          missing = sorted(k for k in lock if k not in have)
+          wrong = sorted((k, lock[k], have[k]) for k in lock if k in have and have[k] != lock[k])
+          extra = sorted(k for k in have if k not in lock)
+          print("lock=%d installed=%d missing=%s wrong=%s extra=%s"
+                % (len(lock), len(have), missing[:5], wrong[:5], extra[:5]))
+          sys.exit(1 if (missing or wrong or extra) else 0)
+          PYEOF
 
       # 3.5.560 (Main 10:20): the last mile. Render follows :latest and deploys when that tag
       # changes; without this call a merge builds an image nobody serves. It runs only on a push

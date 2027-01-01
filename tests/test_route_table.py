@@ -13,11 +13,7 @@ import omega.api as api
 # They are listed rather than ignored: the point of this test is that the set does not grow
 # quietly. Fixing them means giving each one an access class, which is a behaviour change and
 # does not belong in a build commit.
-UNDECLARED_TODAY = {
-    ("GET", "/api/agentmem"),
-    ("GET", "/selftest/funnel"),
-    ("GET", "/selftest/warm"),
-}
+UNDECLARED_TODAY = set()  # 3.5.741 (Main 04:35): the last three are declared; the ratchet stays down
 
 
 def test_access_classes_are_ones_the_gate_knows():

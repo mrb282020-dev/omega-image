@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.740"
+VERSION = "3.5.741"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -613,7 +613,42 @@ _ROUTE_DECL = {
     # "/telegram/<sha256 of the bot token>", so it was refused the same way. Their own signature
     # checks are the authentication, which is why public is the right class for them - the gate
     # that replaces this one is in the handler, not in front of it.
-    ("GET", "/webhooks/whatsapp"): ("public", 240),
+    # 3.5.741 (Main 04:35): the overlay suite mounts 24 routes and NOT ONE was declared here, so
+    # the gate added in 3.5.461 refused all of them with {"error":"not_found"} before routing -
+    # /robots.txt and /sitemap.xml included, which is why search engines found nothing while
+    # /health happily reported the suite installed. The access class follows each handler's own
+    # check: a page that already asks for the owner stays "owner", a widget endpoint a stranger
+    # must reach stays "public" with its own ceiling.
+    ("GET", "/robots.txt"): ("public", 120),
+    ("GET", "/sitemap.xml"): ("public", 120),
+    ("GET", "/manifest.json"): ("public", 120),
+    ("GET", "/bot.js"): ("public", 120),
+    ("GET", "/bot/demo"): ("public", 120),
+    ("GET", "/api/bot/config"): ("public", 120),
+    ("POST", "/api/bot/ask"): ("public", 30),
+    ("GET", "/subs"): ("owner", 60),
+    ("GET", "/admin"): ("owner", 60),
+    ("POST", "/subs/add"): ("owner", 30),
+    ("POST", "/subs/{sid}/extend"): ("owner", 30),
+    ("POST", "/subs/{sid}/cancel"): ("owner", 30),
+    ("GET", "/api/subs/list"): ("owner", 60),
+    ("GET", "/api/seo/check"): ("owner", 30),
+    ("GET", "/seo"): ("owner", 60),
+    ("POST", "/api/lw/email-report"): ("owner", 20),
+    ("GET", "/my-plan"): ("session", 60),
+    ("GET", "/api/my/sub"): ("session", 60),
+    ("GET", "/bot"): ("session", 60),
+    ("POST", "/bot/save"): ("session", 30),
+    ("POST", "/bot/{key}/delete"): ("session", 30),
+    ("POST", "/selftest/bot-probe"): ("public", 10),
+    ("GET", "/selftest/suite"): ("public", 10),
+    # 3.5.741: mounted since earlier versions and refused ever since. /selftest/* carries its own
+    # harness gate that fails closed, /openapi.json is inside that same gate, and /api/agentmem
+    # asks for the owner in its handler - so the door can open and the handler still decides.
+    ("GET", "/selftest/warm"): ("public", 10),
+    ("GET", "/selftest/funnel"): ("public", 10),
+    ("GET", "/openapi.json"): ("public", 10),
+    ("GET", "/api/agentmem"): ("owner", 30),
     ("POST", "/webhooks/whatsapp"): ("public", 240),
     ("POST", "/telegram/{path}"): ("public", 240),
     ("GET", "/"): ("public", 240),

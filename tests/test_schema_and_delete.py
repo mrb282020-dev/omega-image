@@ -11,15 +11,17 @@ from omega import api, schema
 
 
 def test_the_schema_module_carries_every_table_the_code_creates():
-    names = {t.split("(")[0].split()[-1] for t in schema.TABLES}
+    names = {t.split("(")[0].split()[-1] for t in schema.ALL_TABLES}
     for expected in ("omega_docs", "omega_avatar", "omega_api_tokens", "omega_anim_jobs",
                      "acc_company", "proposals", "omega_kv"):
         assert expected in names, expected
-    assert all("CREATE TABLE IF NOT EXISTS" in t for t in schema.TABLES)
+    assert all("CREATE TABLE IF NOT EXISTS" in t for t in schema.ALL_TABLES)
+    # the SQLite store's tables must not be asked of Postgres
+    assert not (set(schema.names()) & schema.LOCAL_ONLY)
 
 
 def test_every_statement_is_idempotent():
-    for stmt in schema.TABLES:
+    for stmt in schema.ALL_TABLES:
         assert "IF NOT EXISTS" in stmt.upper(), stmt[:60]
 
 

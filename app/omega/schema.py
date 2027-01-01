@@ -7,7 +7,13 @@ below is the code's own, collected here so it runs once at startup, idempotently
 app serves a request. A failure is logged at error level and named on /health.
 """
 
-TABLES = (
+# 3.5.743: these six are the SQLite store's own tables (app/omega/db.py, init_db). They are NOT
+# part of the Postgres schema, and the first version of this file listed them as if they were -
+# /health then reported three of them "missing" on a database that was in perfect shape. A check
+# that cries wolf is a check people stop reading.
+LOCAL_ONLY = {"tasks", "approvals", "messages", "notes", "proposals", "audit_log"}
+
+ALL_TABLES = (
     # --- acc_company ---
     """CREATE TABLE IF NOT EXISTS acc_company (
         id text PRIMARY KEY,
@@ -165,6 +171,10 @@ TABLES = (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 )""",
 )
+
+
+TABLES = tuple(t for t in ALL_TABLES
+               if t.split("(")[0].split()[-1] not in LOCAL_ONLY)
 
 
 def names():

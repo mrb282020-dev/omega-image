@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.742"
+VERSION = "3.5.743"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -2003,6 +2003,8 @@ async def _start_telegram_safely() -> None:
 @app.on_event("startup")
 async def startup() -> None:
     init_db()
+    # 3.5.743: the tables first, then everything that assumes they exist.
+    _schema_boot()
     _rem_load()
     try:
         _mem_init()
@@ -9638,6 +9640,10 @@ def health(request: Request):
                              # the owner block below.
                              "optional": {_k: ("ok" if _v.get("ok") else "failed")
                                           for _k, _v in _OPTIONAL.items()},
+                             # 3.5.743: a table that was never created is a feature that is not
+                             # there. Names only; the error text stays in the log and the owner block.
+                             "schema": {"tables": _SCHEMA["ok"],
+                                        "missing": list(_SCHEMA["missing"])},
                              # 3.5.583: the worst event-loop lag this process has seen. Public on
                              # purpose - a diagnostic nobody outside can read is not an instrument,
                              # and this one is two numbers that say whether the loop is being held.
@@ -9753,6 +9759,8 @@ def health(request: Request):
             "guard_errors": dict(_GUARD_ERRS), "jobs": _jobs_snapshot_state(),
             # 3.5.740: the owner sees why an optional system did not install, not only that it did not.
             "optional": {_k: dict(_v) for _k, _v in _OPTIONAL.items()},
+            "schema": {"tables": _SCHEMA["ok"], "missing": list(_SCHEMA["missing"]),
+                       "failed": dict(_SCHEMA["failed"]), "checked": _SCHEMA["checked"]},
             "secrets": {"state": _SECRETS["state"], "browser": _SECRETS["browser"]},
             "caps": _caps_snapshot(), "greet_strip": dict(_GREET_STRIP),
             "capture": {"ready": _CAP["ready"], "saved": _CAP["saved"],
@@ -19596,12 +19604,17 @@ async def _acct_delete_post(request: Request):
         _st["steps"] = _labels
         _acct_del_state_put(sub, _st)
         if _n < _ACCT_DEL_TRIES:
+            # 3.5.743 (Main 04:48): a partial delete is not a server error. It is a fact the
+            # person is owed: the account still exists, and these are the parts that did not go.
+            # A 500 told them nothing and made a known state look like a crash.
             body = ("<h1 style=\"font-size:1.35rem;margin:0 0 14px\">الحذف ما كملش</h1>"
                     "<p>مسحنا جزء من البيانات، لكن حاجة منها ما اتمسحتش، فالحساب لسه موجود. "
                     "جرّب تاني بعد شوية، ولو فضلت المشكلة "
                     "<a href=\"/contact\" style=\"color:#b6a6f2\">كلّمنا</a>.</p>"
+                    "<p style=\"opacity:.75;font-size:.9rem\">اللي ما اتمسحش: "
+                    + "، ".join(str(x) for x in _labels[:8]) + "</p>"
                     "<p><a href=\"/account/delete\" style=\"color:#b6a6f2\">جرّب تاني</a></p>")
-            return _acct_page("الحذف ما كملش", body, 500)
+            return _acct_page("الحذف ما كملش", body, 200)
         # Bounded attempts are spent: the account goes anyway. What could not be cleaned is
         # queued for us and somebody is told, because a person who cannot leave is a broken
         # promise, and our tables are not their problem.
@@ -39839,6 +39852,13 @@ def _neon_sql(query: str, params=None):
     except Exception as exc:  # noqa: BLE001 - the app keeps working without the store
         _KV["ok"] = False
         _KV["err"] = repr(exc)[:200]
+        # 3.5.743 (Main 04:48): "no data" and "no table" must never read the same again. A
+        # missing relation is named once, at error level, and shows up on /health.
+        _miss = _schema_names_from_error(_KV["err"])
+        if _miss and _miss not in _SCHEMA["missing"]:
+            _SCHEMA["missing"].append(_miss)
+            logging.getLogger("omega.schema").error(
+                "store: table %r does not exist - a feature that needs it is dead, not empty", _miss)
         _store_time(_kind, (_time.time() - _q0) * 1000.0, False)
         logging.getLogger("omega.mem").info("neon sql failed: %r", exc)
         return None
@@ -69109,6 +69129,79 @@ def _net_loop():
 
 
 threading.Thread(target=_net_loop, name="omega-net", daemon=True).start()
+
+
+# --- 3.5.743 (Main 04:48): the schema is created at boot, not by the first user of a feature ----
+# Every table used to be born lazily: the first request that touched it ran its CREATE TABLE. On a
+# fresh database that meant twelve features were dead for ten days, the store answered 400, and the
+# code swallowed it - so "no data" and "no table" looked identical. The DDL now runs once at
+# startup, idempotently, before the app serves; a failure is logged at error level and named on
+# /health, where a reader sees it without opening a log.
+_SCHEMA = {"ok": 0, "missing": [], "failed": {}, "checked": False}
+
+
+def _schema_names_from_error(msg: str):
+    """The table a Postgres error names, or ''. 'relation "x" does not exist' is the one we care
+    about: it is the difference between an empty table and a table that was never created."""
+    try:
+        m = _re_schema_err.search(str(msg or ""))
+        return m.group(1) if m else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+_re_schema_err = _re.compile(r'relation "([a-z_][a-z0-9_]*)" does not exist')
+
+
+def _schema_create_all(verbose=True):
+    """Run the whole DDL. Idempotent: every statement is CREATE TABLE IF NOT EXISTS."""
+    log = logging.getLogger("omega.schema")
+    from . import schema as _schema_mod
+    made, failed = 0, {}
+    for stmt in _schema_mod.TABLES:
+        reply = _neon_sql(stmt)
+        if reply is None:
+            name = stmt.split("(")[0].split()[-1]
+            failed[name] = str(_KV.get("err") or "")[:160]
+            if verbose:
+                log.error("schema: %s could NOT be created: %s", name, failed[name])
+        else:
+            made += 1
+    _SCHEMA["ok"] = made
+    _SCHEMA["failed"] = failed
+    _SCHEMA["checked"] = True
+    if verbose:
+        log.info("schema: %d/%d tables present", made, made + len(failed))
+    return made, failed
+
+
+def _schema_verify():
+    """Which of the expected tables the store actually has. Read only, one statement."""
+    from . import schema as _schema_mod
+    want = [t.split("(")[0].split()[-1] for t in _schema_mod.TABLES]
+    reply = _neon_sql("SELECT table_name FROM information_schema.tables "
+                      "WHERE table_schema = 'public'")
+    if reply is None:
+        _SCHEMA["missing"] = []
+        return None
+    have = {str(r.get("table_name") or "") for r in (reply.get("rows") or [])}
+    _SCHEMA["missing"] = sorted(t for t in want if t not in have)
+    _SCHEMA["checked"] = True
+    if _SCHEMA["missing"]:
+        logging.getLogger("omega.schema").error(
+            "schema: %d table(s) missing after boot: %s",
+            len(_SCHEMA["missing"]), " ".join(_SCHEMA["missing"]))
+    return _SCHEMA["missing"]
+
+
+def _schema_boot():
+    """Startup: create, then verify. Never raises - a boot that cannot reach the store still
+    serves, and /health says so instead of the app pretending."""
+    try:
+        _schema_create_all()
+        _schema_verify()
+    except Exception as _exc:  # noqa: BLE001 - a schema failure must not stop the app booting
+        logging.getLogger("omega.schema").error("schema boot failed: %r", _exc)
 
 
 # --- 3.5.067: subscriptions, the support bot, SEO, leakwatch delivery, the priority queue ---

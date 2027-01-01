@@ -54,6 +54,11 @@ COPY requirements-dev.txt /tmp/requirements-dev.txt
 RUN set -eux; pip install --no-cache-dir -r /tmp/requirements-dev.txt; rm -f /tmp/requirements-dev.txt
 COPY pytest.ini /app/pytest.ini
 COPY tests /app/tests
+# 3.5.750: tests/test_browser_gate.py imports browser_app, which sits at the repo root. Without
+# it the whole browser gate fails inside the image with ModuleNotFoundError - eleven red tests in
+# the only place they run. The file is the browser service's app, a few KB, and shipping it costs
+# nothing; a gate that cannot import what it guards is not a gate.
+COPY browser_app.py /app/browser_app.py
 COPY Dockerfile requirements.lock /app/build-info/
 USER 10001
 CMD ["python", "-m", "pytest", "-q"]

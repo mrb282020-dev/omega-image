@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.762"
+VERSION = "3.5.763"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -9742,7 +9742,10 @@ def health(request: Request):
                                                "n": _diag_read("value_missing")},  # 3.5.731
                              # 3.5.762: a leg that answered 200 with no text. Not capacity, and
                              # not success - the number that keeps «answered» honest.
-                             "empty_200": {"day": _time.strftime("%Y-%m-%d"),
+                             # 3.5.763 (Main, 1 Jan 12:39 EET): the count starts at boot, not at
+                             # midnight. `day` promised a full day it does not have; the key says
+                             # what it measures.
+                             "empty_200": {"since_restart": str(_BOOT.get("at") or ""),
                                            "n": _diag_read("empty_200")},
                              # 3.5.750: the leak guard's second answer, counted. `n` is a turn
                              # that paid the model twice; `replaced` is a turn where even the
@@ -42548,7 +42551,7 @@ def _value_missing(msg, ans) -> str:
             # 3.5.761 (Main, 1 Jan 12:12 EET): under the plan model the answer to a price question
             # is a plan or a page, and it carries no figure on purpose. A reply with no number is
             # not a missing value - it is the answer.
-            if "/services" in a or "متاح على" in a or "خطة" in a:
+            if "/services" in a or "متاح على" in a or "خطة" in a or "مجاني" in a:
                 return ""
             return "" if _VALUE_MONEY_RE.search(a) else "price"
         return ""
@@ -46634,7 +46637,7 @@ async def _webchat_impl_inner(request: Request):
                 return {"answer": _ms0, "sources": [], "seconds": 0, "price_row": True}
         except Exception:  # noqa: BLE001 - a step path never blocks the price row
             _guard_err("webchat:multi_step")
-        _pa = _price_answer(_rmsg, False)
+        _pa = _fast_path_answer(_rmsg, False)
         if _pa:
             # A named service has one listed price. It is answered here, with no sources.
             # 3.4.943 (Main 21:17): provenance, not text. The exit guard below must know
@@ -51783,6 +51786,38 @@ def _stated_price_ask(msg):
         # no-discount line on its own told the client nothing about the figure they typed.
         return "مفيش خصم على أي خدمة، و" + _body + " " + _ask
     return _body + " " + _ask
+
+
+# 3.5.763 (Main, 1 Jan 12:35 EET): one entry for the fast paths, called once per turn.
+# The trace on 3.5.761 showed the same turn marking self_price three times: the price family was
+# reached from more than one place, and each visit answered on its own. A guard cannot sit in a
+# chain that runs twice - it does not know which visit produced the reply. This is the single
+# door: the how-gate first, then the ordered list inside `_price_answer`, and the answer is
+# memoised for the rest of the turn so the second caller sees the same answer instead of asking
+# the family again.
+_FAST_MEMO = _ctxvars.ContextVar("omega_fast_memo", default=None)
+
+
+def _fast_path_answer(msg, has_file=False):
+    """The one entry to the fast paths. A how-question is advice and leaves here immediately."""
+    try:
+        _m = str(msg or "")
+        _memo = _FAST_MEMO.get()
+        if isinstance(_memo, dict) and _memo.get("msg") == _m:
+            return _memo.get("ans") or ""
+        _ans = ""
+        try:
+            if _is_how_request(_m) and not _payment_gate_applies(_m):
+                _ans = ""            # «إزاي/كيف/اشرح/طريقة» is advice: the model answers it
+            else:
+                _ans = _price_answer(_m, has_file) or ""
+        except Exception:  # noqa: BLE001 - a predicate never costs an answer
+            _guard_err("fast_path")
+            _ans = ""
+        _FAST_MEMO.set({"msg": _m, "ans": _ans})
+        return _ans
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _price_answer(msg, has_file=False):
@@ -71782,6 +71817,10 @@ def _core_answer_leakguarded(msg, history=None, want_search=False, planned=None,
     except Exception:  # noqa: BLE001 - a predicate never costs a reply
         _open_ask.set(False)
     _path_mark("model")
+    try:
+        _FAST_MEMO.set(None)          # 3.5.763: one memo per turn, never across turns
+    except Exception:  # noqa: BLE001
+        pass
     history = _hist_without_money(history, msg)
     args = (msg, history, want_search, planned, file_text, file_name, sub)
     ans, srcs = _core_answer_unguarded(*args, turn_started_at=turn_started_at)

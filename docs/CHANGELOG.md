@@ -49,6 +49,40 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.763
+
+Base: live 3.5.762. Files: `app/omega/api.py`, `tests/test_fast_path_entry.py` (new), `Dockerfile`,
+this file.
+
+`ci_baseline.json`: swallowed exceptions 475 → 476, api.py 446 → 447, with the reason: the single
+entry is wrapped so a predicate can never cost an answer - the door must return, not raise.
+
+**One entry to the fast paths, called once per turn** (Main, 1 Jan 12:35 EET, after the trace).
+
+The branch trace on 3.5.761 named the path that answered a how-question in 0.25s, and it also showed
+the defect behind a day of failed fixes: **one turn marked `self_price` three times.** The price
+family is reached from more than one place, and each visit answered on its own - so a guard placed
+anywhere in that family could be bypassed by the next visit.
+
+- `_fast_path_answer(msg)` is the single door. It asks `_is_how_request` **first**: «إزاي/كيف/اشرح/
+  طريقة» is advice, leaves here with no answer, and the model writes it.
+- The answer is memoised for the turn in `_FAST_MEMO`, so the second caller sees the same answer
+  instead of asking the family again. The memo is cleared at the model entry, so no turn inherits
+  the last one's.
+- `tests/test_fast_path_entry.py` counts the calls: the family runs **once** per turn, and a
+  how-question never reaches it.
+
+**`empty_200` says what it measures** (Main, 1 Jan 12:39 EET). It was published as `{"day": ...}`
+while the count starts at boot: a key that promises a full day and measures an hour is worse than no
+counter. It is `{"since_restart": <boot time>, "n": ...}` now.
+
+**The four the owner made free now answer «مجاني».** «بكام الـCV؟» answered «مش لاقي مصدر واضح عن
+السعر النهاردة» because the exit's value guard treats any price answer with no figure as a missing
+value. A reply that says «مجاني» is the answer, not a missing number - the exemption now covers it,
+and all four return «<الخدمة> مجاني. أقدر أبدأ في <الخدمة> لو تحب.» with no figure.
+
+---
+
 ## 1 January 2027 - 3.5.762
 
 Base: live 3.5.761 (`7816e2e`). Files: `app/omega/api.py`, `tests/test_reasoning_token_floor.py`

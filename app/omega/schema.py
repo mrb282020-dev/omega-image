@@ -5,7 +5,7 @@ fresh database (the Oregon project of 22 Dec) twelve features were dead for ten 
 swallowed the error, which made "no data" and "no table" look the same.
 
 3.5.744 (Main 04:57): the list below is no longer written by hand. It is generated from the code by
-the same AST scan that produced it (`tools/schema_scan.py`), and `tests/test_schema_matches_code.py`
+the same AST scan that produced it (`tests/schema_scan.py`), and `tests/test_schema_matches_code.py`
 re-runs that scan on every build - so a table the code creates cannot be missing from this file,
 which is the only way the boot check measures the code instead of measuring itself.
 

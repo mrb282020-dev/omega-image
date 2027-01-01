@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+
+# runtime sqlite store: data, never source
+data/
+*.db

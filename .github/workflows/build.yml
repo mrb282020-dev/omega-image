@@ -81,7 +81,11 @@ jobs:
                   for d in md.distributions() if d.metadata["Name"]}
           missing = sorted(k for k in lock if k not in have)
           wrong = sorted((k, lock[k], have[k]) for k in lock if k in have and have[k] != lock[k])
-          extra = sorted(k for k in have if k not in lock)
+          # pip, setuptools and wheel come with the interpreter, not with requirements.lock.
+          # They are not a difference between the image and the lock; they are the packaging tools
+          # that installed it. Everything else is.
+          tools = {"pip", "setuptools", "wheel", "pkg-resources", "distribute"}
+          extra = sorted(k for k in have if k not in lock and k not in tools)
           print("lock=%d installed=%d missing=%s wrong=%s extra=%s"
                 % (len(lock), len(have), missing[:5], wrong[:5], extra[:5]))
           sys.exit(1 if (missing or wrong or extra) else 0)

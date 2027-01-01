@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.752"
+VERSION = "3.5.753"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8981,7 +8981,13 @@ async def ready(request: Request):
             logging.getLogger("omega.ready").warning("not ready: %s", _txt)
         except Exception:  # noqa: BLE001
             pass
-        return JSONResponse({"ready": False, "version": VERSION, "why": _txt,
+        # 3.5.753 (Main 09:46): the not-ready answer carries the build and the process start too.
+        # Another agent polls this endpoint to learn a new build is live; a shape that drops
+        # started_at whenever the store is down would stop that measurement silently, and a
+        # watcher cannot tell a new instance from a cached answer without it.
+        return JSONResponse({"ready": False, "version": VERSION,
+                             "started_at": _PROCESS_STARTED_ISO,
+                             "uptime_s": round(_time.time() - _PROC_START, 1), "why": _txt,
                              "ms_in_app": int((_time.time() - _t_ready) * 1000.0)},
                             status_code=503,
                             headers={"Cache-Control": "no-store, max-age=0"})

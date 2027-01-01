@@ -100,5 +100,5 @@ def test_the_stored_shape_is_unchanged(monkeypatch):
 
 def test_upload_caps_are_the_ones_main_set():
     assert api.FILE_MAX_BYTES == 5 * 1024 * 1024
-    assert api.VOICE_MAX_BYTES == 2 * 1024 * 1024
+    assert api.VOICE_MAX_BYTES == 3_670_016
     assert api._VISION_SEND_MAX == 1_500_000

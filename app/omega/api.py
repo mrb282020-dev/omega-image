@@ -12211,7 +12211,13 @@ html[data-theme="light"] .welcome .chip:active{
     function startRec2(){
       if(!MR){ return; }
       navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
-        mstream=st; mchunks=[]; mrec=new MediaRecorder(st);
+        mstream=st; mchunks=[];
+        /* 3.5.740 (Main 03:56): a voice note is compressed where it is recorded, not capped
+           after it is sent. 24 kbps mono is plenty for speech - a three-minute note lands
+           around 500 KB instead of 3 MB - and the server needs no codec for it. Browsers
+           that refuse the option fall back to their own default, so nothing breaks. */
+        try{ mrec=new MediaRecorder(st,{audioBitsPerSecond:24000,mimeType:'audio/webm;codecs=opus'}); }
+        catch(e1){ try{ mrec=new MediaRecorder(st,{audioBitsPerSecond:24000}); }catch(e2){ mrec=new MediaRecorder(st); } }
         mrec.ondataavailable=function(ev){ if(ev.data&&ev.data.size){ mchunks.push(ev.data); } };
         mrec.onstop=function(){
           try{ mstream.getTracks().forEach(function(t){ t.stop(); }); }catch(_e){}
@@ -30479,8 +30485,11 @@ async def api_file(request: Request):
 # --- Voice input (3.4.68) ---------------------------------------------------
 # A visitor records a voice note or uploads an audio file and gets an answer without typing.
 # Transcription runs on the free Gemini tier with the same key pool as the rest of the app.
-# 3.5.740 (Main 03:53): a 12 MB voice note became ~16 MB of outbound traffic for one message.
-VOICE_MAX_BYTES = 2 * 1024 * 1024
+# 3.5.740 (Main 03:56): the saving comes from recording at 24 kbps (the MediaRecorder options in
+# startRec2), not from this number. This is only the guard: 3.5 MB still lets a three-minute note
+# through even from a browser that ignored the bitrate, so the feature cannot be broken by a cap
+# that was written to win a dashboard argument.
+VOICE_MAX_BYTES = 3_670_016
 VOICE_HOURLY_LIMIT = 40
 _voice_buckets = {}
 _VOICE_PROMPT = ("حوّل الكلام اللي في التسجيل ده لنص عربي مكتوب زي ما اتقال بالظبط، بلهجة المتكلم، "
@@ -30597,7 +30606,7 @@ async def api_voice(request: Request):
     if not raw:
         return JSONResponse({"error": "التسجيل فاضي."}, status_code=400)
     if len(raw) > VOICE_MAX_BYTES:
-        return JSONResponse({"error": "التسجيل طويل. أقصى حجم 2 ميجا (حوالي دقيقتين). قصّره وجرّب."}, status_code=413)
+        return JSONResponse({"error": "التسجيل أطول من المسموح. أقصى حجم 3.5 ميجا (حوالي 3 دقايق). قصّره وجرّب."}, status_code=413)
     mime = (request.headers.get("x-file-type") or "audio/webm").split(";")[0].strip().lower()[:60]
     if not (mime.startswith("audio/") or mime in ("video/webm", "video/mp4", "application/octet-stream")):
         return JSONResponse({"error": "النوع ده مش صوت."}, status_code=415)

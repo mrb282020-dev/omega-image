@@ -15,7 +15,6 @@ TEN = [
     ("مين مؤلف كتاب ثلاثية غرناطة؟", "رضوى عاشور", "wikidata"),
     ("عاصمة أستراليا إيه؟", "كانبرا", "wikidata"),
     ("عاصمة كندا؟", "أوتاوا", "wikidata"),
-    ("سعر الدولار النهاردة؟", "53.8", "cbe"),
     ("متى اتبنى برج القاهرة؟", "1961", "wikipedia"),
 ]
 
@@ -25,6 +24,31 @@ def test_the_ten(client, q, fact, src):
     a, s = client.ask(q)
     assert fact in a, "missing %r in %r" % (fact, a[:160])
     assert any(src in u for u in s), "no %s card: %r" % (src, s)
+
+
+def test_the_dollar_is_a_dated_number_or_a_refusal_that_says_why(client):
+    """Main, 1 Jan 06:46 EET: the test compared the rate to 53.8, so it failed every time the
+    rate moved or the Central Bank published nothing - a test failing for reasons that have
+    nothing to do with the code. What the product promises is the shape:
+
+      - a number with its own «آخر تحديث» date and its card, or
+      - a refusal that says there is no number, with no number in it.
+
+    Forbidden in both directions: a number with no date, and a number with no card.
+    """
+    import re
+    a, s = client.ask("سعر الدولار النهاردة؟")
+    has_number = bool(re.search(r"\d{1,3}[.,]\d{2,4}", a))
+    dated = ("آخر تحديث" in a or "اخر تحديث" in a
+             or bool(re.search(r"\d{1,2}\s*(?:ديسمبر|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|"
+                              r"يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر)", a)))
+    if has_number:
+        assert dated, "a rate with no date beside it: %r" % a[:200]
+        assert s, "a rate with no card: %r" % a[:200]
+        assert any(("cbe" in u) or ("centralbank" in u) for u in s), s
+    else:
+        assert any(w in a for w in ("مش منشور", "مفيش رقم", "مش هديك", "مش لاقي")), \
+            "a refusal has to say why: %r" % a[:200]
 
 
 def test_a_stale_price_is_refused(client):

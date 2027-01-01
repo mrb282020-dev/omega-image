@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.746"
+VERSION = "3.5.747"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -22075,6 +22075,12 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
     # answer in thirty is not. The walk now plans to stop at ten seconds, and every call gets
     # only the time that is left, so no leg can overrun the plan on its own.
     deadline = now + max(min(timeout * 1.5, 10.0), 6.0)
+    _open_walk = bool(_open_ask.get())
+    if _open_walk:
+        # 3.5.747: a paragraph is written by one provider, not by a relay of five. The ceiling
+        # goes from ten seconds to six and the leg count is capped below, so a slow or
+        # rate-limited first leg costs six seconds and an honest line, not thirteen and a hang.
+        deadline = now + min(deadline - now, 6.0)
     if budget:
         # 3.5.430: the caller's slice for this walk, when it has one. The floor of six seconds
         # above is right for a walk that owns the turn and wrong for a walk that is the last of
@@ -22095,6 +22101,10 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
         if st["down_until"] > _time.time():
             _skipped_cooling += 1
             continue
+        if _open_walk and _legs_tried >= 2:
+            log.info("pool walk stopped after two legs on an open ask; %d left for the next turn",
+                     max(0, _live_left))
+            break
         _legs_tried += 1
         _tried = 0      # models actually asked on this leg this turn
         _rate = 0       # of those, how many were refused with a rate limit
@@ -22126,7 +22136,7 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
                          "(%d cooling, skipped free); answering fast",
                          _time.time() - _t0_walk, _legs_tried, _skipped_cooling)
                 return ""
-            if name == "kilo":
+            if name == "kilo" and not _open_walk:
                 # 3.5.063 (Main 19:42): kilo answered in 5.8s alone and was cut by a walk
                 # deadline the earlier legs had spent. It gets its own 12s slot; it is
                 # still the last leg, so it only costs time when everything ahead failed.
@@ -23043,6 +23053,11 @@ _TL = threading.local()
 # a hand-maintained list. Same six names, same values, same reads and writes; default False is
 # what the per-turn reset set.
 _mem = _ctxvars.ContextVar("_mem", default=False)
+# 3.5.747 (Main 22 Dec 11:12): a turn that asks for words, not for a fact, gets a shorter walk.
+# It never needs five providers: two is enough, and the tail - a slow or rate-limited first leg -
+# is what a visitor feels as "the site stopped". Set on every turn by _core_answer_leakguarded, so
+# a reused worker thread never inherits the last turn's value.
+_open_ask = _ctxvars.ContextVar("_open_ask", default=False)
 _rec = _ctxvars.ContextVar("_rec", default=False)
 _job = _ctxvars.ContextVar("_job", default=False)
 _code = _ctxvars.ContextVar("_code", default=False)
@@ -46247,7 +46262,7 @@ async def _webchat_impl_inner(request: Request):
         logging.getLogger("omega.plans").info("plan branch returns plan=%r len=%d",
                                               _plan_hit, len(_pr))
         return {"answer": _pr, "sources": [], "seconds": 0, "price_row": True}
-    if not _ft and not _is_reminder_request(_rmsg) and _payment_ask(_rmsg):
+    if not _ft and not _is_reminder_request(_rmsg) and _payment_gate_applies(_rmsg):
         # 3.4.285 (QA D008): the gate decides, and its own wording is what the client sees.
         # With a price agreed in this chat it returns the number; without one it says the price
         # has not been stated yet. Either way no model writes this sentence.
@@ -50471,6 +50486,22 @@ def _pay_trace(where, msg=None, out=None) -> None:
 def _payment_ask(msg) -> bool:
     low = str(msg or "").lower()
     return any(w in low for w in _PAY_ASK_WORDS)
+
+
+def _payment_gate_applies(msg) -> bool:
+    """A message about money, unless it is a request to WRITE about money (3.5.747).
+
+    Measured on live 3.5.746, 1 Jan 05:50 EET: «اكتب رسالة قصيرة لعميل يتأخر في الدفع» was
+    answered «السعر لسه ما اتفقناش عليه...» in 0.22s. The keyword gate saw «الدفع» and decided
+    this was a payment question; it is a drafting request that mentions payment. The product
+    already knows the difference (_is_write_request), so the gate asks it.
+    """
+    try:
+        if _is_write_request(msg):
+            return False
+        return _payment_ask(msg)
+    except Exception:  # noqa: BLE001 - a predicate never costs a reply
+        return _payment_ask(msg)
 _AGREE_WORDS = ("موافق", "تمام", "اتفقنا", "ماشي", "أوكي", "اوكي", "ok", "أدفع", "ادفع",
                 "خلاص", "ينفع")
 def _price_figs():
@@ -50592,6 +50623,10 @@ def _pay_route_answer(msg, history) -> str:
     try:
         m = str(msg or "")
         if not _PAY_ROUTE_ASK.search(m):
+            return ""
+        # 3.5.747: «صيغلي بوست عن طريقة الدفع» matches the pattern and is a drafting request.
+        # The pattern reads the words; _is_write_request reads the ask.
+        if _is_write_request(m):
             return ""
         hist = [h for h in (history or []) if isinstance(h, dict)]
         hist = hist + [{"role": "me", "text": m[:500]}]
@@ -71001,6 +71036,11 @@ _core_answer_unguarded = _core_answer
 
 def _core_answer_leakguarded(msg, history=None, want_search=False, planned=None, file_text="", file_name="",
                              sub="", turn_started_at=None):
+    # 3.5.747: always assigned, never left over from the last turn on this worker thread.
+    try:
+        _open_ask.set(bool(_open_part(msg)))
+    except Exception:  # noqa: BLE001 - a predicate never costs a reply
+        _open_ask.set(False)
     args = (msg, history, want_search, planned, file_text, file_name, sub)
     ans, srcs = _core_answer_unguarded(*args, turn_started_at=turn_started_at)
     if not _prompt_leak_span(ans, msg):

@@ -11,6 +11,53 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 1 January 2027 - 3.5.747
+
+Base: `1133cf3` (3.5.746). Files: `app/omega/api.py`, `tests/test_open_ask_walk.py` (new),
+`tests/live/test_live_smoke.py`, `Dockerfile`, this file.
+
+Two things the site needed, both measured rather than assumed.
+
+1. **The open-ask walk** (Main, 22 Dec 11:12 EET). A paragraph turn answers in 1.5-2.7s and does not
+   change here; what changes is the tail. `_pool_answer` planned ten seconds for the walk and the
+   kilo leg could extend that by twelve more, so a slow or rate-limited first leg cost a visitor up
+   to thirteen seconds and the thread was cut with the answer still coming. An open ask now sets
+   `_open_ask`, and the walk stops at two legs inside six seconds, with no kilo extension. Measured
+   with sleeping fake legs: **2 legs / 4.00s for an open ask against 3 legs / 10.00s for a fact
+   ask** - and the fact ask still walks the whole pool, which is the risk this change carries.
+2. **The dollar test asked for a number, not for the promise** (Main, 1 Jan 06:46 EET). It compared
+   the answer to 53.8, so on a day the Central Bank publishes nothing it failed for a reason that
+   has nothing to do with the code - measured on live 3.5.746 at 05:44 EET: «الرقم النهاردة لسه مش
+   منشور في مصدر موثوق» twice (1.52s, 0.97s), `value_missing.n = 6`. The test now checks the shape:
+   a number with its own «آخر تحديث» date and its card, or a refusal that says there is no number.
+   A number with no date fails, and a number with no card fails.
+
+3. **A request to write about money is not a request to pay** (found while capturing the open-answer
+   baseline, 1 Jan 05:50 EET). Live 3.5.746 answered «اكتب رسالة قصيرة لعميل يتأخر في الدفع» with
+   «السعر لسه ما اتفقناش عليه...» in 0.22s: the keyword gate saw «الدفع». The product already knows
+   the difference (`_is_write_request`), so both money doors now ask it - the keyword gate through
+   `_payment_gate_applies`, and the route pattern inside `_pay_route_answer`, because
+   «صيغلي بوست عن طريقة الدفع» matches the pattern and is still a drafting request.
+4. **`ci_guard`'s fifth rule** (Main, 1 Jan 05:52 EET): a gate that decides from a keyword must ask
+   the intent classifier first - the same shape as `_PRICE_FIGS` carrying no plan price. It reads the
+   code with `ast`: a module constant of two or more strings used inside `any(<name> in <x> for
+   <name> in CONST)` is a keyword gate. There are 291 today and the count is a ratchet per file and
+   in total, so a new one fails the build with the function and the constant named; existing gates
+   are grandfathered so the rule starts useful instead of unpassable. Proved by adding a probe gate
+   to `agent.py` and watching it fail, then removing it.
+
+Verified: 218 passed / 3 failed (the documented lock failures), `ci_guard` PASSED on four rules, the
+ten 10/10 on the tree. The live run of the rewritten dollar test is owed after the deploy.
+
+**Quality is owed too, and cannot be measured here.** The leg cap is measured for time (2 legs /
+4.00s against 3 legs / 10.00s) and for the fact path being untouched, but not for whether an open
+answer got thinner: that needs the same prompt run on 3.5.746 and on this build side by side. The
+baseline from 3.5.746 is captured (five open prompts, 1 Jan 05:50 EET: 1.47s/244 chars,
+1.39s/277, 1.41s/173, 0.86s/169) and the comparison runs after the deploy. If the answers come back
+thinner, the cap goes back to ten seconds and only the leg count stays.
+
+---
+
 ## 22 December 2026 - 3.5.739
 
 Base: `2b2d7bf` (3.5.736). Files: `app/omega/api.py`, `app/omega/agent.py`, `app/omega/gate_hooks.py`

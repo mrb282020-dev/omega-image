@@ -13,6 +13,7 @@ import asyncio
 import base64
 import datetime as dt
 import hashlib
+import hmac
 import ipaddress
 import os
 import urllib.parse
@@ -33,7 +34,7 @@ MAX_BUDGET_S = 120
 MEM_CAP_MB = int(os.environ.get("MEM_CAP_MB") or 420)
 MAX_PAGES = 12
 MAX_ROWS_PER_PAGE = 50
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 # 1.5.0: what a page complained about is evidence, so it comes back with the page. Capped so a
 # noisy site cannot turn one read into a megabyte.
 CONSOLE_CAP = 50
@@ -46,6 +47,40 @@ FAILED_TYPES = ("document", "script", "xhr", "fetch")
 
 BLOCK_WORDS = ("request rejected", "access denied", "attention required",
                "just a moment", "cf-error", "captcha")
+
+# --- The key ---------------------------------------------------------------------------
+# 1.5.1 (Main, 1 Jan 06:19 EET): on 1.5.0 every endpoint that spends the browser answered
+# anyone on the internet. Measured before the change: GET /read?url=https://example.com with no
+# header of any kind returned 200 and the page's own text. That is not a read proxy, it is a
+# browser that clicks and types on any page, on the owner's account, for anyone who knows the
+# host. Every guarded path now needs the shared key; /health stays open because the map's warm-up
+# and the host's own check read it.
+GUARDED_PATHS = frozenset(("/read", "/act", "/shot", "/pdf", "/collect", "/fingerprint"))
+KEY_ENV = "OMEGA_BROWSER_KEY"
+KEY_HEADER = "x-omega-key"
+
+
+def _key_state(got: str):
+    """(ok, status, error). Fails closed: a service with no key configured serves nobody."""
+    want = str(os.environ.get(KEY_ENV) or "")
+    if len(want) < 32:
+        return False, 503, "service key not configured"
+    if not got or not hmac.compare_digest(want, str(got)):
+        return False, 401, "unauthorized"
+    return True, 200, ""
+
+
+@APP.middleware("http")
+async def _key_gate(request, call_next):
+    try:
+        path = "/" + str(request.url.path or "").strip("/")
+    except Exception:  # noqa: BLE001 - an unreadable path is not a reason to open the door
+        path = ""
+    if path in GUARDED_PATHS:
+        ok, code, err = _key_state(request.headers.get(KEY_HEADER, ""))
+        if not ok:
+            return JSONResponse({"ok": False, "error": err}, status_code=code)
+    return await call_next(request)
 
 
 # --- Network layer guard -------------------------------------------------------------
@@ -303,7 +338,9 @@ async def lab_guard(key: str = ""):
 @APP.get("/health")
 async def health():
     return {"ok": True, "service": "omega-browser", "version": VERSION,
-            "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked()}
+            "mem_mb": _mem_mb(), "busy": PAGE_LOCK.locked(),
+            # 1.5.1: whether the door is armed, never the key itself.
+            "key_set": len(str(os.environ.get(KEY_ENV) or "")) >= 32}
 
 
 @APP.get("/fingerprint")

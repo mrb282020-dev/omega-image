@@ -44,6 +44,12 @@ KINDS = {
 
 
 BROWSER = os.environ.get("OMEGA_BROWSER_URL") or "https://omega-browser.onrender.com"
+# 1.5.1 (Main, 1 Jan 06:19 EET): the browser service now needs the shared key on every call that
+# spends it. This map is the one caller that was already using those endpoints, so it carries the
+# key; without it the second door closes and a refused page stays refused. The key is read from the
+# environment, never written here, and an unset key simply sends nothing - the service answers 503
+# and the map falls back the way it already does when the browser is asleep.
+BROWSER_KEY = str(os.environ.get("OMEGA_BROWSER_KEY") or "")
 # 3.5.664 (Main 12:37): 50 was the whole turn's patience, and the comment below records one
 # read that took 50.6 seconds. Twelve is enough for an awake instance and short enough that a
 # sleeping one cannot hold a customer.
@@ -66,7 +72,8 @@ def _browser_read(url, ms=None):
     # /health in well under a second, and one that does not is not going to serve a page read.
     try:
         urllib.request.urlopen(urllib.request.Request(BROWSER + "/health",
-                                                      headers={"user-agent": "omega-map"}),
+                                                      headers={"user-agent": "omega-map",
+                                                               "x-omega-key": BROWSER_KEY}),
                                timeout=2).read()
     except Exception as exc:  # noqa: BLE001 - a warm-up that fails ends this leg
         LOG.info("browser warm-up failed in %dms, not reading: %r",
@@ -75,7 +82,8 @@ def _browser_read(url, ms=None):
     left = min(max(4.0, ms - (time.time() - t0)), 8.0)
     try:
         u = BROWSER + "/read?" + urllib.parse.urlencode({"url": url})
-        with urllib.request.urlopen(urllib.request.Request(u, headers=HDRS), timeout=left) as r:
+        with urllib.request.urlopen(urllib.request.Request(
+                u, headers=dict(HDRS, **{"x-omega-key": BROWSER_KEY})), timeout=left) as r:
             data = json.loads(r.read().decode("utf-8", "ignore") or "{}")
         if data.get("ok") and str(data.get("text") or "").strip():
             LOG.info("browser read %s in %dms", url, int((time.time() - t0) * 1000))

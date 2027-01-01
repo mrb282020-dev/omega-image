@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.749"
+VERSION = "3.5.750"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8845,6 +8845,18 @@ def _ready_store_check():
 
 
 async def _ready_store_refresh():
+    # 3.5.750: who is knocking? Render/1.0 hits this path every 5 s and keeps the service awake
+    # 24/7 - that is what eats the 750 instance hours and leaves nothing for another service.
+    # One line per request, /ready only, so the User-Agent names the caller instead of us guessing.
+    try:
+        _cl = getattr(request, "client", None)
+        logging.getLogger("omega.ready_caller").info(
+            "ready call ua=%r ip=%s",
+            (request.headers.get("user-agent") or "")[:160],
+            (getattr(_cl, "host", "") or ""))
+    except Exception:  # noqa: BLE001 - a log line never fails a health check
+        _guard_err("ready_caller")
+
     import asyncio as _aio  # noqa: PLC0415
     try:
         _v, _w = await _aio.wait_for(
@@ -8874,19 +8886,6 @@ async def ready(request: Request):
     check that does not finish keeps the previous verdict: an executor that is busy is not a store
     that is down, and Render decides whether an instance takes traffic from this answer.
     """
-    # 3.5.749 (Main 06:08): who is knocking? Something on a private Render address hits /ready
-    # every 5 s and keeps this service awake 24/7 - which is what eats the 750 instance hours and
-    # leaves nothing for another service. One line per request, /ready only, so the User-Agent
-    # names the caller instead of us guessing at it.
-    try:
-        _cl = getattr(request, "client", None)
-        logging.getLogger("omega.ready_caller").info(
-            "ready call ua=%r ip=%s",
-            (request.headers.get("user-agent") or "")[:160],
-            (getattr(_cl, "host", "") or ""))
-    except Exception:  # noqa: BLE001 - a log line never fails a health check
-        _guard_err("ready_caller")
-
     import asyncio as _aio  # noqa: PLC0415
 
     # 3.5.589 (Main 16:31): the first dated multi-second block of the whole investigation was
@@ -9687,6 +9686,12 @@ def health(request: Request):
                              "boot": dict(_BOOT),
                              "value_missing": {"day": _time.strftime("%Y-%m-%d"),
                                                "n": _diag_read("value_missing")},  # 3.5.731
+                             # 3.5.750: the leak guard's second answer, counted. `n` is a turn
+                             # that paid the model twice; `replaced` is a turn where even the
+                             # second answer leaked and the visitor got the standing refusal.
+                             "leak_regen": {"day": _time.strftime("%Y-%m-%d"),
+                                            "n": _diag_read("leak_regen"),
+                                            "replaced": _diag_read("leak_replaced")},
                              "unsourced_escape_today": _diag_read("unsourced_escape"),
                              # a source and no number, per day - the size of the extraction gap
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
@@ -45427,6 +45432,11 @@ async def _webchat_impl(request: Request):
     would make it exact. The visitor's message is read here so the estimate answers the real
     question, and Starlette caches the body so the inner path can read it again.
     """
+    # 3.5.750 (Main, 1 Jan 06:15): the turn's own clock, so a cached answer reports what the
+    # visitor waited. It used to report 0, which said "instant" about a turn that spent a second
+    # in the session and the store before it ever reached the cache. The cache saves the model
+    # call; it does not save that second, and the number must not pretend otherwise.
+    _t_turn0 = _time.time()
     # 3.5.415: the turn starts here. The visit flag is read before anything mints an id,
     # because "arrived with no cookie" is the variable under suspicion.
     try:
@@ -45501,8 +45511,8 @@ async def _webchat_impl(request: Request):
             _hit = _ac.get(_cache_key)
             if _hit:
                 _pay_trace("answer_cache:hit", _msg, _hit[0])
-                return {"answer": _hit[0], "sources": list(_hit[1] or []), "seconds": 0,
-                        "cached": True}
+                return {"answer": _hit[0], "sources": list(_hit[1] or []),
+                        "seconds": round(_time.time() - _t_turn0, 2), "cached": True}
     except Exception as _ce:  # noqa: BLE001 - a cache never costs an answer
         _guard_err("webchat:cache_get")
         logging.getLogger("omega.core").debug("cache read skipped %r", _ce)
@@ -71102,9 +71112,15 @@ def _core_answer_leakguarded(msg, history=None, want_search=False, planned=None,
         return ans, srcs
     logging.getLogger("omega.leak").warning("prompt leak in a reply, regenerating once %s",
                                             _evt("guard", "G021"))
+    # 3.5.750: a regeneration is a turn that paid the model twice. Row 3 of the open queue in
+    # docs/ENGINEERING.md asked for the number, because until now the only symptom was a slow
+    # turn with nothing behind it. Counted in the day store, so it survives the deploy that
+    # follows - a counter that resets on every restart cannot answer "how often".
+    _diag_bump("leak_regen")
     ans, srcs = _core_answer_unguarded(*args, turn_started_at=turn_started_at)
     if not _prompt_leak_span(ans, msg):
         return ans, srcs
+    _diag_bump("leak_replaced")
     return _LEAK_REFUSAL, []
 
 

@@ -11,6 +11,67 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 1 January 2027 - browser service 1.5.1
+
+Base: `browser_app.py` 1.5.0 (the app that is actually deployed at `omega-browser.onrender.com`).
+Files: `browser_app.py`, `app/omega/source_map.py`, `tests/test_browser_gate.py` (new), this file.
+
+**Every endpoint that spends the browser now needs the shared key** (Main, 1 Jan 06:19 EET). On
+1.5.0 all six of them answered anyone: measured 1 Jan 06:17 EET, `GET /read?url=https://example.com`
+with no header of any kind returned 200 and the page's own text. `/act` clicks and types on real
+pages, so an open endpoint there is a browser working on the owner's account for whoever knows the
+host - a legal and a money exposure, not a missing feature.
+
+- The key is `OMEGA_BROWSER_KEY` from the environment, 32 characters or more, compared with
+  `hmac.compare_digest`. `/read` `/act` `/shot` `/pdf` `/collect` `/fingerprint` are guarded;
+  `/health` stays open because the map's warm-up and the host's check read it, and it reports
+  `key_set` (a boolean, never the key).
+- **Fail closed:** a service with no key configured answers 503 on every guarded path. A deploy that
+  forgets the variable closes the door instead of opening it.
+- `source_map._browser_read` is the one caller that was already using these endpoints, so it now
+  sends `x-omega-key` on both calls. With no key set it sends nothing and the map falls back the way
+  it already does when the browser is asleep.
+- Tests: `tests/test_browser_gate.py` (11) - no key is 401, a wrong key is 401, each of the six
+  endpoints is 401, a service with no key is 503, `/health` is 200 and carries `key_set` without
+  the key, and the right key gets past the gate.
+
+**The record was wrong and is corrected** (Main, 1 Jan 06:19 EET). `docs/REQUIREMENTS.md` O-09 and
+§N row 7, and `docs/ENGINEERING.md` row 6, described `omega-browser.onrender.com` as an older build
+of the same worker. It is a different app: `browser_app.py` 1.5.0. The client embedded in `api.py`
+(`_EMBED` entry `omega_browser`, line 1877) posts to `/browser-run`, which that app does not serve.
+A recorded wrong fact is worse than a wrong line of code, because it is read and believed.
+
+---
+
+## 1 January 2027 - 3.5.750
+
+Base: 3.5.749. Files: `app/omega/api.py`, `app/omega/source_map.py`, `tests/test_leak_regen.py` (new),
+`Dockerfile`, this file.
+
+**`leak_regen` in `/health`** (row 3 of the open queue in `docs/ENGINEERING.md`). When the leak guard
+finds a prompt leak in a reply it asks the model again, so that turn pays twice; until now the only
+symptom was a slow turn with nothing behind it, and nobody could say whether it happened once a
+week or on every reply. Two day counters now: `n` is a turn that paid the model twice, `replaced` is
+a turn where even the second answer leaked and the visitor got the standing refusal. They go through
+`_diag_bump`, the day store, because a counter that resets on every deploy cannot answer "how
+often".
+
+**A cached answer reports the time the visitor waited** (Main, 1 Jan 06:15 EET). The hit used to
+return `"seconds": 0`, which said "instant" about a turn that had already spent about a second in
+the session, the store and the guards. Measured on live 3.5.749: 1.19s without the cache, 1.01s
+with it - the cache saves the model call, not that second, and the number now says so. The cache
+also stays where it is, **below** the guards, by decision: the session is part of the key, and a hit
+that skipped the guards would let a cached answer through a gate that would have refused it.
+
+Nothing else on the answer path changes: the guard, the regeneration and the refusal are exactly as
+they were, and the counters and this number are the only new statements. Tests: `tests/test_answer_cache.py` gains a wiring test - two requests with the same identity, the
+inner path counted, so a hit is proven by the model **not** running rather than by a clock.
+`tests/test_leak_regen.py` (4) - a leak
+that clears counts one regeneration and ships the second answer; a leak that persists counts one
+replacement and ships the refusal; a clean answer counts nothing; `/health` carries all three keys.
+
+---
+
 ## 1 January 2027 - 3.5.749
 
 Base: 3.5.747. Files: `app/omega/answer_cache.py` (new), `app/omega/api.py`,

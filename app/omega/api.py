@@ -9587,6 +9587,11 @@ def health(request: Request):
         # 3.5.574 (Main 12:53): plus the process id, which says which process answered.
         return JSONResponse({"status": st["status"], "service": get_settings().app_name,
                              "version": VERSION, "process_id": _PROCESS_ID,
+                             # 3.5.740 (Main 03:52): the optional systems, installed or not.
+                             # Names and a verdict only - never the exception text, which is for
+                             # the owner block below.
+                             "optional": {_k: ("ok" if _v.get("ok") else "failed")
+                                          for _k, _v in _OPTIONAL.items()},
                              # 3.5.583: the worst event-loop lag this process has seen. Public on
                              # purpose - a diagnostic nobody outside can read is not an instrument,
                              # and this one is two numbers that say whether the loop is being held.
@@ -9700,6 +9705,8 @@ def health(request: Request):
             "relevance_gate": dict(_GATE), "retries": dict(_RETRY),
             "answer_cache": dict(_CACHE_STATS, size=len(_CACHE)), "modules": dict(_EMBED),
             "guard_errors": dict(_GUARD_ERRS), "jobs": _jobs_snapshot_state(),
+            # 3.5.740: the owner sees why an optional system did not install, not only that it did not.
+            "optional": {_k: dict(_v) for _k, _v in _OPTIONAL.items()},
             "secrets": {"state": _SECRETS["state"], "browser": _SECRETS["browser"]},
             "caps": _caps_snapshot(), "greet_strip": dict(_GREET_STRIP),
             "capture": {"ready": _CAP["ready"], "saved": _CAP["saved"],
@@ -68853,15 +68860,28 @@ except Exception as _exc:  # noqa: BLE001 - a module that fails must not stop th
 # Five surfaces in one file (overlay_suite.py), attached the same way the company module is: the
 # app's own session reader, SQL helper, escaper, mailer and plan table, so it is the same
 # identity and the same database. A failure inside it cannot stop the site booting.
-try:
-    from .overlay_suite import install as _install_suite
-    _install_suite(app, read_session=_read_session, neon_sql=_neon_sql, esc=_esc,
-                   owner_ok=_owner_ok, send_mail=_auth_send_mail, tiers=TIERS,
-                   tier_row=_tier_row, kv_get=_kv_get, kv_set=_kv_set, base_url=_base_url,
-                   plan_reqs=_plan_reqs, tier_of=_tier_of, web_ip=_web_ip,
-                   api_globals=globals())
-except Exception as _exc:  # noqa: BLE001 - a module that fails must not stop the site
-    logging.getLogger("omega.suite").warning("suite module not installed: %r", _exc)
+# 3.5.740 (Main 03:52): a silent install failure is a feature that claims to be live and is not.
+# The outcome is recorded, not only logged, so /health can answer "installed or not" without
+# anyone opening a log. The site still boots if the suite fails - it is optional, /health is not.
+_OPTIONAL = {}
+
+
+def _optional_suite():
+    _OPTIONAL.clear()
+    try:
+        from .overlay_suite import install as _install_suite
+        _install_suite(app, read_session=_read_session, neon_sql=_neon_sql, esc=_esc,
+                       owner_ok=_owner_ok, send_mail=_auth_send_mail, tiers=TIERS,
+                       tier_row=_tier_row, kv_get=_kv_get, kv_set=_kv_set, base_url=_base_url,
+                       plan_reqs=_plan_reqs, tier_of=_tier_of, web_ip=_web_ip,
+                       api_globals=globals())
+        _OPTIONAL["suite"] = {"ok": True, "error": ""}
+    except Exception as _exc:  # noqa: BLE001 - a module that fails must not stop the site
+        _OPTIONAL["suite"] = {"ok": False, "error": "%s: %s" % (type(_exc).__name__, _exc)[:300]}
+        logging.getLogger("omega.suite").warning("suite module not installed: %r", _exc)
+
+
+_optional_suite()
 
 # 3.5.306 (Main 20:19): a state-changing request that names a foreign Origin (or, with no Origin,
 # a foreign Referer) is refused before any handler runs. Requests with neither header - curl, the

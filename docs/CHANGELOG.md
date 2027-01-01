@@ -49,6 +49,62 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.760
+
+Base: live 3.5.759 (`5dee07b`). Files: `app/omega/api.py`, `tests/test_plans_are_the_product.py`
+(new), `tests/test_price_scope.py`, `Dockerfile`, this file.
+
+**Plans are the product; the chat prints no separate price** (Omar, 1 Jan 11:47 EET, via Main:
+«خد قرارتك لوحدك حسب السوق العالمي»).
+
+Four behaviours had been running against each other: three plans, a priced catalogue, three rows
+Omar made free on 9 December, and priced monthly products. The decision settles it, and it agrees
+with his own rule of 11 December («ضيف كل المميزات في الباقات متحطش اي اسعار منفصله») and with how
+the market sells (ChatGPT, Claude, Gemini: the plan is the product).
+
+| the question | the answer now |
+|---|---|
+| a feature inside the plans («بكام الـCV؟»، «بكام وصف المنتج؟») | «متاح على [الخطة].» and the offer names it - no figure |
+| a priced service with its own page (لوجو، موقع، حارس الشركات، فاحص المحتوى) | the service name and its page - no figure |
+| a market price (دولار، بنزين) | unchanged: a real source with its date, a different path |
+| «مجاني» | only where the catalogue itself says free/plan |
+
+- `_catalog_price_answer` answers with the plan or the page. `_self_price_text` carries the plans
+  and nothing else.
+- `_plan_prompt_block` replaces the catalogue in the prompt: the plan figures are the only ones the
+  chat may say, and the block states the two rules that follow from that. The model cannot misquote
+  a figure it never reads - which is the same lesson as 3.5.759, applied to the last place the
+  figures still lived.
+- The prices themselves are unchanged on the service and business pages.
+
+
+**Also in this build, from the 3.5.759 live measurement (Main, 1 Jan 11:50 EET):**
+
+- **A question is not a brand name.** «إزاي أختار اسم براند؟» came back as a design brief ending
+  «اللوجو: حرف واحد من اسم إزاي أختار اسم براند؟» - the customer's question handed back as their
+  project name. `_brand_name` now refuses anything with «؟» / «إزاي» / «كيف» / «اشرح» or more than
+  four words, and both callers ask for the name instead of building on the question.
+- **`_is_how_request` stands before every price path**, not inside one: `_catalog_order_answer`,
+  `_self_price_answer`, `_market_price_line` and `_price_exit_refuses` all return early on a
+  how-question. «إزاي أفرق سعري عن المنافسين؟» had been answered by the stale-rate sentence.
+- **The neutral line is gone.** When the payment guard strips everything it sends the plan sentence
+  (no figure) and logs `WC057`.
+- **A list that starts at «2.»** lost its first point: the numbers go and the sentences stay.
+- **The build-ask prefix and the own-price answer** printed the row's line, figure and all; both now
+  give the plan-or-page sentence, so «بكام الموقع؟» points at the services page instead of «2500».
+
+`ci_baseline.json`: keyword gates 297 → 298, api.py 271 → 272, **with the reason**: `_BRAND_NOT_A_NAME`
+is a shape test on a value (a question is not a name), not an intent router - it runs after the
+request has already been classified as a brand request. Recorded here rather than pushed behind the
+classifier, which would then be answering a different question.
+
+**One conflict for Omar, recorded not resolved:** his list of the free four is «الـCV والبوست
+والمقال والغلاف», and the catalogue prices بوست at 65 and carries with it a 5-post package at 300.
+The build follows the catalogue (بوست is not called free in the chat) and the question is which one
+wins for بوست. Nothing else in the four is affected: CV, مقال and غلاف are plan/free rows.
+
+---
+
 ## 1 January 2027 - 3.5.759
 
 Base: live 3.5.758 (`1e1b8f9`-line, 09:26:12Z). Files: `app/omega/api.py`,

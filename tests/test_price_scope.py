@@ -11,20 +11,21 @@ import conftest  # noqa: F401
 import omega.api as api
 
 
-def test_the_price_list_is_not_in_an_advice_turn():
-    prompt = api._system_for(api.WEB_SYSTEM_AR, "إزاي أزود متابعيني على إنستجرام؟")
-    assert api._price_list_sentence()[:40] not in prompt
-    assert "300 جنيه" not in prompt
+def test_the_catalogue_figures_are_not_in_any_prompt():
+    """3.5.760: the separate price list left the chat path. A figure the model never reads is a
+    figure it cannot misquote."""
+    for q in ("إزاي أزود متابعيني على إنستجرام؟", "بكام اللوجو؟", "عايز لوجو", "بكام الـCV؟"):
+        prompt = api._system_for(api.WEB_SYSTEM_AR, q)
+        assert "300 جنيه لوحده" not in prompt, q
+        assert "65 جنيه" not in prompt, q
 
 
-def test_a_price_turn_keeps_the_price_list():
-    prompt = api._system_for(api.WEB_SYSTEM_AR, "بكام اللوجو؟")
-    assert api._price_list_sentence()[:40] in prompt
-
-
-def test_a_service_named_without_a_price_word_keeps_the_list():
-    """«عايز لوجو» is an order: the answer is the catalogue's line, and the model needs it."""
-    assert api._price_list_sentence()[:40] in api._system_for(api.WEB_SYSTEM_AR, "عايز لوجو")
+def test_the_plans_are_in_every_prompt():
+    """The plans are the product, so their figures are the only ones the chat may say."""
+    for q in ("إزاي أزود متابعيني على إنستجرام؟", "بكام برو؟"):
+        prompt = api._system_for(api.WEB_SYSTEM_AR, q)
+        assert "خطط أوميجا" in prompt, q
+        assert "299 جنيه في الشهر" in prompt, q
 
 
 def test_the_how_question_is_not_a_price_turn():

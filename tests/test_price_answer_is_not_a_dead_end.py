@@ -60,10 +60,11 @@ def test_every_price_question_through_the_chat_ends_with_a_step(client, q):
     assert PATIENCE not in a, ("رد سعر بيطلب الصبر بدل خطوة: %r -> %r" % (q, a))
 
 
-def test_a_priced_answer_keeps_its_figure(client):
+def test_a_priced_answer_names_the_plan_or_the_page_not_a_figure(client):
+    """3.5.760 inverted this test on purpose: it used to require a figure in a priced answer.
+    Plans are the product now, and the chat prints no separate price (Omar, 1 Jan 11:47)."""
     a = _ask(client, "بكام البوست؟")
-    assert re.search(r"\d", a), a
-    assert NEXT_STEP not in a, "an answer that carries its price needs no offer: %r" % (a,)
+    assert "جنيه" not in a, a
 
 
 def test_no_price_answer_claims_a_service_is_free(client):

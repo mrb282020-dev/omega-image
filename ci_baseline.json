@@ -16,7 +16,7 @@
   "keyword_gates": {
     "omega/agent.py": 1,
     "omega/answer_cache.py": 1,
-    "omega/api.py": 271,
+    "omega/api.py": 272,
     "omega/llm.py": 2,
     "omega/lw/leakwatch.py": 14,
     "omega/overlay_company.py": 6,
@@ -39,7 +39,7 @@
     "omega/tools.py": 1
   },
   "totals": {
-    "keyword_gates": 297,
+    "keyword_gates": 298,
     "swallow": 468,
     "urlopen": 107
   },

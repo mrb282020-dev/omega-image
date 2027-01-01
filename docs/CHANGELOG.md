@@ -49,6 +49,42 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.758
+
+Base: live 3.5.757 (`ffeec93`, 09:02:24Z). Files: `app/omega/api.py`, `tests/test_payment_number_only_when_asked.py` (new), `Dockerfile`, this file.
+
+**The payment number appears only when the customer asked about paying** (Main, 1 Jan 11:05 EET).
+Measured on live 3.5.757, three runs, byte-identical (119 characters, no cache):
+
+    إزاي أزود متابعيني على إنستجرام؟
+    1. ترجمة • كتابة • تصميم • فيديو قصير / بناء مواقع • فحص أمان موقعك (بإذنك) مع تقرير واضح /
+       للتواصل والدفع: 01032861841
+
+Three runs out of three, same bytes: a rule, not a flaky sample. An advice question answered with a
+price list and a transfer number. The number is right; its place is not.
+
+- `_drop_payment_cta` runs at the exit of the turn beside the invented-name guard, and asks the
+  same predicate the payment gate asks (`_payment_gate_applies`, which consults
+  `_is_write_request` first) - so the two can never disagree about what a payment question is.
+- The payment gate already removed the number from a question with no purchase in it, but only in
+  one wording (`رقم التحويل: NUM`); «للتواصل والدفع: NUM» and every other shape walked out intact.
+  The guard now drops the number wherever it sits, and the line that carried it.
+- A numbered list with no second point is dropped: «1.» alone reads as a list something was lost
+  from. Write it whole or leave it out.
+- A reply that was nothing but the call to action becomes one honest line asking what the customer
+  needs, not a blank and not a sales pitch.
+`ci_baseline.json`: keyword gates 293 → 297, api.py 267 → 271, **with the reason**: the new
+tuples describe where the number sits in the reply text, not what the question means. The question's
+intent is decided by `_payment_gate_applies`, which asks `_is_write_request` first - the classifier
+runs before any of these tuples look at a word. A placement check is not an intent router, so it is
+recorded here rather than pushed behind a classifier that would then answer a different question.
+
+- The general rules gain 6ب: the payment number does not appear unless the customer asked about
+  paying or transferring. The rule lived only inside the price block, which is scoped to price
+  questions - the same placement problem that let an invented service through in 3.5.757.
+
+---
+
 ## 1 January 2027 - 3.5.757
 
 Base: live 3.5.756 (`2489f67`, 08:36:27Z). Files: `app/omega/api.py`, `ci_baseline.json`,

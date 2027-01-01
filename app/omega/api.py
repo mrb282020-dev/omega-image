@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.747"
+VERSION = "3.5.749"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -8866,7 +8866,7 @@ _WARM_GATE_S = 10.0
 
 
 @app.get("/ready")
-async def ready():
+async def ready(request: Request):
     """The deploy gate: this process answers, and the store is reachable. No model call.
 
     3.5.443-ready-v2 (infra, 2026-12-15): the handler is running, so the process is up. The store
@@ -8874,6 +8874,19 @@ async def ready():
     check that does not finish keeps the previous verdict: an executor that is busy is not a store
     that is down, and Render decides whether an instance takes traffic from this answer.
     """
+    # 3.5.749 (Main 06:08): who is knocking? Something on a private Render address hits /ready
+    # every 5 s and keeps this service awake 24/7 - which is what eats the 750 instance hours and
+    # leaves nothing for another service. One line per request, /ready only, so the User-Agent
+    # names the caller instead of us guessing at it.
+    try:
+        _cl = getattr(request, "client", None)
+        logging.getLogger("omega.ready_caller").info(
+            "ready call ua=%r ip=%s",
+            (request.headers.get("user-agent") or "")[:160],
+            (getattr(_cl, "host", "") or ""))
+    except Exception:  # noqa: BLE001 - a log line never fails a health check
+        _guard_err("ready_caller")
+
     import asyncio as _aio  # noqa: PLC0415
 
     # 3.5.589 (Main 16:31): the first dated multi-second block of the whole investigation was
@@ -22076,11 +22089,11 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
     # only the time that is left, so no leg can overrun the plan on its own.
     deadline = now + max(min(timeout * 1.5, 10.0), 6.0)
     _open_walk = bool(_open_ask.get())
-    if _open_walk:
-        # 3.5.747: a paragraph is written by one provider, not by a relay of five. The ceiling
-        # goes from ten seconds to six and the leg count is capped below, so a slow or
-        # rate-limited first leg costs six seconds and an honest line, not thirteen and a hang.
-        deadline = now + min(deadline - now, 6.0)
+    # 3.5.749 (Main, 1 Jan 06:04): the leg count is capped, the ceiling is not. The six-second
+    # cap was measured on live 3.5.747: the four fast open turns never touched it (1.1-1.4s), and
+    # the one turn that did came back thinner (172 chars against 244) because a faster second leg
+    # answered instead of the slower first. Thirteen seconds for a good paragraph is not a problem;
+    # a thinner paragraph is. Two legs save the cost without showing in the answer.
     if budget:
         # 3.5.430: the caller's slice for this walk, when it has one. The floor of six seconds
         # above is right for a walk that owns the turn and wrong for a walk that is the last of
@@ -22096,6 +22109,13 @@ def _pool_answer(system: str, prompt: str, timeout: float = 20.0, max_tokens: in
     # here: it is skipped before any time is spent on it.
     _live_left = sum(1 for (_n2, _u2, _i2, _k2, _m2) in order
                      if _pool_st(_n2, _i2)["down_until"] <= now)
+    if _open_walk:
+        # 3.5.749 (Main, 1 Jan 06:04): the share is divided by the legs the walk will actually
+        # try, not by every live leg. With three legs live and a two-leg cap the first leg was
+        # given 3.3s of the ten and the walk returned at 6.7s with a third of its own ceiling
+        # unused - which is exactly how a good first leg got cut and a thinner second answered.
+        # Two legs, five seconds each, and the walk spends the ten it was given.
+        _live_left = min(_live_left, 2)
     for name, url, idx, key, models in order:
         st = _pool_st(name, idx)
         if st["down_until"] > _time.time():
@@ -45458,7 +45478,42 @@ async def _webchat_impl(request: Request):
     except Exception:  # noqa: BLE001 - a lookup never costs a turn
         _guard_err("webchat:fact")
     _map_turn_begin()
+    # 3.5.749 (Main, 1 Jan 05:59): a sourced answer to a question with no time and no number in
+    # it is reused for ten minutes. A price or a date is never in this cache: it is keyed out
+    # before it is ever stored, which is the whole point of the first condition.
+    _cache_key = None
+    try:
+        from . import answer_cache as _ac
+        # 3.5.749 (Main, 1 Jan 06:00): the key carries WHO asked. A question with no number and no
+        # time word can still be personal («إيه اللي في حسابي؟»), and an answer served to one
+        # visitor from another visitor's entry is not a slow answer, it is a leak. No identity, no
+        # cache: an anonymous visitor with no cookie is simply not cached.
+        _who = ""
+        try:
+            _sess = _read_session(request) or {}
+            _who = str(_sess.get("sub") or _sess.get("email") or "")
+            if not _who:
+                _who = str(request.cookies.get(_ANON_COOKIE) or "")
+        except Exception:  # noqa: BLE001 - no identity is no cache, never a shared one
+            _who = ""
+        if _who and _ac.cacheable(_msg):
+            _cache_key = _ac.key_for(_msg, _ar_norm, _who)
+            _hit = _ac.get(_cache_key)
+            if _hit:
+                _pay_trace("answer_cache:hit", _msg, _hit[0])
+                return {"answer": _hit[0], "sources": list(_hit[1] or []), "seconds": 0,
+                        "cached": True}
+    except Exception as _ce:  # noqa: BLE001 - a cache never costs an answer
+        _guard_err("webchat:cache_get")
+        logging.getLogger("omega.core").debug("cache read skipped %r", _ce)
     res = await _webchat_impl_inner(request)
+    try:
+        if _cache_key and isinstance(res, dict) and res.get("sources"):
+            from . import answer_cache as _ac2
+            _ac2.put(_cache_key, str(res.get("answer") or ""), res.get("sources") or [])
+    except Exception as _cp:  # noqa: BLE001 - a cache never costs an answer
+        _guard_err("webchat:cache_put")
+        logging.getLogger("omega.core").debug("cache write skipped %r", _cp)
     try:
         if isinstance(res, dict):
             _map_mark(cards_after=len(res.get("sources") or []))

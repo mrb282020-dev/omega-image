@@ -92,13 +92,20 @@ def measure(root: Path):
     dups, urlopen, swallow = [], collections.defaultdict(list), collections.defaultdict(list)
     price_lists = []
     keyword_gates = collections.defaultdict(list)
+    conflicts = []
     parse_errors = []
     for p in sorted(root.rglob("*.py")):
         rel = str(p.relative_to(root))
         if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in Path(rel).parts):
             continue
+        raw = p.read_text(encoding="utf-8", errors="replace")
+        # 3.5.749 (Main, 1 Jan 06:00): a merge left `<<<<<<<`/`=======`/`>>>>>>>` in the Dockerfile
+        # and every test passed, because no test reads that file. The image build would have failed
+        # after a deploy. This rule reads every file, not only the Python ones.
+        if "\n<<<<<<< " in "\n" + raw or "\n>>>>>>> " in "\n" + raw:
+            conflicts.append(rel)
         try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            tree = ast.parse(raw)
         except SyntaxError as exc:
             parse_errors.append((rel, exc.lineno, exc.msg))
             continue
@@ -165,7 +172,7 @@ def measure(root: Path):
                 urlopen[rel].append(n.lineno)
             if isinstance(n, ast.ExceptHandler) and len(n.body) == 1 and isinstance(n.body[0], ast.Pass):
                 swallow[rel].append(n.lineno)
-    return dups, urlopen, swallow, price_lists, keyword_gates, parse_errors, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+    return dups, urlopen, swallow, price_lists, keyword_gates, conflicts, parse_errors, sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
                                            if not any(part in SKIP_DIRS or part.endswith(".egg-info")
                                                       for part in p.relative_to(root).parts))
 
@@ -176,7 +183,7 @@ def main() -> int:
         return 2
     root, base_path = Path(sys.argv[1]), Path(sys.argv[2])
     base = json.loads(base_path.read_text(encoding="utf-8"))
-    dups, urlopen, swallow, price_lists, keyword_gates, parse_errors, files = measure(root)
+    dups, urlopen, swallow, price_lists, keyword_gates, conflicts, parse_errors, files = measure(root)
     problems = []
 
     known = {("%s:%s" % (d[0], d[1])) for d in (base.get("duplicates") or [])}
@@ -223,6 +230,10 @@ def main() -> int:
                             "with a reason"
                             % (rel, ", ".join("%s/%s" % (f, c) for f, c in extra[:4]),
                                len(gates), allowed))
+
+    for rel in sorted(conflicts):
+        problems.append("merge conflict markers left in %s - the file does not build, and no test "
+                        "reads it, so only this rule sees it" % rel)
 
     for rel, name, lineno, count in sorted(price_lists):
         problems.append("hand-typed price list %s at %s:%d (%d figures) - derive it from the table "

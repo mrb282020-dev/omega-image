@@ -11,6 +11,53 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 1 January 2027 - 3.5.749
+
+Base: 3.5.747. Files: `app/omega/answer_cache.py` (new), `app/omega/api.py`,
+`ci_guard.py`, `ci_baseline.json`, `tests/test_answer_cache.py` (new),
+`tests/test_open_ask_walk.py`, `Dockerfile`, this file.
+
+A ten-minute cache for answers that cannot go stale (Main, 1 Jan 05:59 EET), with the four
+conditions and no more:
+
+1. **Only a question with no time and no number in it.** A digit anywhere, or any time word
+   (النهاردة، سعر، بكام، متى، سنة، and every month name), and it is not cached at all. This is the
+   defect we removed twice: a price answered from a cache an hour later is a stale price wearing
+   today's date.
+2. **Only an answer that carries a source card.** No card, no entry.
+3. **Ten minutes.**
+4. **Keyed on the normalised question**, so two spellings share one entry.
+5. **And on who asked it** (Main, 1 Jan 06:00 EET). The key is `(identity, normalised question)`.
+   A question with no number and no time word can still be personal - «إيه اللي في حسابي؟» - and an
+   answer served to one visitor out of another visitor's entry is not a slow answer, it is a leak.
+   No identity means no cache at all: an empty key matches nothing. Two users asking the same
+   question produce two entries, and a test fails if they ever produce one.
+
+The hit and the write sit in `_webchat_impl`, the outermost layer, so a hit returns before any guard
+or model runs, and the write happens only when the answer came back with sources.
+
+6. **The six-second ceiling on an open ask is gone; the two-leg cap stays** (Main, 1 Jan 06:04
+   EET, after the 3.5.746-vs-3.5.747 comparison). The cap was measured and it was not paying: the
+   four fast open turns never touched it (1.1-1.4s), and the one turn that did came back thinner -
+   172 characters against the 244 baseline - because the walk gave up on a slow first leg and a
+   faster second leg answered instead. Thirteen seconds for a good paragraph is not a problem; a
+   thinner paragraph is. Two legs still save the calls, and they now divide the whole ten seconds
+   between them: `_live_left` is capped at two on an open ask, so each leg gets five seconds
+   instead of 3.3s of a ten-second ceiling the walk then left a third of unused. Sleeping fake
+   legs measure it: **2 legs / 5.00s each / 10.0s total for an open ask, 3 legs / 10.0s for a fact
+   ask.** Nothing runs unread: `_pool_call` is a synchronous call bounded by its own share, so a
+   leg cannot outlive the walk that started it.
+
+`ci_guard`'s sixth rule (Main, 1 Jan 06:00 EET): **merge conflict markers in any file fail the
+build.** A merge left `<<<<<<<`/`=======`/`>>>>>>>` in the Dockerfile and every test passed, because
+no test reads that file; the image build would have failed after a deploy. Proved with a probe file
+carrying markers: the rule failed it, and removing it went back to PASSED.
+
+Verified: 233 passed / 3 failed (the documented lock failures), `ci_guard` PASSED on six rules, the
+ten 10/10 on the tree.
+
+---
+
 ## 1 January 2027 - 3.5.747
 
 Base: `1133cf3` (3.5.746). Files: `app/omega/api.py`, `tests/test_open_ask_walk.py` (new),

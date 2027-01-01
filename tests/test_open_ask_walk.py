@@ -1,4 +1,8 @@
-"""3.5.747: an open ask walks two legs in six seconds, not five legs in thirteen.
+"""3.5.749: an open ask walks two legs in ten seconds, not five legs in thirteen.
+
+3.5.747 cut the ceiling to six seconds as well, and the live comparison showed what that cost: the
+one turn that reached the ceiling came back thinner than the baseline. The leg count is the saving;
+the ceiling went back to ten (Main, 1 Jan 06:04 EET).
 
 Main, 22 Dec 11:12 EET: «الموقع وقف» مش «الموقع بطيء». The normal paragraph turn is 1.5-2.7s and
 does not change here. What changes is the tail: a first leg that times out or answers 429 used to
@@ -46,11 +50,16 @@ def _run(monkeypatch, open_ask):
     return time.time() - t0, slept, out
 
 
-def test_an_open_ask_stops_after_two_legs_and_six_seconds(monkeypatch):
+def test_an_open_ask_stops_after_two_legs(monkeypatch):
+    """Main, 1 Jan 06:04 EET: the leg count is the saving; the ceiling is not. Two legs inside the
+    same ten seconds, so a slow first leg is not cut short of a good answer."""
     elapsed, slept, out = _run(monkeypatch, True)
     assert out == ""
     assert len(slept) == 2, slept
-    assert elapsed < 7.5, "the open walk took %.1fs" % elapsed
+    # Two legs, each given half of the ten-second ceiling, not a third of it: the walk spends
+    # the time it was given instead of returning early with a leg's share unused.
+    assert all(4.5 <= s <= 5.5 for _u, s in slept), slept
+    assert 9.0 < elapsed < 12.0, "the open walk took %.1fs" % elapsed
 
 
 def test_a_fact_ask_still_walks_the_whole_pool(monkeypatch):

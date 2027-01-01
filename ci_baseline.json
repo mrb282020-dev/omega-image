@@ -31,7 +31,7 @@
   "totals": {
     "swallow": 468,
     "urlopen": 107,
-    "keyword_gates": 291
+    "keyword_gates": 292
   },
   "urlopen": {
     "omega/adapters/whatsapp.py": 1,
@@ -51,6 +51,7 @@
     "omega/lw/leakwatch.py": 14,
     "omega/overlay_company.py": 6,
     "omega/runner.py": 1,
-    "omega/sandbox.py": 1
+    "omega/sandbox.py": 1,
+    "omega/answer_cache.py": 1
   }
 }

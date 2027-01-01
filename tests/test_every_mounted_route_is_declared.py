@@ -40,6 +40,8 @@ def test_every_mounted_route_is_declared():
 def test_the_seo_and_bot_routes_specifically_are_reachable():
     """The five that were actually broken on 3.5.740."""
     for method, path in (("GET", "/robots.txt"), ("GET", "/sitemap.xml"),
-                         ("GET", "/manifest.json"), ("GET", "/seo"),
-                         ("GET", "/api/bot/config")):
+                         ("GET", "/seo"), ("GET", "/api/bot/config")):
         assert api._route_declaration(method, path) is not None, "%s %s" % (method, path)
+    # /manifest.json is the mirror case: nothing serves it (the PWA was dropped and
+    # /manifest.webmanifest answers 404 by its own hand), so the door must not promise it either.
+    assert api._route_declaration("GET", "/manifest.json") is None

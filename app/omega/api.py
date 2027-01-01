@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.741"
+VERSION = "3.5.742"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -621,7 +621,9 @@ _ROUTE_DECL = {
     # must reach stays "public" with its own ceiling.
     ("GET", "/robots.txt"): ("public", 120),
     ("GET", "/sitemap.xml"): ("public", 120),
-    ("GET", "/manifest.json"): ("public", 120),
+    # 3.5.742 (Main 04:40): /manifest.json is NOT declared on purpose - nothing serves it. The PWA
+    # was dropped, /manifest.webmanifest answers 404 by its own hand, and a declared route with no
+    # handler is the same defect as a mounted route with no declaration, just mirrored.
     ("GET", "/bot.js"): ("public", 120),
     ("GET", "/bot/demo"): ("public", 120),
     ("GET", "/api/bot/config"): ("public", 120),
@@ -39715,7 +39717,10 @@ def _neon_sql(query: str, params=None):
     try:
         host = dsn.split("@", 1)[-1].split("/")[0].split("?")[0]
         body = json.dumps({"query": query, "params": params or []}).encode("utf-8")
-        _net_add(len(body), "store")
+        # No class passed on purpose: the caller's class wins, so a memory flush counts as
+        # "memory" and every other statement falls back to "store". Passing "store" here was the
+        # bug that hid the memory number on the first live run.
+        _net_add(len(body))
         headers = {"content-type": "application/json",
                    "Neon-Connection-String": dsn,
                    "user-agent": "OMEGA-AI/2.0"}

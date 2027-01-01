@@ -73,7 +73,7 @@ except Exception:  # noqa: BLE001
 from .telegram_webhook import router as telegram_router
 from .telegram_webhook import start_webhook, stop_webhook
 
-VERSION = "3.5.739"
+VERSION = "3.5.740"
 
 # 3.4.273: how many turns ended in the busy line, so "the pool is dry" is visible in one
 # look at /diagnostics instead of a log read. Cheap: three ints and a timestamp.
@@ -2107,6 +2107,15 @@ def _boot_warm() -> None:
 @app.on_event("shutdown")
 async def shutdown() -> None:
     _stop.set()
+    # 3.5.740 (Main 03:53): Render sends SIGTERM before it kills a process on every deploy and
+    # every free-tier sleep, and uvicorn answers it by running this hook. Whatever the memory
+    # window is still holding is written here, so a restart cannot drop the tail of a chat.
+    try:
+        _n = _am_flush_all()
+        if _n:
+            logging.getLogger("omega.agentmem").info("shutdown flush: %d user(s) written", _n)
+    except Exception:  # noqa: BLE001 - a shutdown hook never raises
+        _guard_err("agentmem:shutdown")
     await stop_webhook()
 
 
@@ -29132,7 +29141,9 @@ def _web_search(q: str, plan: dict = None) -> list:
     return uniq[:6]
 
 
-FILE_MAX_BYTES = 15 * 1024 * 1024
+# 3.5.740 (Main 03:53): every byte of an upload is sent out again as base64 (+33%) to read it,
+# and Render bills what we send. A 15 MB scan cost ~20 MB of the month's bandwidth for one file.
+FILE_MAX_BYTES = 5 * 1024 * 1024
 FILE_PROMPT = (
     "استخرج كل المحتوى النصي من الملف ده بنفس ترتيبه ومن غير أي تعليق من عندك. "
     "لو الملف صورة فيها نص اكتب النص كامل. لو صورة من غير نص اوصفها في سطرين. "
@@ -30316,7 +30327,13 @@ def _sleep_job(secs):
     return "ok", []
 
 
-def _file_job(mime, b64, slow=0.0):
+def _file_job(*a, **kw):
+    # 3.5.740: what an upload costs the month is its own class in the counter.
+    with _net_cls("uploads"):
+        return _file_job_inner(*a, **kw)
+
+
+def _file_job_inner(mime, b64, slow=0.0):
     """Runs in a worker thread under the request deadline. `slow` (debug header, logged-in
     callers only) sleeps first so the ceiling can be proven from outside."""
     if slow:
@@ -30388,7 +30405,7 @@ async def api_file(request: Request):
         return JSONResponse({"name": name, "mime": mime, "chars": len(_answer),
                              "text": _answer, "answer": _answer, "sources": []})
     if len(raw) > FILE_MAX_BYTES:
-        return JSONResponse({"error": "الملف كبير. أقصى حجم 15 ميجا."}, status_code=413)
+        return JSONResponse({"error": "الملف كبير. أقصى حجم 5 ميجا. صغّر الملف أو ابعته على أجزاء."}, status_code=413)
     if mime.startswith("audio/") or mime in ("video/webm", "video/mp4"):
         # A voice note: transcribe it, then answer it like any typed question (3.4.70).
         _vres = await _run_budgeted(60.0, _transcribe_audio, raw, mime)
@@ -30462,7 +30479,8 @@ async def api_file(request: Request):
 # --- Voice input (3.4.68) ---------------------------------------------------
 # A visitor records a voice note or uploads an audio file and gets an answer without typing.
 # Transcription runs on the free Gemini tier with the same key pool as the rest of the app.
-VOICE_MAX_BYTES = 12 * 1024 * 1024
+# 3.5.740 (Main 03:53): a 12 MB voice note became ~16 MB of outbound traffic for one message.
+VOICE_MAX_BYTES = 2 * 1024 * 1024
 VOICE_HOURLY_LIMIT = 40
 _voice_buckets = {}
 _VOICE_PROMPT = ("حوّل الكلام اللي في التسجيل ده لنص عربي مكتوب زي ما اتقال بالظبط، بلهجة المتكلم، "
@@ -30519,7 +30537,13 @@ def _groq_transcribe(raw: bytes, mime: str, timeout: float = 25.0) -> str:
     return ""
 
 
-def _transcribe_audio(raw: bytes, mime: str, timeout: float = 40.0) -> str:
+def _transcribe_audio(*a, **kw):
+    # 3.5.740: what an upload costs the month is its own class in the counter.
+    with _net_cls("uploads"):
+        return _transcribe_audio_inner(*a, **kw)
+
+
+def _transcribe_audio_inner(raw: bytes, mime: str, timeout: float = 40.0) -> str:
     """Arabic transcript of one audio clip; "" when no model answered."""
     log = logging.getLogger("omega.voice")
     if not _gkeys():
@@ -30573,7 +30597,7 @@ async def api_voice(request: Request):
     if not raw:
         return JSONResponse({"error": "التسجيل فاضي."}, status_code=400)
     if len(raw) > VOICE_MAX_BYTES:
-        return JSONResponse({"error": "التسجيل كبير. أقصى حجم 12 ميجا."}, status_code=413)
+        return JSONResponse({"error": "التسجيل طويل. أقصى حجم 2 ميجا (حوالي دقيقتين). قصّره وجرّب."}, status_code=413)
     mime = (request.headers.get("x-file-type") or "audio/webm").split(";")[0].strip().lower()[:60]
     if not (mime.startswith("audio/") or mime in ("video/webm", "video/mp4", "application/octet-stream")):
         return JSONResponse({"error": "النوع ده مش صوت."}, status_code=415)
@@ -39647,6 +39671,7 @@ def _neon_sql(query: str, params=None):
     try:
         host = dsn.split("@", 1)[-1].split("/")[0].split("?")[0]
         body = json.dumps({"query": query, "params": params or []}).encode("utf-8")
+        _net_add(len(body), "store")
         headers = {"content-type": "application/json",
                    "Neon-Connection-String": dsn,
                    "user-agent": "OMEGA-AI/2.0"}
@@ -40018,7 +40043,9 @@ def _am_flush(uid) -> bool:
             if _AM["last"].get(uid) == blob:
                 _AM["skipped_same"] += 1
                 return False
-            if _kv_set(_am_key(uid), blob):
+            with _net_cls("memory"):
+                _wrote = _kv_set(_am_key(uid), blob)
+            if _wrote:
                 _AM["last"][uid] = blob
                 _AM["persisted"] += 1
                 return True
@@ -40031,7 +40058,72 @@ def _am_flush(uid) -> bool:
         return False
 
 
+# 3.5.740 (Main 03:53): the mirror rewrote the whole blob after EVERY reply - up to 900 KB a
+# turn, which is what December's outbound was made of. The stored format does not change, so an
+# old blob and a new one read back identically and nothing is migrated; only WHEN we write
+# changes: five messages or fifteen seconds, whichever comes first, and always on shutdown, so a
+# deploy or a free-tier sleep cannot drop the tail of a conversation.
+_AM_FLUSH_EVERY = 5
+_AM_FLUSH_IDLE = 15.0
+_AM.setdefault("pending", {})
+
+
+def _am_note_pending(uid):
+    uid = str(uid)
+    with _AM["lock"]:
+        rec = _AM["pending"].get(uid) or {"n": 0, "first": _time.time()}
+        rec["n"] = int(rec.get("n") or 0) + 1
+        _AM["pending"][uid] = rec
+        return dict(rec)
+
+
+def _am_flush_pending(uid) -> bool:
+    uid = str(uid)
+    with _AM["lock"]:
+        rec = _AM["pending"].pop(uid, None)
+    if not rec:
+        return False
+    return _am_flush(uid)
+
+
+def _am_flush_due(now=None):
+    """Flush the users whose window closed: five messages, or fifteen seconds, whichever first."""
+    now = _time.time() if now is None else float(now)
+    due = []
+    with _AM["lock"]:
+        for uid, rec in list(_AM["pending"].items()):
+            if int(rec.get("n") or 0) >= _AM_FLUSH_EVERY or (now - float(rec.get("first") or now)) >= _AM_FLUSH_IDLE:
+                due.append(uid)
+    for uid in due:
+        _am_flush_pending(uid)
+    return due
+
+
+def _am_flush_all():
+    """Write every pending user now. Called at shutdown and by the SIGTERM path."""
+    with _AM["lock"]:
+        uids = list(_AM["pending"])
+    done = 0
+    for uid in uids:
+        if _am_flush_pending(uid):
+            done += 1
+    return done
+
+
+def _am_ticker():
+    while not _stop.is_set():
+        _stop.wait(2)
+        try:
+            _am_flush_due()
+        except Exception:  # noqa: BLE001 - a background flush never stops the app
+            _guard_err("agentmem:tick")
+
+
+threading.Thread(target=_am_ticker, name="omega-agentmem", daemon=True).start()
+
+
 def _am_flush_async(uid) -> None:
+    """Kept for callers that want the write now rather than at the window."""
     t = threading.Thread(target=_am_flush, args=(uid,), daemon=True)
     _AM["last_thread"] = t
     t.start()
@@ -40041,7 +40133,9 @@ def _am_add_message(user_id, role, content):
     _am_ensure(user_id)
     _AM_ORIG["add_message"](user_id, role, content)
     if role == "assistant":
-        _am_flush_async(user_id)
+        rec = _am_note_pending(user_id)
+        if int(rec.get("n") or 0) >= _AM_FLUSH_EVERY:
+            _am_flush_pending(user_id)
 
 
 def _am_recent_messages(user_id, limit=0):
@@ -42238,6 +42332,7 @@ def _own_price_figures(ans) -> bool:
 # are untouched; this is a separate door on the same conversation.
 _VISION_MAX_BYTES = 10 * 1024 * 1024
 _VISION_EDGE = 1024
+_VISION_SEND_MAX = 1_500_000   # 3.5.740: the most one photo may cost the month
 _VISION_MIMES = ("image/jpeg", "image/png", "image/webp")
 _VISION_FAIL_LINE = ("وصلتني صورة، بس مقدرتش أفتحها وأشوف اللي فيها دلوقتي. "
                      "ابعت الصورة تاني بعد شوية، أو قوللي اللي فيها وأنا أساعدك.")
@@ -42272,6 +42367,16 @@ def _vision_prep(raw: bytes, mime: str):
         out = _io.BytesIO()
         im.convert("RGB").save(out, format="JPEG", quality=82, optimize=True)
         data = out.getvalue()
+        # 3.5.740 (Main 03:53): a prepared photo is what gets sent, so this is the last place the
+        # outbound size can be capped without touching the user's own file. One more pass smaller,
+        # and a refusal rather than a 2 MB upload if it is still over.
+        if len(data) > _VISION_SEND_MAX:
+            im.thumbnail((640, 640), Image.LANCZOS)
+            out = _io.BytesIO()
+            im.convert("RGB").save(out, format="JPEG", quality=70, optimize=True)
+            data = out.getvalue()
+        if len(data) > _VISION_SEND_MAX:
+            return None
         if not data:
             return None
         return (base64.b64encode(data).decode("ascii"), "image/jpeg",
@@ -68854,6 +68959,107 @@ try:
                      pdf_text=_pdf_text)
 except Exception as _exc:  # noqa: BLE001 - a module that fails must not stop the site
     logging.getLogger("omega.company").warning("company module not installed: %r", _exc)
+
+
+# --- 3.5.740 (Main 03:53): where the outbound bytes go ---------------------------------------
+# Render bills what the service SENDS. December's 3.49 GB "Service-Initiated" had no owner
+# because nothing counted it, so every outbound request now adds its body size to one of five
+# classes, and one log line a minute says where the bytes went. Log only: nothing here is on
+# /health, and nothing here changes a request.
+_NET = {"minute": {}, "total": {}, "at": _time.time()}
+_NET_CTX = threading.local()
+_NET_LOCK = threading.Lock()
+_NET_CLASSES = ("memory", "store", "uploads", "publish", "anim", "other")
+
+
+def _net_cls(name):
+    """Mark the class of every outbound call made inside this block."""
+    class _Ctx:
+        def __enter__(self):
+            self.prev = getattr(_NET_CTX, "cls", "other")
+            _NET_CTX.cls = name
+
+        def __exit__(self, *_a):
+            _NET_CTX.cls = self.prev
+            return False
+    return _Ctx()
+
+
+def _net_add(n, cls=None):
+    try:
+        n = int(n or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return
+    c = cls or getattr(_NET_CTX, "cls", "other") or "other"
+    with _NET_LOCK:
+        _NET["minute"][c] = _NET["minute"].get(c, 0) + n
+        _NET["total"][c] = _NET["total"].get(c, 0) + n
+
+
+_ORIG_URLOPEN = urllib.request.urlopen
+
+
+def _net_guess(url):
+    """The class of a call from its address, when the caller did not say. A default that names
+    the destination beats an "other" bucket that names nothing."""
+    try:
+        u = url.full_url if isinstance(url, urllib.request.Request) else str(url)
+    except Exception:  # noqa: BLE001
+        return "other"
+    u = u.lower()
+    if "omega-jobs" in u:
+        return "anim"
+    if "api.github.com" in u or "cloudflare.com/client/v4" in u:
+        return "publish"
+    if "neon.tech" in u:
+        return "store"
+    return "other"
+
+
+def _counted_urlopen(url, data=None, *args, **kwargs):
+    """urlopen, with the size of what we send counted before it leaves."""
+    try:
+        if isinstance(url, urllib.request.Request):
+            _d = url.data
+        else:
+            _d = data if data is not None else kwargs.get("data")
+        _cls = getattr(_NET_CTX, "cls", None) or _net_guess(url)
+        _net_add(len(_d) if _d else 0, _cls)
+    except Exception:  # noqa: BLE001 - counting never breaks a call
+        _guard_err("net:count")
+    return _ORIG_URLOPEN(url, data, *args, **kwargs)
+
+
+urllib.request.urlopen = _counted_urlopen
+
+
+def _net_report():
+    """One line a minute, only when something was sent. Returns the minute's numbers."""
+    with _NET_LOCK:
+        minute = dict(_NET["minute"])
+        total = dict(_NET["total"])
+        _NET["minute"] = {}
+        _NET["at"] = _time.time()
+    if any(minute.values()):
+        logging.getLogger("omega.net").info(
+            "outbound minute=%s total=%s",
+            " ".join("%s=%d" % (k, v) for k, v in sorted(minute.items()) if v),
+            " ".join("%s=%d" % (k, v) for k, v in sorted(total.items()) if v))
+    return minute, total
+
+
+def _net_loop():
+    while not _stop.is_set():
+        _stop.wait(60)
+        try:
+            _net_report()
+        except Exception:  # noqa: BLE001 - a log line never stops the app
+            _guard_err("net:report")
+
+
+threading.Thread(target=_net_loop, name="omega-net", daemon=True).start()
 
 
 # --- 3.5.067: subscriptions, the support bot, SEO, leakwatch delivery, the priority queue ---

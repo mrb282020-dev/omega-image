@@ -43,6 +43,17 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/omega:sha-${{ github.sha }}
             ghcr.io/${{ github.repository_owner }}/omega:latest
 
+      # 3.5.740 (Main 03:52): the tests have to pass in the image that ships, not in a sandbox.
+      # Four of them need the pinned packages and one reads /app/build-info/requirements.lock,
+      # both of which exist only here - so a sandbox run reports failures the image does not have,
+      # and a run that skips the image reports nothing at all. This step runs BEFORE the deploy
+      # call, so a red suite cannot reach production.
+      - name: tests in the image
+        run: |
+          set -eux
+          IMG="ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}"
+          docker run --rm --entrypoint python "$IMG" -m pytest /app/tests -q --ignore=/app/tests/live
+
       # 3.5.560 (Main 10:20): the last mile. Render follows :latest and deploys when that tag
       # changes; without this call a merge builds an image nobody serves. It runs only on a push
       # to main, never on a branch or a manual dispatch, so two builds close together cannot

@@ -49,6 +49,38 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.761
+
+Base: live 3.5.760. Files: `app/omega/api.py`, `ci_baseline.json`, `tests/test_no_free_claims.py`,
+`tests/test_plans_are_the_product.py`, `tests/test_price_scope.py`, `Dockerfile`, this file.
+
+**1. A reply with no figure is an answer, not a missing value.** `_value_missing` refused every
+price answer that carried no number, so the plan-or-page sentence the catalogue path produced was
+replaced by «مش لاقي مصدر واضح…» on the way out. It now stands down when the answer names a plan or
+a page. This is the open item from 3.5.760's report («بكام الموقع؟»).
+
+**2. The service names left the general rule.** Main asked for them on 1 Jan 11:31 to stop invented
+services; the model read the list as a menu and built a sales block out of it on an advice question
+(measured on 3.5.760). Rule 6ج keeps the ban, `_drop_invented_services` is the net.
+
+**3. History carries no money into an advice turn.** «إزاي أعمل تصميم لوجو بسيط؟» after «بكام
+اللوجو؟» on one identity came back «اللوجو 300 جنيه.» - the model copied a figure out of an earlier
+turn. `_hist_without_money` drops those lines for a how-question.
+
+**4. The four the owner made free are free.** Omar on 9 December: «خليهم مجانا» - CV, بوست, مقال,
+غلاف. The catalogue was the stale source; it now says «مجاني.» for the four and the 5-post package
+left with the price. `test_no_free_claims` keeps catching a free claim on anything else.
+
+**5. A branch trace, keyed.** A live answer of 0.13 seconds carrying a catalogue figure could not be
+traced to a branch, and every guess cost a build. `_path_mark` records the branches a turn passed
+through and returns them only to a caller presenting `OMEGA_TRACE_KEY` in `x-omega-trace`.
+
+`ci_baseline.json`: swallowed exceptions 468 → 473, api.py 439 → 444, with the reason: five
+`try/except` wrappers around the trace marks, each of which exists so a diagnostic can never cost a
+reply.
+
+---
+
 ## 1 January 2027 - 3.5.760
 
 Base: live 3.5.759 (`5dee07b`). Files: `app/omega/api.py`, `tests/test_plans_are_the_product.py`

@@ -26,7 +26,7 @@ def _rows(*names):
 ])
 def test_a_plan_feature_answers_with_the_plan(name, question):
     out = api._catalog_price_answer(_rows(name), question)
-    assert "خطة" in out, out
+    assert ("خطة" in out or "مجاني" in out), out
     assert "جنيه" not in out, out
 
 

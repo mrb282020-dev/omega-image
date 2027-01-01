@@ -27,6 +27,9 @@ SERVICES = ("لوجو", "غلاف", "مقال", "سيرة ذاتية", "CV", "ب
 FREE_CLAIM = ("مجاني", "مجانية", "مجانًا", "مجانا", "free")
 # The Free plan, named as a tier. Its presence in a string is what makes a free word legitimate.
 TIER = ("المجاني", "الخطة المجانية", "the Free plan", "Free plan")
+# 3.5.761 (Omar 9 Dec, confirmed by Main 1 Jan 12:00 EET): these four ARE free. The test keeps
+# catching a free claim on anything else, which is the defect it was written for.
+FREE_OK = ("غلاف", "مقال", "سيرة ذاتية", "cv", "بوست")
 
 
 def _strings():
@@ -55,6 +58,9 @@ def test_no_service_is_described_as_free():
                 continue
             if any(t.lower() in low for t in TIER):
                 continue          # a tier mention, not a claim about a service
+            _named = [s for s in SERVICES if s.lower() in low]
+            if _named and all(s.lower() in FREE_OK for s in _named):
+                continue          # one of the four the owner made free
             if "عينة" in part:
                 continue          # the free sample is a promise, not a claim about a service
             if "ممنوع" in part:
@@ -63,9 +69,12 @@ def test_no_service_is_described_as_free():
     assert not offenders, offenders
 
 
-def test_the_catalogue_itself_makes_no_free_claim():
+def test_the_catalogue_makes_no_free_claim_outside_the_four():
     for row in api.SERVICE_CATALOG:
         text = " ".join(str(row.get(k) or "") for k in ("name", "price_text", "line"))
         low = text.lower()
         if any(f.lower() in low for f in FREE_CLAIM):
+            # 3.5.761: the four the owner made free are allowed to say so.
+            if str(row.get("name") or "").lower() in FREE_OK:
+                continue
             assert any(t.lower() in low for t in TIER), text

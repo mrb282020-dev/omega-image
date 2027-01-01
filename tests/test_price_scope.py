@@ -32,11 +32,15 @@ def test_the_how_question_is_not_a_price_turn():
     assert api._price_turn("إزاي أعمل تصميم لوجو بسيط؟") is False
 
 
-def test_the_general_rules_carry_the_real_names():
+def test_the_general_rule_carries_the_ban_and_not_the_menu():
+    """3.5.761: the names left this rule. Main asked for them to stop invented services, and the
+    model read the list as a menu - it built a sales block out of it on an advice question."""
     s = str(api.WEB_SYSTEM_AR)
     assert "6ج" in s
+    block = s[s.find("6ج"):s.find("6ج") + 400]
+    assert "متسمّيهاش" in block or "متسميهاش" in block, block
     for name in ("لوجو", "بوست", "سيرة ذاتية", "موقع شركة"):
-        assert name in s[s.find("6ج"):s.find("6ج") + 900], name
+        assert name not in block, name
 
 
 def test_the_ban_is_no_longer_inside_the_price_block():

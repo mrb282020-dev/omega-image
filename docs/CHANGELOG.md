@@ -49,6 +49,44 @@ https://example.com» answered «مش بقدر أفتح لينكات خارجي�
    and gives the slot back. `/health` reports `busy_s`: how long the slot has been held, so a slot
    that never comes back is visible before someone restarts the service.
 
+## 1 January 2027 - 3.5.759
+
+Base: live 3.5.758 (`1e1b8f9`-line, 09:26:12Z). Files: `app/omega/api.py`,
+`tests/test_payment_number_only_when_asked.py` (rewritten), `tests/test_price_scope.py` (new),
+`Dockerfile`, this file.
+
+**1. The figures go where they can be needed; the names go everywhere** (Main, 1 Jan 11:31 EET).
+Measured on live 3.5.758, twice: «إزاي أعمل تصميم لوجو بسيط؟» answered «اللوجو 300 جنيه.» - a
+how-to question answered with our price. The same cause produced the sales block on an advice
+question in 3.5.757: the price table sat in every prompt, and a rule that says "do not mention
+prices on a general turn" is a request to the model, while not handing it the table is a guarantee.
+
+- `_price_turn` decides per message, through the predicates the rest of the turn already uses
+  (`_price_word`, `_payment_gate_applies`, `_catalog_hits`), and a predicate that fails keeps the
+  table - a wrong strip costs a price answer, which is worse than a stray figure.
+- `_is_how_request`: a how-question names a service and is not asking its price. The intent is the
+  verb, not the noun.
+- The ban on naming a service we do not sell left the price block, where its own first line says
+  it applies to price questions only, and became rule 6ج with the real names read from
+  `SERVICE_CATALOG` - so on an advice turn the model has the names and the ban, and writes neither
+  «إدارة الصفحات» nor a price.
+
+**2. The number never goes out, not even as the original reply** (Main, 1 Jan 11:39 EET, correcting
+an earlier call of his). Stripping the sales block on 3.5.758 left nothing, and the guard wrote
+«الرد طلع ناقص». Keeping the original instead would send the owner's number - the one thing the
+guard exists to stop. So: when nothing survives the strip, a neutral line with no figure goes out
+(«قولّي السؤال بشكل أوضح وأنا أجاوبك.») and `WC057` lands in the log. If that fires often,
+`_price_turn` is not doing its job, and that is what gets fixed.
+
+**3. «موافق على ٣٠٠، أدفع إزاي؟» gets a question, not a wall** (Main, 1 Jan 11:32 EET). The rule
+stands - no number before a price was stated - but the reply is «٣٠٠ على أنهي خدمة؟ قولي وأنا
+أأكدلك السعر وبعدها التحويل.»
+
+**4. The offer names «استوديو التسويق»** - a real product whose page name is not a catalogue row
+(the rows are بوست / وصف منتج / مقال), so a customer who named it got the generic offer.
+
+---
+
 ## 1 January 2027 - 3.5.758
 
 Base: live 3.5.757 (`ffeec93`, 09:02:24Z). Files: `app/omega/api.py`, `tests/test_payment_number_only_when_asked.py` (new), `Dockerfile`, this file.

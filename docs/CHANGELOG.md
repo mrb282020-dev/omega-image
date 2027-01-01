@@ -11,6 +11,43 @@ deploy. A version with no entry is a version nobody can audit.
 
 ---
 
+## 1 January 2027 - 3.5.750 (retention and the owner's consumption page)
+
+Files: `app/omega/retention.py` (new), `app/omega/api.py`, `tests/test_retention.py` (new),
+`tests/test_dependencies.py`, this file.
+
+**Retention** (Main, 1 Jan 06:20 EET). Seven day tables had no deletion path at all, on a free Neon
+tier: `omega_model_usage`, `omega_tool_usage`, `omega_visits`, `omega_msg_day`, `omega_diag_day`,
+`omega_anon_messages`, `omega_capture`. Nothing is wrong until the store fills and the product
+stops, and then nothing says why.
+
+- Periods, as approved: **90 days** for the day counters, **7** for the anonymous counters, **30**
+  for `omega_capture`. A signed-in account's chat, memory and documents are **never** pruned; they
+  live until the account is deleted, and `NEVER` in the module names them so an edit has to say so
+  out loud.
+- **A plan is a count, never a write.** `plan()` runs `SELECT count(*)` per table and is what
+  `/health` shows (cached six hours). `apply()` is the only function that deletes, and it is
+  reachable only from `POST /api/retention/apply`, owner-only. Nothing is pruned as a side effect
+  of a boot or of a page being read.
+- **Every run records what it touched, per table**, in `/health` (`retention.would_delete`,
+  `retention.last_apply`) and in the action's own response.
+- `omega_anon_messages` is the one table that carries an identity, so its delete carries the guard
+  in the SQL: `client_id NOT IN (SELECT id FROM omega_auth_users)`.
+- The table list is a hard allowlist; a name outside `POLICY` cannot be reached.
+
+**`/owner/stats`** (same decision). One page for the owner: visits (7 days), model calls by
+provider, the ten heaviest clients by calls, tool calls today and over 90 days, the answer cache,
+and the retention plan with its apply button. Client labels are masked (`ab…@domain`, or the first
+six characters of an id) - never a full identifier. Both windows sit inside the retention period,
+so a number on this page is never half-pruned.
+
+Tests: `tests/test_retention.py` (7) - a plan writes nothing, an apply counts per table, only
+`POLICY` tables are ever the delete target, the anonymous guard is in the statement, one broken
+table does not stop the others, the cutoffs match the agreed periods, and both new routes are
+declared `owner`.
+
+---
+
 ## 1 January 2027 - browser service 1.5.1
 
 Base: `browser_app.py` 1.5.0 (the app that is actually deployed at `omega-browser.onrender.com`).

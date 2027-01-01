@@ -16,7 +16,8 @@ APP = conftest.APP_ROOT
 
 # A top-level name that is really a module inside this tree, not a package: the LeakWatch and
 # media helpers are imported by their own package-relative names.
-LOCAL = {"omega", "detectors", "leakwatch", "safe", "media_probe", "source_map"}
+LOCAL = {"omega", "detectors", "leakwatch", "safe", "media_probe", "source_map",
+         "answer_cache", "retention"}
 
 # Imported by app/omega_browser_worker.py, which runs as its own service (Dockerfile.browser)
 # and not in this image. The import sits inside a function, so the site image never needs it.

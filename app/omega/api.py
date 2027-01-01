@@ -764,6 +764,10 @@ _ROUTE_DECL = {
     ("GET", "/omega-logo.png"): ("public", 0),
     ("GET", "/orders"): ("session", 120),
     ("GET", "/owner"): ("owner", 120),
+    # 3.5.750 (Main, 1 Jan 06:20 EET): consumption, and the one place retention is allowed to
+    # delete. Both owner-only: the numbers are the owner's business and a delete needs a person.
+    ("GET", "/owner/stats"): ("owner", 120),
+    ("POST", "/api/retention/apply"): ("owner", 6),
     ("GET", "/p/{slug}"): ("public", 240),
     ("GET", "/personality"): ("public", 120),
     ("GET", "/photo-tool"): ("public", 240),
@@ -9692,6 +9696,10 @@ def health(request: Request):
                              "leak_regen": {"day": _time.strftime("%Y-%m-%d"),
                                             "n": _diag_read("leak_regen"),
                                             "replaced": _diag_read("leak_replaced")},
+                             # 3.5.750 (Main, 1 Jan 06:20 EET): what the retention run WOULD
+                             # delete, per table, and what the last apply actually deleted. A plan
+                             # is a count, never a write; deleting needs the owner action below.
+                             "retention": _retention_public(),
                              "unsourced_escape_today": _diag_read("unsourced_escape"),
                              # a source and no number, per day - the size of the extraction gap
                              "loop_parked": _loop_park_public(),  # 3.5.656: where the loop was
@@ -68848,6 +68856,162 @@ async def api_admin_role(request: Request):
     _api_role_clear(who)
     _audit("role.changed", request, sess, subject=who, detail={"role": role or "(cleared)"})
     return _auth_json({"ok": True, "sub": who, "role": role or ""})
+
+
+# 3.5.750 (Main, 1 Jan 06:20 EET): retention has one switch and it is a person.
+# `plan` counts and never writes; `apply` deletes and is reachable only from an owner action, so
+# nothing is ever pruned as a side effect of a boot or of a page being read. The plan is cached for
+# six hours because it costs one count per table, and /health is read far more often than it changes.
+_RETENTION = {"plan": None, "plan_at": 0.0, "apply": None, "apply_at": 0.0}
+
+
+def _retention_public() -> dict:
+    try:
+        from . import retention as _r  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        try:
+            import retention as _r  # noqa: PLC0415
+        except Exception as _re:  # noqa: BLE001
+            return {"error": repr(_re)[:120]}
+    now = _time.time()
+    if not _RETENTION["plan"] or (now - float(_RETENTION["plan_at"] or 0)) > 6 * 3600:
+        try:
+            _RETENTION["plan"] = _r.plan(_neon_sql)
+            _RETENTION["plan_at"] = now
+        except Exception as _pe:  # noqa: BLE001 - a count never breaks a health read
+            return {"error": repr(_pe)[:120]}
+    plan = dict(_RETENTION["plan"] or {})
+    plan["last_apply"] = _RETENTION["apply"]
+    plan["last_apply_at"] = int(_RETENTION["apply_at"] or 0)
+    plan["periods_days"] = {k: v[1] for k, v in _r.POLICY.items()}
+    return plan
+
+
+@app.post("/api/retention/apply")
+async def api_retention_apply(request: Request):
+    """Owner only: delete the rows the plan counted, and say how many each table lost."""
+    if not _owner_ok(request):
+        return JSONResponse({"error": "owner only"}, status_code=403)
+    try:
+        from . import retention as _r  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        import retention as _r  # noqa: PLC0415
+    out = await _in_exec(_r.apply, _neon_sql)
+    _RETENTION["apply"] = out
+    _RETENTION["apply_at"] = _time.time()
+    _RETENTION["plan"] = None
+    try:
+        _diag_bump("retention_rows", int(out.get("total") or 0))
+    except Exception:  # noqa: BLE001
+        _guard_err("retention:bump")
+    return JSONResponse({"ok": True, "total": int(out.get("total") or 0),
+                         "deleted": out.get("deleted") or {},
+                         "errors": out.get("errors") or {},
+                         "cutoffs": out.get("cutoffs") or {}})
+
+
+def _mask_id(raw: str) -> str:
+    """A short, human label for a client in the owner's own view. Never a full identifier."""
+    s = str(raw or "")
+    if "@" in s:
+        head, _, dom = s.partition("@")
+        return (head[:2] + "…@" + dom)[:40]
+    return (s[:6] + "…") if len(s) > 6 else (s or "—")
+
+
+@app.get("/owner/stats")
+async def owner_stats(request: Request):
+    """3.5.750 (Main, 1 Jan 06:20 EET): what the product consumes, in one page.
+
+    Visits, model calls by provider, the ten heaviest clients by calls, tool calls and the answer
+    cache. Windows are 7 and 90 days - inside the retention period, so a number shown here is
+    never a number that has been half-pruned.
+    """
+    if not _owner_ok(request):
+        return RedirectResponse("/login", status_code=303)
+    today = _time.strftime("%Y-%m-%d")
+    week = _time.strftime("%Y-%m-%d", _time.gmtime(_time.time() - 6 * 86400))
+    nin = _time.strftime("%Y-%m-%d", _time.gmtime(_time.time() - 89 * 86400))
+    visits = {"page_loads": 0, "visits": 0, "unique_visitors": 0}
+    prov, top, tools = [], [], {"today": 0, "ninety": 0}
+    try:
+        visits = await _in_exec(_visits_read, week, today)
+    except Exception:  # noqa: BLE001 - a panel renders even when one query fails
+        _guard_err("owner_stats:visits")
+    try:
+        r = await _in_exec(_neon_sql,
+                           "SELECT provider, COALESCE(SUM(calls),0) AS n FROM omega_model_usage "
+                           "WHERE day >= $1::date GROUP BY 1 ORDER BY 2 DESC LIMIT 12", [week])
+        prov = [{"provider": str(x.get("provider") or "")[:24], "calls": int(x.get("n") or 0)}
+                for x in ((r or {}).get("rows") or [])]
+    except Exception:  # noqa: BLE001
+        _guard_err("owner_stats:prov")
+    try:
+        r = await _in_exec(_neon_sql,
+                           "SELECT m.client_id AS cid, COALESCE(SUM(m.calls),0) AS n,"
+                           " u.email AS email FROM omega_model_usage m"
+                           " LEFT JOIN omega_auth_users u ON u.id = m.client_id"
+                           " WHERE m.day >= $1::date GROUP BY 1, 3 ORDER BY 2 DESC LIMIT 10", [week])
+        top = [{"who": _mask_id(x.get("email") or x.get("cid") or ""), "calls": int(x.get("n") or 0)}
+               for x in ((r or {}).get("rows") or [])]
+    except Exception:  # noqa: BLE001
+        _guard_err("owner_stats:top")
+    try:
+        r = await _in_exec(_neon_sql,
+                           "SELECT COALESCE(SUM(n),0) AS n FROM omega_tool_usage WHERE day = $1::date",
+                           [today])
+        tools["today"] = int((((r or {}).get("rows") or [{}])[0]).get("n") or 0)
+        r = await _in_exec(_neon_sql,
+                           "SELECT COALESCE(SUM(n),0) AS n FROM omega_tool_usage "
+                           "WHERE day >= $1::date", [nin])
+        tools["ninety"] = int((((r or {}).get("rows") or [{}])[0]).get("n") or 0)
+    except Exception:  # noqa: BLE001
+        _guard_err("owner_stats:tools")
+    cache = dict(_CACHE_STATS, size=len(_CACHE))
+    ret = _retention_public()
+    card = ('<div style="flex:1;min-width:150px;background:#171325;border:1px solid #2a2340;'
+            'border-radius:12px;padding:14px"><div style="font-size:12px;color:#9a97ae">%s</div>'
+            '<div style="font-size:22px">%s</div><div style="font-size:12px;color:#9a97ae">%s</div></div>')
+    prov_rows = "".join("<tr><td>%s</td><td>%d</td></tr>" % (_html_escape(x["provider"]), x["calls"])
+                        for x in prov) or "<tr><td colspan=2>مفيش نداءات في الأسبوع</td></tr>"
+    top_rows = "".join("<tr><td>%s</td><td>%d</td></tr>" % (_html_escape(x["who"]), x["calls"])
+                       for x in top) or "<tr><td colspan=2>مفيش</td></tr>"
+    would = "".join("<tr><td>%s</td><td>%d</td><td>%s يوم</td></tr>"
+                    % (_html_escape(k), int(v or 0), int((ret.get("periods_days") or {}).get(k) or 0))
+                    for k, v in sorted((ret.get("would_delete") or {}).items()))
+    done = ret.get("last_apply") or {}
+    done_rows = "".join("<tr><td>%s</td><td>%d</td></tr>" % (_html_escape(k), int(v or 0))
+                        for k, v in sorted((done.get("deleted") or {}).items()))
+    table = ('<table style="width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 18px">'
+             '<tr style="color:#9a97ae;text-align:right"><th>%s</th><th>%s</th></tr>%s</table>')
+    inner = ('<div style="max-width:860px;margin:0 auto;padding:28px 18px;color:#e8e6f0">'
+             '<h1 style="font-size:22px;margin:0 0 6px">الاستهلاك</h1>'
+             '<p style="color:#9a97ae;font-size:12px;margin:0 0 18px">آخر ٧ أيام منتهية بالنهاردة · '
+             'الأرقام من جداولنا مش من صفحة المزود</p>'
+             '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">'
+             + card % ("زيارات (٧ أيام)", "%d" % int(visits.get("visits") or 0),
+                       "مشاهدات %d · زوار %d" % (int(visits.get("page_loads") or 0),
+                                                 int(visits.get("unique_visitors") or 0)))
+             + card % ("نداءات موديل (٧ أيام)", "%d" % sum(x["calls"] for x in prov),
+                       "على %d مزود" % len(prov))
+             + card % ("أدوات", "%d" % tools["today"], "٩٠ يوم: %d" % tools["ninety"])
+             + card % ("كاش الإجابات", "%d" % int(cache.get("hits") or 0),
+                       "داخل %d · كتابة %d" % (int(cache.get("size") or 0), int(cache.get("puts") or 0)))
+             + '</div>'
+             + table % ("المزود", "نداءات", prov_rows)
+             + table % ("أكثر ١٠ حسابات استهلاكًا", "نداءات", top_rows)
+             + '<h2 style="font-size:16px;margin:0 0 6px">التنظيف (retention)</h2>'
+             + '<p style="color:#9a97ae;font-size:12px;margin:0 0 6px">عدّ فقط — مفيش حذف غير '
+               'بضغطة منك تحت. المدى: عدّادات ٩٠ يوم · مجهولين ٧ أيام · capture ٣٠ يوم.</p>'
+             + table % ("الجدول", "هيتحذف", would)
+             + ('<p style="color:#9a97ae;font-size:12px">آخر تنفيذ: %d صف</p>' % int(done.get("total") or 0)
+                if done_rows else '<p style="color:#9a97ae;font-size:12px">مفيش تنفيذ لسه</p>')
+             + (table % ("آخر تنفيذ — الجدول", "اتحذف", done_rows) if done_rows else "")
+             + '<form method="post" action="/api/retention/apply" style="margin:10px 0 0">'
+               '<button type="submit" style="background:#7c5cff;color:#fff;border:0;border-radius:10px;'
+               'padding:10px 18px;font-weight:700">نفّذ التنظيف</button></form>'
+             + '</div>')
+    return HTMLResponse(_page("الاستهلاك", inner))
 
 
 @app.get("/owner")

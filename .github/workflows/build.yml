@@ -33,16 +33,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/omega:sha-${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/omega:latest
-
       # 3.5.740 (Main 04:03): the tests have to pass in the image, not in a sandbox - four of them
       # need the pinned packages and one reads /app/build-info/requirements.lock.
       # The image that SHIPS has no tests on purpose (the Dockerfile's `test` stage carries them),
@@ -67,11 +57,21 @@ jobs:
             --ignore=/app/tests/test_dependencies.py 2>&1 | tail -80
 
       # 3.5.740 (Main 04:03): the lock guarantee, measured where it is true - the image that ships.
+      # 3.5.745 (Main 05:11): the lock check used to run against the registry tag, which only
+      # worked because the push came first. With the push moved after the tests, pulling that tag
+      # would have measured the PREVIOUS release and passed on stale content. It now builds the
+      # shipping stage locally and measures that - the same image the push step then sends.
+      - name: build the shipping image
+        run: |
+          set -euxo pipefail
+          exec > >(tee -a /tmp/ci.log) 2>&1
+          docker build -t "omega-prod:${{ github.sha }}" . 2>&1 | tail -40
+
       - name: the shipped image holds exactly the lock
         run: |
           set -euxo pipefail
           exec > >(tee -a /tmp/ci.log) 2>&1
-          IMG="ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}"
+          IMG="omega-prod:${{ github.sha }}"
           docker run --rm -v "$PWD/requirements.lock:/mnt/requirements.lock:ro" --entrypoint python "$IMG" - <<'PYEOF'
           import importlib.metadata as md
           import re, sys
@@ -95,6 +95,21 @@ jobs:
                 % (len(lock), len(have), missing[:5], wrong[:5], extra[:5]))
           sys.exit(1 if (missing or wrong or extra) else 0)
           PYEOF
+
+      # 3.5.745 (Main 05:11): the image was pushed BEFORE the tests ran, so a red build left a
+      # pullable image of code that had already failed. Nothing pulls those today, but the first
+      # auto-deploy or rollback-by-tag would have served exactly the code the gate rejected -
+      # a gate that lets the shipment out before it inspects it is not a gate. The push now comes
+      # after the tests, so a failing build leaves no new tag behind at all.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/omega:${{ steps.t.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/omega:sha-${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/omega:latest
 
       # 3.5.560 (Main 10:20): the last mile. Render follows :latest and deploys when that tag
       # changes; without this call a merge builds an image nobody serves. It runs only on a push
